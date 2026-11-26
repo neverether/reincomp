@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <initializer_list>
 #include <map>
 #include <string_view>
@@ -61,6 +62,13 @@ struct Runtime {
 #include "../bunker-events.h"
 static bool resumedForceIdle=false,resumedRandomAnimation=false,completedQueuedTask=false;
 static bool resumedTrigger=false;
+static std::function<void()> movementFinished;
+extern "C" Memory *sub_835bc388(State &s,addr_t pc,Memory *m){
+    assert(pc==0x835bc388);
+    movementFinished();
+    s.gpr.pc.qword=s.gpr.x30.qword;
+    return m;
+}
 static unsigned animatorBoolWrites=0;
 extern "C" Memory *sub_8532e408(State &s,addr_t pc,Memory *m){
     assert(pc==0x8532e408);
@@ -188,12 +196,42 @@ static void checkMarkerAnimatorBool(){
         }
     }
 }
+static void checkWaypointFinalRotation(){
+    Object strategy,provider,type,transform;
+    provider.put(0,type.address());
+    provider.put(0x10,transform.address());
+    Memory memory{};
+    for(const char *name:{"RotateRotateTargetAfterMovingTransform","RotateRotateTargetAfterMovingActorController"}){
+        type.put(0x10,reinterpret_cast<addr_t>(name));
+        for(auto target:{addr_t(0),provider.address()})for(bool unload:{false,true}){
+            for(auto caller:{0x83800ba0u,0x1234u}){
+                State s{};
+                s.gpr.x0.qword=strategy.address();
+                s.gpr.x30.qword=caller;
+                transform.put(0x10,1);
+                strategy.put(0x90,0);
+                unsigned completions=0;
+                movementFinished=[&]{
+                    ++completions;
+                    strategy.put(0x90,target);
+                    if(unload)transform.put(0x10,0);
+                };
+                assert(recomp::directEntries.at(0x835bc388)(s,0x835bc388,&memory)==&memory);
+                const bool skipTurn=caller==0x83800ba0u && unload && std::string_view(name)=="RotateRotateTargetAfterMovingTransform";
+                assert(field_metadata::read<addr_t>(strategy.address()+0x90)==(skipTurn?0:target));
+                assert(completions==1 && s.gpr.pc.qword==caller);
+            }
+        }
+    }
+    movementFinished={};
+}
 int main(){
     bunker_events::install();
     checkPicturebookForceIdle();
     checkRandomAnimationWait();
     checkRandomAnimationTrigger();
     checkMarkerAnimatorBool();
+    checkWaypointFinalRotation();
     using namespace bunker_events;
     Object stay,enter,stayType,enterType,state,list,items,zone,collider;
     stayType.put(0x10,reinterpret_cast<addr_t>("EventTriggerOnStayCollision"));
@@ -234,5 +272,5 @@ int main(){
     Object view,button;view.put(0x90,button.address());s.gpr.x0.qword=view.address();
     vm.visible=true;showTimetable(s,0,nullptr);assert(!vm.visible);
     vm.available=true;showTimetable(s,0,nullptr);assert(vm.visible);
-    std::puts("Picturebook and animation task completion, marker Animator lifetime, story zone re-entry, actor teardown, collider lifetime, and Guerrilla availability passed.");
+    std::puts("Picturebook and animation task completion, marker Animator lifetime, waypoint final rotation, story zone re-entry, actor teardown, collider lifetime, and Guerrilla availability passed.");
 }

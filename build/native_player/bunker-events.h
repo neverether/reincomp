@@ -11,6 +11,7 @@ extern "C" Memory *sub_8281ef90(State &,addr_t,Memory *);
 extern "C" Memory *sub_8281efb4(State &,addr_t,Memory *);
 extern "C" Memory *sub_840fce24(State &,addr_t,Memory *);
 extern "C" Memory *sub_8532e408(State &,addr_t,Memory *);
+extern "C" Memory *sub_835bc388(State &,addr_t,Memory *);
 
 template<class Awaiter=int32_t>
 static Memory *completeQueuedTask(State &s,Memory *memory,addr_t task,addr_t awaiter){
@@ -79,6 +80,27 @@ static Memory *setMarkerAnimatorBool(State &s,addr_t pc,Memory *memory){
         return memory;
     }
     return sub_8532e408(s,pc,memory);
+}
+
+static Memory *finishWaypointMovement(State &s,addr_t pc,Memory *memory){
+    using field_metadata::read;
+    const auto caller=s.gpr.x30.qword;
+    const auto strategy=s.gpr.x0.qword;
+    auto result=sub_835bc388(s,pc,memory); // MovementStrategy.NotifyFinished
+    if(caller!=0x83800ba0 || s.gpr.pc.qword!=caller || !strategy)return result;
+
+    // The waypoint strategy runs its completion callbacks before turning to face
+    // an optional target. A callback can unload the field that owns that Transform.
+    const auto target=read<addr_t>(strategy+0x90);
+    if(!target)return result;
+    const auto klass=read<addr_t>(target);
+    const auto name=read<const char *>(klass+0x10);
+    if(!std::strcmp(name,"RotateRotateTargetAfterMovingTransform") &&
+       !nativeUnityObjectAlive(read<void *>(target+0x10))){
+        const addr_t noTarget=0;
+        recomp::WriteGuestMemory(strategy+0x90,&noTarget,sizeof(noTarget));
+    }
+    return result;
 }
 
 static Memory *actorCollider(State &s,addr_t pc,Memory *memory){
@@ -209,6 +231,7 @@ static void install(){
     recomp::AddGuestDirectEntry(0x8281efb4,resumeRandomAnimationWait);
     recomp::AddGuestDirectEntry(0x830ce360,actorCollider);
     recomp::AddGuestDirectEntry(0x8532e408,setMarkerAnimatorBool);
+    recomp::AddGuestDirectEntry(0x835bc388,finishWaypointMovement);
     recomp::AddGuestDirectEntry(0x83291fb4,showRoulette);
     recomp::AddGuestDirectEntry(0x82b01eb0,showTimetable);
     recomp::AddGuestProbe(0x8363082c,entered);
