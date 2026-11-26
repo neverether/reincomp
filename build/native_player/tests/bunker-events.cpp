@@ -12,7 +12,7 @@
 using addr_t=uintptr_t;
 using ULONGLONG=unsigned long long;
 struct Register {addr_t qword=0;};
-struct State {struct {Register x0,x1,x30,pc;} gpr;};
+struct State {struct {Register x0,x1,x2,x30,pc;} gpr;};
 struct Memory {};
 static unsigned owner=1;
 static unsigned GetCurrentThreadId(){return owner;}
@@ -61,6 +61,13 @@ struct Runtime {
 #include "../bunker-events.h"
 static bool resumedForceIdle=false,resumedRandomAnimation=false,completedQueuedTask=false;
 static bool resumedTrigger=false;
+static unsigned animatorBoolWrites=0;
+extern "C" Memory *sub_8532e408(State &s,addr_t pc,Memory *m){
+    assert(pc==0x8532e408);
+    ++animatorBoolWrites;
+    s.gpr.pc.qword=s.gpr.x30.qword;
+    return m;
+}
 extern "C" Memory *sub_8281dbe0(State &,addr_t pc,Memory *m){
     assert(pc==0x8281dbe0);resumedForceIdle=true;return m;
 }
@@ -159,11 +166,34 @@ static void checkRandomAnimationTrigger(){
         else assert(s.gpr.x0.qword==runner.address() && s.gpr.x1.qword==17);
     }
 }
+static void checkMarkerAnimatorBool(){
+    Object live,unloaded;
+    live.put(0x10,1);
+    Memory memory{};
+    for(auto animator:{addr_t(0),live.address(),unloaded.address()}){
+        for(auto caller:{0x835f68d4u,0x1234u}){
+            for(auto value:{0u,1u}){
+                State s{};
+                s.gpr.x0.qword=animator;
+                s.gpr.x1.qword=0xb66604ad;
+                s.gpr.x2.qword=value;
+                s.gpr.x30.qword=caller;
+                animatorBoolWrites=0;
+                assert(recomp::directEntries.at(0x8532e408)(s,0x8532e408,&memory)==&memory);
+                const bool staleMarker=caller==0x835f68d4u && animator==unloaded.address();
+                assert(animatorBoolWrites==(staleMarker?0u:1u));
+                assert(s.gpr.pc.qword==caller && s.gpr.x0.qword==animator);
+                assert(s.gpr.x1.qword==0xb66604ad && s.gpr.x2.qword==value);
+            }
+        }
+    }
+}
 int main(){
     bunker_events::install();
     checkPicturebookForceIdle();
     checkRandomAnimationWait();
     checkRandomAnimationTrigger();
+    checkMarkerAnimatorBool();
     using namespace bunker_events;
     Object stay,enter,stayType,enterType,state,list,items,zone,collider;
     stayType.put(0x10,reinterpret_cast<addr_t>("EventTriggerOnStayCollision"));
@@ -204,5 +234,5 @@ int main(){
     Object view,button;view.put(0x90,button.address());s.gpr.x0.qword=view.address();
     vm.visible=true;showTimetable(s,0,nullptr);assert(!vm.visible);
     vm.available=true;showTimetable(s,0,nullptr);assert(vm.visible);
-    std::puts("Picturebook and animation task completion, story zone re-entry, actor teardown, collider lifetime, and Guerrilla availability passed.");
+    std::puts("Picturebook and animation task completion, marker Animator lifetime, story zone re-entry, actor teardown, collider lifetime, and Guerrilla availability passed.");
 }

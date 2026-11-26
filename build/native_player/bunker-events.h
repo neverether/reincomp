@@ -10,6 +10,7 @@ extern "C" Memory *sub_8281dbe0(State &,addr_t,Memory *);
 extern "C" Memory *sub_8281ef90(State &,addr_t,Memory *);
 extern "C" Memory *sub_8281efb4(State &,addr_t,Memory *);
 extern "C" Memory *sub_840fce24(State &,addr_t,Memory *);
+extern "C" Memory *sub_8532e408(State &,addr_t,Memory *);
 
 template<class Awaiter=int32_t>
 static Memory *completeQueuedTask(State &s,Memory *memory,addr_t task,addr_t awaiter){
@@ -66,6 +67,18 @@ static Memory *resumeRandomAnimationWait(State &s,addr_t pc,Memory *memory){
     if(task && field_metadata::read<int32_t>(task)==0 && randomAnimatorUnloaded(task))
         return completeQueuedTask(s,memory,task,task+0x28);
     return sub_8281efb4(s,pc,memory);
+}
+
+static Memory *setMarkerAnimatorBool(State &s,addr_t pc,Memory *memory){
+    // AnimationMarker.Update can run once more as the field unloads for battle.
+    // Its timer has already been updated when it writes the Animator parameter.
+    const auto caller=s.gpr.x30.qword;
+    const auto animator=s.gpr.x0.qword;
+    if(caller==0x835f68d4 && animator && !nativeUnityObjectAlive(reinterpret_cast<const void *>(animator))){
+        s.gpr.pc.qword=caller;
+        return memory;
+    }
+    return sub_8532e408(s,pc,memory);
 }
 
 static Memory *actorCollider(State &s,addr_t pc,Memory *memory){
@@ -195,6 +208,7 @@ static void install(){
     recomp::AddGuestDirectEntry(0x8281ef90,resumeRandomAnimationTrigger);
     recomp::AddGuestDirectEntry(0x8281efb4,resumeRandomAnimationWait);
     recomp::AddGuestDirectEntry(0x830ce360,actorCollider);
+    recomp::AddGuestDirectEntry(0x8532e408,setMarkerAnimatorBool);
     recomp::AddGuestDirectEntry(0x83291fb4,showRoulette);
     recomp::AddGuestDirectEntry(0x82b01eb0,showTimetable);
     recomp::AddGuestProbe(0x8363082c,entered);
