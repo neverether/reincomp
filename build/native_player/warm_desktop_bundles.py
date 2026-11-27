@@ -11,7 +11,7 @@ sys.dont_write_bytecode = True
 bunker_root = Path(os.environ.get('BUNKER_SOURCE_ROOT', Path(__file__).resolve().parents[3] / 'bunker'))
 sys.path.insert(0, str(bunker_root / 'scripts'))
 from export_asset_images import unmask
-from desktop_bundles import CACHE_DIRECTORY, convert_bundle
+from desktop_bundles import CACHE_DIRECTORY, convert_bundle, converted_cache_key
 
 root = Path(__file__).resolve().parent
 client = root / 'checkpoint-client'
@@ -56,7 +56,7 @@ def bake(item):
             raise ValueError('Cached file differs from the catalog MD5')
         raw = unmask(encrypted, name.replace(')', '/') + '.assetbundle')
         key = hashlib.sha256(raw).hexdigest() + '-00000000'
-        dest = cache / (key + '.winbundle')
+        dest = cache / (converted_cache_key(key) + '.winbundle')
         status = 'ready'
         if not dest.exists():
             encoded = convert_bundle(raw)
@@ -79,7 +79,7 @@ def index_verified_files(installed):
         for record in records:
             status, digest, key, mask = record.rstrip('\n').split('\t', 3)
             source = installed.get(digest)
-            if status not in ('ready', 'converted') or not source or not (cache/(key+'.winbundle')).is_file():
+            if status not in ('ready', 'converted') or not source or not (cache/(converted_cache_key(key)+'.winbundle')).is_file():
                 continue
             with source.open('rb') as data:
                 before = os.fstat(data.fileno())

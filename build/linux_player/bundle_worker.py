@@ -5,7 +5,7 @@ import struct
 import sys
 from tempfile import TemporaryDirectory
 
-from desktop_bundles import LINUX64, convert_bundle, use_fast_lz4
+from desktop_bundles import LINUX64, convert_bundle, converted_cache_key, use_fast_lz4
 
 
 def serve(source, replies, cache):
@@ -20,7 +20,7 @@ def serve(source, replies, cache):
         if len(raw) != size:
             return
         try:
-            key = f'{hashlib.sha256(raw).hexdigest()}-{crc:08x}.linuxbundle'
+            key = converted_cache_key(f'{hashlib.sha256(raw).hexdigest()}-{crc:08x}') + '.linuxbundle'
             dest = cache / key
             if not dest.is_file():
                 with TemporaryDirectory(dir=cache) as work:

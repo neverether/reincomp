@@ -3,6 +3,11 @@ template<class T> static T bundleApi(const char *name){
 }
 static std::filesystem::path storagePath(const std::wstring &name);
 static constexpr char desktopBundleDirectory[] = "desktop-bundles-v2";
+static std::string convertedBundleKey(const std::string &key){
+    // Match converted_cache_key in desktop_bundles.py for existing save caches.
+    constexpr char moonClue[]="385ce9591e9b8414b86679689bd05c2474a532964f1a373486067fa5dcb953b1-";
+    return key.compare(0,sizeof(moonClue)-1,moonClue)==0?key+".waypoint1":key;
+}
 struct VerifiedBundle {
     std::filesystem::path destination;
     uint64_t fileId=0,size=0,lastWrite=0,header=0;
@@ -43,7 +48,7 @@ static auto &bundleIndex(){
                    (learned && !(row>>entry.volume)) || row.get()!='\t' || !std::getline(row,mask))continue;
                 if(id.size()!=32 || key.size()!=73 || key.substr(64)!="-00000000" ||
                    key.substr(0,64).find_first_not_of("0123456789abcdef")!=std::string::npos)continue;
-                entry.destination=folder/(key+".winbundle");
+                entry.destination=folder/(convertedBundleKey(key)+".winbundle");
                 entry.mask=std::filesystem::u8path(mask).wstring();
                 result[std::wstring(id.begin(),id.end())]=std::move(entry);
             }
@@ -70,7 +75,8 @@ static void rememberBundle(const OctoFile &source,const std::filesystem::path &d
        it->second.mask==entry.mask && it->second.destination==destination)return;
     map[source.id]=entry;
     std::ofstream log(destination.parent_path()/"verified-streams.tsv",std::ios::app);
-    log<<std::string(source.id.begin(),source.id.end())<<'\t'<<destination.stem().string()<<'\t'
+    auto filename=destination.filename().string();
+    log<<std::string(source.id.begin(),source.id.end())<<'\t'<<filename.substr(0,filename.find('.'))<<'\t'
        <<entry.fileId<<'\t'<<entry.size<<'\t'<<entry.lastWrite<<'\t'<<entry.header<<'\t'<<entry.volume<<'\t'<<mask<<'\n';
 }
 static std::filesystem::path verifiedBundle(P stream,P klass,int64_t length,OctoFile &candidate){
@@ -156,7 +162,7 @@ static std::filesystem::path prepareDesktopBundle(std::vector<unsigned char> &by
     for(size_t i=0;i<sizeof digest;++i)std::snprintf(key+2*i,3,"%02x",digest[i]);
     std::snprintf(key+64,16,"-%08x",crc);
     auto folder=privateClient()/desktopBundleDirectory;
-    auto base=folder/key;
+    auto base=folder/convertedBundleKey(key);
     auto destination=base;destination+=".winbundle";
     if(!std::filesystem::is_regular_file(destination)){
         auto inbox=folder/"pending";

@@ -18,6 +18,36 @@ from desktop_shader import convert as convert_shader
 
 CACHE_DIRECTORY = 'desktop-bundles-v2'
 WINDOWS64, LINUX64 = 19, 24
+MOON_CLUE_DIGEST = '385ce9591e9b8414b86679689bd05c2474a532964f1a373486067fa5dcb953b1'
+
+
+def converted_cache_key(key):
+    # Keep other converted bundles reusable when installing the scene 1532 fix.
+    return key + '.waypoint1' if key.startswith(MOON_CLUE_DIGEST + '-') else key
+
+
+def repair_moon_clue_waypoint(asset):
+    # The bank clue can start between the two camera switch planes. Arm both
+    # switches before walking, and take the existing red camera path on arrival.
+    graph = asset.objects[-8222967025957899833]
+    tree = graph.read_typetree()
+    states = {state['_nodeId']: state['_conductors'] for state in tree['_states']}
+    approach, waiting = states[2075067574], states[953167755]
+    if len(approach) == 2 and len(waiting) == 3:
+        return
+    if len(approach) != 3 or len(waiting) != 2:
+        raise ValueError('Unexpected Moon bank clue conductor list')
+    movement = asset.objects[approach[0]['m_PathID']]
+    move = movement.read_typetree()
+    switch = asset.objects[waiting[0]['m_PathID']].read_typetree()
+    if (move['_nodeId'] != 2075067574 or move['_actorObjectId']['id'] != 204
+            or move['_nextState']['_stateId'] != 0 or switch['_switchRed']['_stateId'] != 23899918):
+        raise ValueError('Unexpected Moon bank clue waypoint')
+    waiting.append(approach.pop(0))
+    move['_nodeId'] = 953167755
+    move['_nextState'] = switch['_switchRed'].copy()
+    movement.save_typetree(move)
+    graph.save_typetree(tree)
 
 
 def convert_texture(texture):
@@ -115,6 +145,8 @@ def convert_bundle(raw, crc=0, *, target=WINDOWS64):
         if not isinstance(asset, SerializedFile):
             continue
         files[name] = set(asset.objects)
+        if name == 'CAB-52ca3076e1cf5033943e310a5f869f33':
+            repair_moon_clue_waypoint(asset)
         if asset._m_target_platform in (WINDOWS64, LINUX64):
             # Both players use the same converted desktop GL shader and texture data.
             asset._m_target_platform = target
@@ -187,7 +219,7 @@ def serve(folder, stop):
     inbox.mkdir(exist_ok=True)
     for pending in request_batches(inbox, stop):
         for request in pending:
-            destination = folder / (request.stem + '.winbundle')
+            destination = folder / (converted_cache_key(request.stem) + '.winbundle')
             failure = destination.with_suffix('.error')
             try:
                 if failure.exists():
