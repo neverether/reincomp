@@ -192,6 +192,9 @@ def build_windows_server(go, source, work, destination, env):
     summon_details = patched_go_file(details, NATIVE/'desktop-consumables.patch', work/'summons-overlay')
     missions = web.with_name('bunker_panel_missions.go')
     mission_names = patched_go_file(missions, NATIVE/'consumable-name-index.patch', work/'summons-overlay')
+    prizes = web.with_name('bunker_prize_details.go')
+    prize_details = patched_go_file(prizes, NATIVE/'summon-box-details.patch', work/'summons-overlay')
+    box_reader = (source/'internal/store/sqlite/summon_box.go').resolve()
     octo = (source/'internal/service/octo.go').resolve()
     static_pages = patched_go_file(octo, NATIVE/'desktop-static-pages.patch', work/'web-overlay')
     overlay = windows_archive_overlay(source, work, {
@@ -201,6 +204,8 @@ def build_windows_server(go, source, work, destination, env):
         details: summon_details, web.with_name('desktop_consumables.go'): NATIVE/'server/desktop_consumables.go',
         web.with_name('desktop_consumables_test.go'): NATIVE/'tests/desktop_consumables_test.go',
         missions: mission_names,
+        prizes: prize_details, box_reader: NATIVE/'server/summon_box.go',
+        box_reader.with_name('summon_box_test.go'): NATIVE/'tests/summon_box_test.go',
         octo: static_pages, octo.with_name('desktop_pages.go'): NATIVE/'server/desktop_pages.go',
         quest.with_name('post_battle_fields_test.go'): NATIVE/'tests/post_battle_fields_test.go',
     })
