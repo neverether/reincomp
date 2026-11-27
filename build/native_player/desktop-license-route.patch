@@ -1,0 +1,14 @@
+--- a/octo.go
++++ b/octo.go
+@@ -513,6 +513,11 @@
+ 		return
+ 	}
+ 
++	if strings.HasPrefix(path, "/web/static/") && path == "/web/static/"+staticPageLanguage(path)+"/terms/license" {
++		serveDesktopLicenses(w)
++		return
++	}
++
+ 	if strings.Contains(path, "termsofuse") {
+ 		language := staticPageLanguage(path)
+ 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
