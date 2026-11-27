@@ -1,9 +1,13 @@
 // The bulk download button checks every localized bundle before it can show
 // the size. Octo's cache supports worker reads (its own warmup uses them).
-// Keep the selection, size calculation, download and dialogs on the UI thread.
+// Prepare the private download queue there as well. Unity publishes the result.
 extern "C" Memory *sub_82bc85b8(State &,addr_t,Memory *);
 extern "C" Memory *sub_8328d8f8(State &,addr_t,Memory *);
 extern "C" Memory *sub_8328e50c(State &,addr_t,Memory *);
+extern "C" Memory *sub_83d95984(State &,addr_t,Memory *);
+extern "C" Memory *sub_84c2c130(State &,addr_t,Memory *);
+extern "C" Memory *sub_84c2c644(State &,addr_t,Memory *);
+extern "C" Memory *sub_84c2c76c(State &,addr_t,Memory *);
 static native_gc::Thread &enterPlayerCallback(const char *);
 
 namespace download_menu {
@@ -15,6 +19,12 @@ static std::atomic<bool> cancel{};
 static std::atomic<bool> ready{};
 static std::atomic<DWORD> workerId{};
 static bool resuming;
+static uint32_t queueHandle;
+static addr_t addMethod, pruneMethod, bytesMethod;
+// The worker publishes the queue and its size through ready before the UI reads them.
+static bool prepared;
+static uint64_t bytes;
+static addr_t replayQueue, replayNames;
 
 static addr_t api(const char *name,std::initializer_list<addr_t> args={}) {
     return threads->Run(modules->Symbol(handle,name),args);
@@ -27,6 +37,8 @@ static void release(uint32_t ref) {
 }
 static void releaseHandles() {
     release(resultHandle.exchange(0));
+    release(queueHandle);
+    queueHandle=0;
     release(menuHandle);
     release(downloaderHandle);
     menuHandle=downloaderHandle=0;
@@ -37,6 +49,40 @@ static void showConnecting(bool visible) {
     auto request=threads->Run(visible?0x82c49420:0x82c49484,{0});
     if(request)threads->Run(0x82f94c74,{request,0});
 }
+static void prepareQueue(addr_t names) {
+    const auto queue=target(queueHandle);
+    addr_t exception=0;
+    uint8_t bundle=1;
+    addr_t args[]={names,addr_t(&bundle)};
+    api("il2cpp_runtime_invoke",{addMethod,queue,addr_t(args),addr_t(&exception)});
+    if(exception || cancel.load())return;
+    api("il2cpp_runtime_invoke",{pruneMethod,queue,0,addr_t(&exception)});
+    if(exception || cancel.load())return;
+    auto boxed=api("il2cpp_runtime_invoke",{bytesMethod,queue,0,addr_t(&exception)});
+    if(exception || !boxed)return;
+    auto data=api("il2cpp_object_unbox",{boxed});
+    if(!data)return;
+    std::memcpy(&bytes,reinterpret_cast<const void *>(data),sizeof(bytes));
+    prepared=true;
+}
+static void allocateQueue() {
+    prepared=false;
+    auto queue=threads->Run(0x83d95984,{0}); // BulkDownloaderFactory.CreateMix
+    if(!queue)return;
+    queueHandle=uint32_t(api("il2cpp_gchandle_new",{queue,0}));
+    if(!queueHandle)return;
+    if(addMethod && pruneMethod && bytesMethod)return;
+    auto type=api("il2cpp_object_get_class",{queue});
+    if(!type)return;
+    addr_t iter=0;
+    while(auto method=api("il2cpp_class_get_methods",{type,addr_t(&iter)})) {
+        addr_t entry=0;
+        std::memcpy(&entry,reinterpret_cast<const void *>(method),sizeof(entry));
+        if(entry==0x84c2c130)addMethod=method;
+        if(entry==0x84c2c644)pruneMethod=method;
+        if(entry==0x84c2c76c)bytesMethod=method;
+    }
+}
 static void scan() {
     native_gc::GuestScope scope(enterPlayerCallback("Download Data cache check"));
     if(!workerId.load(std::memory_order_relaxed)) {
@@ -45,8 +91,11 @@ static void scan() {
     }
     addr_t exception=0;
     const auto result=api("il2cpp_runtime_invoke",{queryMethod,target(downloaderHandle),0,addr_t(&exception)});
-    if(result && !exception && !cancel.load())
+    if(result && !exception && !cancel.load()) {
         resultHandle.store(uint32_t(api("il2cpp_gchandle_new",{result,0})));
+        if(resultHandle.load() && queueHandle && addMethod && pruneMethod && bytesMethod)
+            prepareQueue(result);
+    }
 }
 static DWORD WINAPI run(void *) {
     // A registered native thread owns a GC slot until the process exits.
@@ -89,6 +138,7 @@ static bool start(addr_t menu) {
     menuHandle=uint32_t(api("il2cpp_gchandle_new_weakref",{menu,0}));
     if(downloaderHandle && menuHandle) {
         threads->Run(0x8328ea80,{downloader,0}); // AssetDownloader constructor
+        allocateQueue();
         if(queueScan()) {
             showConnecting(true);
             return true;
@@ -123,10 +173,42 @@ static Memory *localizedAsset(State &s,addr_t pc,Memory *memory) {
     }
     return sub_8328e50c(s,pc,memory);
 }
+static Memory *returnValue(State &s,Memory *memory,addr_t value) {
+    s.gpr.x0.qword=value;
+    s.gpr.pc.qword=s.gpr.x30.qword;
+    return memory;
+}
+// Initialize still installs its original completion callbacks. Substitute the ready
+// queue only for the factory call inside that method during this menu replay.
+static Memory *createQueue(State &s,addr_t pc,Memory *memory) {
+    if(GetCurrentThreadId()==owner && replayQueue && s.gpr.x30.qword==0x8328d79c)
+        return returnValue(s,memory,replayQueue);
+    return sub_83d95984(s,pc,memory);
+}
+static bool isReplayQueue(State &s) {
+    return GetCurrentThreadId()==owner && replayQueue && s.gpr.x0.qword==replayQueue;
+}
+static Memory *addNames(State &s,addr_t pc,Memory *memory) {
+    if(isReplayQueue(s) && s.gpr.x30.qword==0x8328d744 &&
+       s.gpr.x1.qword==replayNames && s.gpr.x2.dword==1)
+        return returnValue(s,memory,0);
+    return sub_84c2c130(s,pc,memory);
+}
+static Memory *pruneQueue(State &s,addr_t pc,Memory *memory) {
+    if(isReplayQueue(s) && s.gpr.x30.qword==0x8328dc3c)
+        return returnValue(s,memory,0);
+    return sub_84c2c644(s,pc,memory);
+}
+static Memory *totalBytes(State &s,addr_t pc,Memory *memory) {
+    if(isReplayQueue(s))return returnValue(s,memory,bytes);
+    return sub_84c2c76c(s,pc,memory);
+}
 static void poll() {
     if(GetCurrentThreadId()!=owner || !menuHandle || resuming || !ready.load(std::memory_order_acquire))return;
     ready.store(false,std::memory_order_relaxed);
     native_gc::GuestScope scope(enterPlayerCallback("Download Data completion"));
+    replayNames=target(resultHandle.load());
+    replayQueue=prepared && replayNames?target(queueHandle):0;
     resuming=true;
     showConnecting(false);
     auto menu=target(menuHandle);
@@ -136,6 +218,7 @@ static void poll() {
         threads->Run(0x82bc85b8,{menu,0});
     }
     resuming=false;
+    replayQueue=replayNames=0;
     releaseHandles();
 }
 static void shutdown() {
