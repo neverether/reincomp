@@ -293,8 +293,16 @@ int main(){
     assert(next()==1 && read(0).phase==Began && read(0).position.y==h*.75f);
     assert(next()==1 && read(0).phase==Moved);
     const float scrollAnchor=read(0).position.y;
-    assert(scrollAnchor<h*.75f && scrollAnchor>h*.25f);
+    // The game's EventSystem starts dragging at ten screen pixels. It
+    // anchors the list on that frame and scrolls on the next movement.
+    assert(h*.75f-scrollAnchor>10.f && scrollAnchor>h*.25f);
     assert(next()==1 && read(0).phase==Moved && read(0).position.y==h*.25f && read(0).delta.y<0);
+    assert(next()==1 && read(0).phase==Ended);
+    assert(next()==0);
+    mouseEdge(true,.25f,.5f);mouseEdge(false,.25f,(h*.5f+19.f)/h);
+    assert(next()==1 && read(0).phase==Began);
+    assert(next()==1 && read(0).phase==Moved && read(0).delta.y>10.f);
+    assert(next()==1 && read(0).phase==Moved && read(0).delta.y>0.f);
     assert(next()==1 && read(0).phase==Ended);
     assert(next()==0);
     // The two ends can be on the same button even when the user dragged far

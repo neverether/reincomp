@@ -114,13 +114,15 @@ static void samplePointer(bool down,bool held,bool up,bool cancel,Point position
         if(windowPress && !crossedThreshold){
             const float dx=at.x-dragOrigin.x,dy=at.y-dragOrigin.y;
             const float distance=std::hypot(dx,dy);
-            const float threshold=std::max(8.f,std::min(w,h)*.0125f);
+            // Clear the game's ten-pixel drag threshold even after the
+            // intermediate position is rounded to a screen pixel.
+            const float threshold=std::max(12.f,std::min(w,h)*.0125f);
             if(distance>=threshold){
                 crossedThreshold=true;
                 // ScrollRect anchors its content at the first drag event.
                 // Give a coalesced swipe a threshold crossing before its
                 // endpoint, so OnDrag can measure the remaining displacement.
-                if(distance>2*threshold)
+                if(distance>threshold+2.f)
                     return Point{dragOrigin.x+dx*(threshold/distance),dragOrigin.y+dy*(threshold/distance)};
             }
         }
