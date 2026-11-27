@@ -13,7 +13,7 @@ static Memory *canExecute(State &s,addr_t pc,Memory *memory){
     static addr_t active=0;
     static int64_t start=0;
     static unsigned admitted=0;
-    static int64_t budgetMicros=750;
+    constexpr int64_t budgetMicros=750;
     if(caller==0x83da6ccc){
         active=0;
         const auto loaded=loadingOut.load(std::memory_order_relaxed);
@@ -22,9 +22,8 @@ static Memory *canExecute(State &s,addr_t pc,Memory *memory){
         if(!loading && (!loaded || now-loaded<3000 ||
            now-actorUpdated.load(std::memory_order_relaxed)>=500 ||
            !(actorConditions.load(std::memory_order_relaxed)&1)))return result;
-        // In a loading screen one expensive request must always make progress.
-        // Give Unity a chance to pump input before admitting another batch.
-        budgetMicros=loading?16000:750;
+        // The first request always runs. Limit further admissions in the same
+        // frame so the loading screen can still render and process input.
         active=executor;
         admitted=0;
         LARGE_INTEGER at;QueryPerformanceCounter(&at);start=at.QuadPart;
