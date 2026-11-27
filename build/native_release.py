@@ -232,6 +232,7 @@ def build_windows_server(go, source, work, destination, env):
         diff: header_diff, mission_tracker: header_missions,
         diff.with_name('header_missions_test.go'): NATIVE/'tests/header_missions_test.go',
         quest.with_name('post_battle_fields_test.go'): NATIVE/'tests/post_battle_fields_test.go',
+        quest.with_name('replay_deck_test.go'): NATIVE/'tests/replay_deck_test.go',
     })
     release = json.loads((ROOT/'bunker.lock.json').read_text())['bunker']['release'].removeprefix('v')
     flags = '-s -w -X lunar-tear/server/internal/bunkerversion.Version='+release

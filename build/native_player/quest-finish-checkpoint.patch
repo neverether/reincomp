@@ -1,5 +1,41 @@
 --- a/quest.go
 +++ b/quest.go
+@@ -108,7 +108,7 @@
+ 		}
+ 
+ 	case isReplayFlow:
+-		h.applyReplayStart(user, quest, questId, isBattleOnly, nowMillis)
++		h.applyReplayStart(user, quest, questState, nowMillis)
+ 		return
+ 	}
+ 
+@@ -154,7 +154,8 @@
+ 	}
+ }
+ 
+-func (h *QuestHandler) applyReplayStart(user *store.UserState, quest masterdata.EntityMQuest, questId int32, isBattleOnly bool, nowMillis int64) {
++func (h *QuestHandler) applyReplayStart(user *store.UserState, quest masterdata.EntityMQuest, questState store.UserQuestState, nowMillis int64) {
++	questId := questState.QuestId
+ 	flowType := h.replayFlowTypeFromQuestId(user, questId)
+ 	if model.IsReplayQuestFlowType(user.MainQuest.CurrentQuestFlowType) {
+ 		flowType = model.QuestFlowType(user.MainQuest.CurrentQuestFlowType)
+@@ -162,7 +163,6 @@
+ 	user.MainQuest.CurrentQuestFlowType = int32(flowType)
+ 	user.MainQuest.LatestVersion = nowMillis
+ 
+-	questState := user.Quests[questId]
+ 	questState.LatestStartDatetime = nowMillis
+ 
+ 	if isMainQuestPlayable(quest) {
+@@ -181,7 +181,7 @@
+ 	}
+ 
+ 	log.Printf("[HandleQuestStart] replay quest=%d flowType=%s isBattleOnly=%v playable=%v current=%d head=%d",
+-		questId, flowType, isBattleOnly, isMainQuestPlayable(quest),
++		questId, flowType, questState.IsBattleOnly, isMainQuestPlayable(quest),
+ 		user.MainQuest.ReplayFlowCurrentQuestSceneId,
+ 		user.MainQuest.ReplayFlowHeadQuestSceneId)
+ }
 @@ -293,8 +293,16 @@
  		// CalculatorWorldMap.GetCurrentSeasonId resolve chapter 0 and NRE. The
  		// replay's own position is tracked in ReplayFlowCurrentQuestSceneId.
