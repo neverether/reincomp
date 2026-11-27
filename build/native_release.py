@@ -190,6 +190,8 @@ def build_windows_server(go, source, work, destination, env):
     shop_catalog = patched_go_file(shop, NATIVE/'shop-recovery.patch', work/'shop-overlay')
     details = web.with_name('bunker_gacha_details.go')
     summon_details = patched_go_file(details, NATIVE/'desktop-consumables.patch', work/'summons-overlay')
+    missions = web.with_name('bunker_panel_missions.go')
+    mission_names = patched_go_file(missions, NATIVE/'consumable-name-index.patch', work/'summons-overlay')
     octo = (source/'internal/service/octo.go').resolve()
     static_pages = patched_go_file(octo, NATIVE/'desktop-static-pages.patch', work/'web-overlay')
     overlay = windows_archive_overlay(source, work, {
@@ -198,6 +200,7 @@ def build_windows_server(go, source, work, destination, env):
         shop: shop_catalog, web.with_name('shop_recovery_test.go'): NATIVE/'tests/shop_recovery_test.go',
         details: summon_details, web.with_name('desktop_consumables.go'): NATIVE/'server/desktop_consumables.go',
         web.with_name('desktop_consumables_test.go'): NATIVE/'tests/desktop_consumables_test.go',
+        missions: mission_names,
         octo: static_pages, octo.with_name('desktop_pages.go'): NATIVE/'server/desktop_pages.go',
         quest.with_name('post_battle_fields_test.go'): NATIVE/'tests/post_battle_fields_test.go',
     })
