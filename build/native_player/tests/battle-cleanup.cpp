@@ -37,17 +37,41 @@ struct Calls {
 static auto *threads = &calls;
 #include "../battle-cleanup.h"
 
-static int collections;
+static int collections, animationCompletions, poolDisposals;
 namespace battle_cleanup {
 extern "C" Memory *sub_82800f78(State &, addr_t, Memory *m) { ++collections; return m; }
 extern "C" Memory *sub_832d2738(State &s, addr_t, Memory *m) { s.gpr.pc = s.gpr.x30; return m; }
 extern "C" Memory *sub_832d2c8c(State &s, addr_t pc, Memory *m) { return sub_832d2738(s, pc, m); }
+extern "C" Memory *sub_82f90584(State &s, addr_t, Memory *m) {
+    ++animationCompletions;
+    s.gpr.pc = s.gpr.x30;
+    return m;
+}
+extern "C" Memory *sub_8327d014(State &s, addr_t, Memory *m) {
+    ++poolDisposals;
+    // Returning a player to the pool can synchronously invoke its completion.
+    return recomp::entries.at(0x82f90584)(s, 0x82f90584, m);
+}
 }
 
 int main() {
     using namespace battle_cleanup;
     install();
     State s;
+    Memory memory;
+    s.gpr.x30.qword = 0x1234;
+    // Unhooked entries dispatch to the original game methods.
+    recomp::entries.try_emplace(0x8327d014, sub_8327d014);
+    recomp::entries.try_emplace(0x82f90584, sub_82f90584);
+    auto completeAnimation = recomp::entries.at(0x82f90584);
+    assert(completeAnimation(s, 0x82f90584, &memory) == &memory);
+    assert(animationCompletions == 1);
+    s.gpr.pc.qword = 0;
+    assert(recomp::entries.at(0x8327d014)(s, 0x8327d014, &memory) == &memory);
+    assert(poolDisposals == 1 && animationCompletions == 1 && s.gpr.pc.qword == 0x1234);
+    completeAnimation(s, 0x82f90584, &memory);
+    assert(animationCompletions == 2);
+
     auto request = [&](addr_t caller) {
         s.gpr.x30.qword = caller;
         recomp::entries.at(cleanAsync)(s, cleanAsync, nullptr);

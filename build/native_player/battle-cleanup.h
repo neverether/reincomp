@@ -1,7 +1,6 @@
-// The original Big Hunt loader releases the outgoing wave's bundles and
-// objects, then fire-and-forgets a global unused-asset scan. Unity scans
-// the entire managed heap on the player thread for each such request.
 namespace battle_cleanup {
+extern "C" Memory *sub_8327d014(State &,addr_t,Memory *);
+extern "C" Memory *sub_82f90584(State &,addr_t,Memory *);
 extern "C" Memory *sub_82800f78(State &,addr_t,Memory *);
 extern "C" Memory *sub_832d2738(State &,addr_t,Memory *);
 extern "C" Memory *sub_832d2c8c(State &,addr_t,Memory *);
@@ -10,9 +9,31 @@ constexpr addr_t cleanAsync = 0x82800f78;
 constexpr addr_t forgetTask = 0x8410cf30;
 constexpr addr_t afterWaveDispose = 0x832d29d8;
 constexpr addr_t afterLoadingDispose = 0x830700dc;
+// The original Big Hunt loader requests a global unused-asset scan after each wave.
 static bool inBigHunt;
 static unsigned deferredScans;
 static ULONGLONG exitDeadline;
+
+static thread_local unsigned disposingHudPools;
+
+static Memory *disposeHudPool(State &state, addr_t pc, Memory *memory) {
+    struct DisposalScope {
+        DisposalScope() { ++disposingHudPools; }
+        ~DisposalScope() { --disposingHudPools; }
+    } scope;
+    return sub_8327d014(state, pc, memory);
+}
+
+static Memory *completeBattleProgressAnimation(State &state, addr_t pc, Memory *memory) {
+    if (disposingHudPools) {
+        // Returning a pooled player can fire WithoutWinTurnBattleProgressUI's
+        // completion after the battle configuration is gone. Advancing the old
+        // wave here faults ReleaseSceneAsync and strands the field transition.
+        state.gpr.pc.qword = state.gpr.x30.qword;
+        return memory;
+    }
+    return sub_82f90584(state, pc, memory);
+}
 
 static void trace(const char *event) {
     static const bool enabled = std::getenv("REINCOMP_TRACE_BATTLE_CLEANUP") != nullptr;
@@ -79,6 +100,8 @@ static Memory *finish(State &state, addr_t pc, Memory *memory) {
 }
 
 static void install() {
+    recomp::AddGuestDirectEntry(0x8327d014, disposeHudPool);
+    recomp::AddGuestDirectEntry(0x82f90584, completeBattleProgressAnimation);
     // BigHunt.OnInitialize, pre-initialize asset load, and next-wave asset load.
     for (addr_t pc : {0x832d2becull, 0x832d2688ull, 0x832d25c8ull})
         recomp::AddGuestProbe(pc, [](State &) {
