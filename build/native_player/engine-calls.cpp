@@ -85,21 +85,22 @@ static void getComponentsForList(State &s, void *original) {
 }
 static void createTexture2D(State &s,void *original){
     constexpr uint32_t rgb8Srgb=3, rgb8Unorm=7;
-    // ScreenCaptureBlur.Activate displays a camera readback. The Android
-    // material samples those bytes directly. An sRGB desktop texture would
-    // decode the captured color a second time before the mask is drawn.
+    // These UI surfaces display camera readbacks that already contain display
+    // colors. Sampling an sRGB texture would decode those colors again.
     if(s.gpr.x4.dword==rgb8Srgb && s.gpr.x30.qword==0x84d7cce0){
         // The APK's Texture2D constructors tail-call Internal_Create. Its
-        // saved caller identifies GetScreenCapture, whose caller identifies
-        // the blur material even when another feature uses the same helper.
+        // saved caller identifies the viewer's photo buffer or the shared
+        // capture helper. Only the blur material uses the latter adjustment.
         struct Frame {uintptr_t parent,caller;};
         Frame texture{},capture{};
         auto fp=reinterpret_cast<const void *>(s.gpr.x29.qword);
-        if(ReadProcessMemory(GetCurrentProcess(),fp,&texture,sizeof(texture),nullptr) &&
-           texture.caller==0x83634cb0 &&
-           ReadProcessMemory(GetCurrentProcess(),reinterpret_cast<const void *>(texture.parent),&capture,sizeof(capture),nullptr) &&
-           capture.caller==0x832573b8)
-            s.gpr.x4.dword=rgb8Unorm;
+        if(ReadProcessMemory(GetCurrentProcess(),fp,&texture,sizeof(texture),nullptr)){
+            const bool viewer=texture.caller==0x82a1b124; // CharacterViewer.OnSetup
+            const bool blur=texture.caller==0x83634cb0 &&
+                ReadProcessMemory(GetCurrentProcess(),reinterpret_cast<const void *>(texture.parent),&capture,sizeof(capture),nullptr) &&
+                capture.caller==0x832573b8;
+            if(viewer || blur)s.gpr.x4.dword=rgb8Unorm;
+        }
     }
     invoke<uint8_t,P,int32_t,int32_t,int32_t,int32_t,int32_t,P>(s,original);
 }
