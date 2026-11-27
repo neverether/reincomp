@@ -298,7 +298,7 @@ static void observePlayerFrame(){
     static auto autoRunPressed=reinterpret_cast<bool(*)()>(GetProcAddress(GetModuleHandleW(L"EngineCalls.dll"),"ConsumeDesktopAutoRun"));
     if(autoRunPressed && autoRunPressed())desktop_skip::press(desktop_skip::Action::AutoRun,width(),height());
     if(frame_cpu::enabled)frame_cpu::begin(id);
-    int renderInterval=checkpoint && requestedRate && applyInterval ? applyInterval(requestedRate) : 0;
+    int renderInterval=checkpoint && applyInterval ? applyInterval(requestedRate) : 0;
 #ifdef REINCOMP_BUNKER_MODULES
     renderInterval=applyBunkerIdle(requestedRate,renderInterval);
 #endif

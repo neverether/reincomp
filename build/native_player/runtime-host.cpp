@@ -206,6 +206,7 @@ extern "C" int __wrap__ZN6bunker7windows10SignalHost11BindCurrentEy(SignalHost *
 #include "battle-cleanup.h"
 #include "bunker-events.h"
 #include "unity-object.h"
+#include "download-menu.h"
 extern "C" Memory *sub_82b03d98(State &,addr_t,Memory *);
 static Memory *setupEventTabContent(State &s,addr_t pc,Memory *memory) {
     // Only VerticalTab.Setup's per-row virtual call. Programmatic rebinds
@@ -279,6 +280,9 @@ extern "C" void __wrap__ZN6recomp21PublishGuestOverridesEv(){
     }
     if(std::getenv("REINCOMP_NATIVE_CHECKPOINT")){
         bunker_events::install();
+        recomp::AddGuestDirectEntry(0x82bc85b8,download_menu::tap);
+        recomp::AddGuestDirectEntry(0x8328d8f8,download_menu::bundleNames);
+        recomp::AddGuestDirectEntry(0x8328e50c,download_menu::localizedAsset);
         recomp::AddGuestDirectEntry(0x830de5a0,scrollContentChanged);
         recomp::AddGuestDirectEntry(0x830df4e8,UpdateSnapPositionBunker);
         master_table_queries::install();
@@ -605,6 +609,7 @@ extern "C" __declspec(dllexport) uint64_t InvokeManaged(const uint64_t *argument
 }
 extern "C" __declspec(dllexport) uint64_t InvokeOriginal(const char *name, const uint64_t *arguments, size_t count) {
     if(count>8)std::abort();
+    if(!std::strcmp(name,"il2cpp_shutdown"))download_menu::shutdown();
     auto &thread=enterPlayerCallback(name);
     native_gc::GuestScope guestScope(thread);
     // The pinned Android export is STR X2,[X1]; RET. Keep guest memory
@@ -687,6 +692,8 @@ extern "C" __declspec(dllexport) unsigned NativeActorConditions(){
 }
 extern "C" __declspec(dllexport) int NativeRenderInterval(int target){
     namespace rate=bunker::windows::frame_rate;
+    download_menu::poll();
+    if(!target)return 0; // The game's own frame rate still services menu completion.
     field_metadata::prepareNext();
     static const bool bunkerPacing=std::getenv("REINCOMP_BUNKER_IDLE")!=nullptr;
     rate::ApplyData(target,!bunkerPacing);
