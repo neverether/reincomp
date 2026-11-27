@@ -64,6 +64,13 @@ static bool resumedForceIdle=false,resumedRandomAnimation=false,completedQueuedT
 static bool resumedTrigger=false;
 static bool resumedWaitTap=false;
 static bool resumedTabEntry=false;
+static unsigned contentSelectCalls=0;
+extern "C" Memory *sub_82b229ec(State &s,addr_t pc,Memory *m){
+    assert(pc==0x82b229ec);
+    ++contentSelectCalls;
+    s.gpr.pc.qword=s.gpr.x30.qword;
+    return m;
+}
 extern "C" Memory *sub_827c5cb8(State &,addr_t pc,Memory *m){
     assert(pc==0x827c5cb8);resumedTabEntry=true;return m;
 }
@@ -133,6 +140,24 @@ static void checkPicturebookForceIdle(){
         assert(field_metadata::read<int32_t>(task+0x38)==(unloaded?0:5));
         if(unloaded)assert(s.gpr.x0.qword==task+8 && s.gpr.pc.qword==42);
         else assert(s.gpr.x0.qword==runner.address() && s.gpr.x1.qword==17);
+    }
+}
+static void checkOrganizationListSelection(){
+    const auto entry=recomp::directEntries.find(0x82b229ec);
+    assert(entry!=recomp::directEntries.end());
+    Object selector,live,removed;
+    live.put(0x10,1);
+    for(auto caller:{0x82ea0660u,0x82ea065cu})for(auto item:{live.address(),removed.address(),addr_t(0)}){
+        State s{};
+        s.gpr.x0.qword=selector.address();
+        s.gpr.x1.qword=item;
+        s.gpr.x30.qword=caller;
+        Memory memory{};
+        contentSelectCalls=0;
+        assert(entry->second(s,0x82b229ec,&memory)==&memory);
+        const bool obsolete=caller==0x82ea0660u && item==removed.address();
+        assert(contentSelectCalls==(obsolete?0u:1u));
+        assert(s.gpr.pc.qword==caller && s.gpr.x0.qword==selector.address() && s.gpr.x1.qword==item);
     }
 }
 static void checkVerticalTabEntry(){
@@ -290,6 +315,7 @@ int main(){
     checkPicturebookForceIdle();
     checkWaitTap();
     checkVerticalTabEntry();
+    checkOrganizationListSelection();
     checkRandomAnimationWait();
     checkRandomAnimationTrigger();
     checkMarkerAnimatorBool();

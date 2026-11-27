@@ -9,6 +9,7 @@ extern "C" Memory *sub_830ce360(State &,addr_t,Memory *);
 extern "C" Memory *sub_8281dbe0(State &,addr_t,Memory *);
 extern "C" Memory *sub_827c6f24(State &,addr_t,Memory *);
 extern "C" Memory *sub_827c5cb8(State &,addr_t,Memory *);
+extern "C" Memory *sub_82b229ec(State &,addr_t,Memory *);
 extern "C" Memory *sub_8281ef90(State &,addr_t,Memory *);
 extern "C" Memory *sub_8281efb4(State &,addr_t,Memory *);
 extern "C" Memory *sub_840fce24(State &,addr_t,Memory *);
@@ -84,6 +85,18 @@ static Memory *resumeVerticalTabEntry(State &s,addr_t pc,Memory *memory){
         }
     }
     return sub_827c5cb8(s,pc,memory);
+}
+
+static Memory *selectOrganizationListContent(State &s,addr_t pc,Memory *memory){
+    // OnEndListIn restores the initial selection after the entrance animation.
+    // A filter change can destroy that thumbnail before its callback runs.
+    const auto caller=s.gpr.x30.qword;
+    const auto thumbnail=reinterpret_cast<const void *>(s.gpr.x1.qword);
+    if(caller==0x82ea0660 && thumbnail && !nativeUnityObjectAlive(thumbnail)){
+        s.gpr.pc.qword=caller;
+        return memory;
+    }
+    return sub_82b229ec(s,pc,memory); // ContentSelector.Select
 }
 
 static Memory *resumeRandomAnimationTrigger(State &s,addr_t pc,Memory *memory){
@@ -264,6 +277,7 @@ static void install(){
     recomp::AddGuestDirectEntry(0x8281dbe0,resumePicturebookForceIdle);
     recomp::AddGuestDirectEntry(0x827c6f24,resumeWaitTap);
     recomp::AddGuestDirectEntry(0x827c5cb8,resumeVerticalTabEntry);
+    recomp::AddGuestDirectEntry(0x82b229ec,selectOrganizationListContent);
     recomp::AddGuestDirectEntry(0x8281ef90,resumeRandomAnimationTrigger);
     recomp::AddGuestDirectEntry(0x8281efb4,resumeRandomAnimationWait);
     recomp::AddGuestDirectEntry(0x830ce360,actorCollider);
