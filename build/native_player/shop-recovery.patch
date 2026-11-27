@@ -1,0 +1,12 @@
+--- a/shop.go
++++ b/shop.go
+@@ -73,3 +73,9 @@
+ 	for _, row := range contents {
++		// Recovery items carry a placeholder possession row. Their actual
++		// contents come from m_shop_item_content_effect.
++		const shopItemContentEffect = 2
++		if catalog.Items[row.ShopItemId].ShopItemContentType == shopItemContentEffect {
++			continue
++		}
+ 		catalog.Contents[row.ShopItemId] = append(catalog.Contents[row.ShopItemId], row)
+ 	}
