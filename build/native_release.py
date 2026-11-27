@@ -195,6 +195,8 @@ def build_windows_server(go, source, work, destination, env):
     prizes = web.with_name('bunker_prize_details.go')
     prize_details = patched_go_file(prizes, NATIVE/'summon-box-details.patch', work/'summons-overlay')
     box_reader = (source/'internal/store/sqlite/summon_box.go').resolve()
+    save = box_reader.with_name('save.go')
+    collections = patched_go_file(save, NATIVE/'save-collections.patch', work/'store-overlay')
     octo = (source/'internal/service/octo.go').resolve()
     static_pages = patched_go_file(octo, NATIVE/'desktop-static-pages.patch', work/'web-overlay')
     mobile = (source/'mobile/server.go').resolve()
@@ -214,6 +216,8 @@ def build_windows_server(go, source, work, destination, env):
         missions: mission_names,
         prizes: prize_details, box_reader: NATIVE/'server/summon_box.go',
         box_reader.with_name('summon_box_test.go'): NATIVE/'tests/summon_box_test.go',
+        save: collections, save.with_name('save_child_rows.go'): NATIVE/'server/save_child_rows.go',
+        save.with_name('save_collections_test.go'): NATIVE/'tests/save_collections_test.go',
         octo: static_pages, octo.with_name('desktop_pages.go'): NATIVE/'server/desktop_pages.go',
         mobile: notice_delivery,
         notification: header, box_reader.with_name('header_notification.go'): NATIVE/'server/header_notification.go',
