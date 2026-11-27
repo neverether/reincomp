@@ -63,6 +63,10 @@ struct Runtime {
 static bool resumedForceIdle=false,resumedRandomAnimation=false,completedQueuedTask=false;
 static bool resumedTrigger=false;
 static bool resumedWaitTap=false;
+static bool resumedTabEntry=false;
+extern "C" Memory *sub_827c5cb8(State &,addr_t pc,Memory *m){
+    assert(pc==0x827c5cb8);resumedTabEntry=true;return m;
+}
 extern "C" Memory *sub_827c6f24(State &,addr_t pc,Memory *m){
     assert(pc==0x827c6f24);resumedWaitTap=true;return m;
 }
@@ -128,6 +132,33 @@ static void checkPicturebookForceIdle(){
         assert(field_metadata::read<int32_t>(task)==(unloaded?-2:phase));
         assert(field_metadata::read<int32_t>(task+0x38)==(unloaded?0:5));
         if(unloaded)assert(s.gpr.x0.qword==task+8 && s.gpr.pc.qword==42);
+        else assert(s.gpr.x0.qword==runner.address() && s.gpr.x1.qword==17);
+    }
+}
+static void checkVerticalTabEntry(){
+    Object runner,tab,content;
+    const auto task=runner.address()+0x10;
+    runner.put(0x10+0x18,tab.address());
+    const auto entry=recomp::directEntries.find(0x827c5cb8);
+    assert(entry!=recomp::directEntries.end());
+    for(int32_t phase:{-1,0,1,-2})for(bool tabAlive:{false,true})for(bool contentAlive:{false,true}){
+        runner.put(0x10,static_cast<uint32_t>(phase));
+        runner.put(0x10+0x44,7);
+        runner.put(0x10+0x48,content.address());
+        tab.put(0x10,tabAlive);
+        tab.put(0x40,content.address());
+        content.put(0x10,contentAlive);
+        State s{};
+        s.gpr.x0.qword=runner.address();s.gpr.x1.qword=17;s.gpr.x30.qword=42;
+        Memory memory{};
+        resumedTabEntry=completedQueuedTask=false;
+        assert(entry->second(s,0x827c5cb8,&memory)==&memory);
+        const bool expired=phase==0 && (!tabAlive || !contentAlive);
+        assert(completedQueuedTask==expired && resumedTabEntry==!expired);
+        assert(field_metadata::read<int32_t>(task)==(expired?-2:phase));
+        assert(field_metadata::read<int32_t>(task+0x44)==(expired?0:7));
+        assert(field_metadata::read<addr_t>(task+0x48)==content.address());
+        if(expired)assert(s.gpr.x0.qword==task+8 && s.gpr.pc.qword==42);
         else assert(s.gpr.x0.qword==runner.address() && s.gpr.x1.qword==17);
     }
 }
@@ -258,6 +289,7 @@ int main(){
     bunker_events::install();
     checkPicturebookForceIdle();
     checkWaitTap();
+    checkVerticalTabEntry();
     checkRandomAnimationWait();
     checkRandomAnimationTrigger();
     checkMarkerAnimatorBool();
@@ -302,5 +334,5 @@ int main(){
     Object view,button;view.put(0x90,button.address());s.gpr.x0.qword=view.address();
     vm.visible=true;showTimetable(s,0,nullptr);assert(!vm.visible);
     vm.available=true;showTimetable(s,0,nullptr);assert(vm.visible);
-    std::puts("Picturebook, tap prompt and animation task completion, marker Animator lifetime, waypoint final rotation, story zone re-entry, actor teardown, collider lifetime, and Guerrilla availability passed.");
+    std::puts("Picturebook, tap prompt, vertical tab and animation task completion, marker Animator lifetime, waypoint final rotation, story zone re-entry, actor teardown, collider lifetime, and Guerrilla availability passed.");
 }

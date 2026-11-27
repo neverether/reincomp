@@ -8,6 +8,7 @@ extern "C" Memory *sub_82b01eb0(State &,addr_t,Memory *);
 extern "C" Memory *sub_830ce360(State &,addr_t,Memory *);
 extern "C" Memory *sub_8281dbe0(State &,addr_t,Memory *);
 extern "C" Memory *sub_827c6f24(State &,addr_t,Memory *);
+extern "C" Memory *sub_827c5cb8(State &,addr_t,Memory *);
 extern "C" Memory *sub_8281ef90(State &,addr_t,Memory *);
 extern "C" Memory *sub_8281efb4(State &,addr_t,Memory *);
 extern "C" Memory *sub_840fce24(State &,addr_t,Memory *);
@@ -66,6 +67,23 @@ static Memory *resumeWaitTap(State &s,addr_t pc,Memory *memory){
             return completeQueuedTask(s,memory,task,task+0x30);
     }
     return sub_827c6f24(s,pc,memory);
+}
+
+static Memory *resumeVerticalTabEntry(State &s,addr_t pc,Memory *memory){
+    using field_metadata::read;
+    const auto runner=s.gpr.x0.qword;
+    const auto task=runner?runner+0x10:0;
+    if(task && read<int32_t>(task)==0){
+        // VerticalTab.PlayIn yields between rows. Starting a quest can unload
+        // the menu before the next frame's Transform.GetChild call.
+        const auto tab=read<void *>(task+0x18);
+        if(tab){
+            const auto content=read<void *>(reinterpret_cast<addr_t>(tab)+0x40);
+            if(!nativeUnityObjectAlive(tab) || (content && !nativeUnityObjectAlive(content)))
+                return completeQueuedTask(s,memory,task,task+0x44);
+        }
+    }
+    return sub_827c5cb8(s,pc,memory);
 }
 
 static Memory *resumeRandomAnimationTrigger(State &s,addr_t pc,Memory *memory){
@@ -245,6 +263,7 @@ static void updateStay(State &s){
 static void install(){
     recomp::AddGuestDirectEntry(0x8281dbe0,resumePicturebookForceIdle);
     recomp::AddGuestDirectEntry(0x827c6f24,resumeWaitTap);
+    recomp::AddGuestDirectEntry(0x827c5cb8,resumeVerticalTabEntry);
     recomp::AddGuestDirectEntry(0x8281ef90,resumeRandomAnimationTrigger);
     recomp::AddGuestDirectEntry(0x8281efb4,resumeRandomAnimationWait);
     recomp::AddGuestDirectEntry(0x830ce360,actorCollider);
