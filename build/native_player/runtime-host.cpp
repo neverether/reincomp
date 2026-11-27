@@ -207,6 +207,7 @@ extern "C" int __wrap__ZN6bunker7windows10SignalHost11BindCurrentEy(SignalHost *
 #include "bunker-events.h"
 #include "unity-object.h"
 #include "download-menu.h"
+#include "ui-vertex.h"
 extern "C" Memory *sub_82b03d98(State &,addr_t,Memory *);
 static Memory *setupEventTabContent(State &s,addr_t pc,Memory *memory) {
     // Only VerticalTab.Setup's per-row virtual call. Programmatic rebinds
@@ -280,6 +281,7 @@ extern "C" void __wrap__ZN6recomp21PublishGuestOverridesEv(){
     }
     if(std::getenv("REINCOMP_NATIVE_CHECKPOINT")){
         bunker_events::install();
+        recomp::AddGuestDirectEntry(ui_vertex::addVert,ui_vertex::append);
         recomp::AddGuestDirectEntry(0x83d95984,download_menu::createQueue);
         recomp::AddGuestDirectEntry(0x84c2c130,download_menu::addNames);
         recomp::AddGuestDirectEntry(0x84c2c644,download_menu::pruneQueue);
