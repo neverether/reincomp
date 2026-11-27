@@ -1,0 +1,45 @@
+--- a/bunker_gacha_details.go
++++ b/bunker_gacha_details.go
+@@ -33,4 +33,5 @@
+ // SetArchiveRoot finds the Archive database from the save folder.
+ func SetArchiveRoot(dataRoot string) {
++	desktopConsumablesPath = filepath.Join(dataRoot, "..", "pods", "names", "consumables.json")
+ 	archivePaths = []string{
+ 		filepath.Join(dataRoot, "..", "archive", "archive.db"),
+@@ -46,4 +47,6 @@
+ 
+ 	missions []missionName // mission names in English and lang, read once for missionText
++
++	desktopConsumables map[string]string
+ }
+ 
+@@ -56,5 +59,9 @@
+ 			continue
+ 		}
+-		db, err := sql.Open("sqlite", "file:"+p+"?mode=ro")
++		uri, err := archiveReadOnlyURI(p)
++		if err != nil {
++			continue
++		}
++		db, err := sql.Open("sqlite", uri)
+ 		if err == nil {
+ 			return &gameText{db: db, lang: lang, words: bunkertext.For(lang)}
+@@ -74,10 +81,12 @@
+ 		return v
+ 	}
+-	if t.db == nil {
+-		return ""
+-	}
+-	var v string
+-	t.db.QueryRow(`SELECT value FROM text WHERE key = ?`, key).Scan(&v)
+-	return v
++	if t.db != nil {
++		var v string
++		t.db.QueryRow(`SELECT value FROM text WHERE key = ?`, key).Scan(&v)
++		if v != "" {
++			return v
++		}
++	}
++	return t.desktopConsumableName(key)
+ }
+ 
