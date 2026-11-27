@@ -92,7 +92,8 @@ def summarize(csv_path, log_path, warmup=30):
         missed = sum(t>8.3 for t in ordered)
         cpu = f', median main thread {statistics.median(samples[name]):.3f} ms/frame' if name in samples else ''
         print(f'{name}: {len(ordered)} presents, {1000/statistics.mean(ordered):.1f} FPS, '
-              f'p95 {p(95):.3f} ms, p99 {p(99):.3f} ms, max {ordered[-1]:.3f} ms, {missed} over 8.3 ms{cpu}')
+              f'p95 {p(95):.3f} ms, p99 {p(99):.3f} ms, max {ordered[-1]:.3f} ms, {missed} over 8.3 ms{cpu}, '
+              f'over_8ms_budget={sum(t > 8.0 for t in ordered)}/{len(ordered)}')
 
 
 if __name__=='__main__':

@@ -815,8 +815,9 @@ int main(int argc,char **argv){
                   const size_t over_budget=static_cast<size_t>(intervals.end()-within_budget);
                   const auto first_miss=std::lower_bound(intervals.begin(),intervals.end(),8.30);
                   const size_t misses=static_cast<size_t>(intervals.end()-first_miss);
-                  std::fprintf(stderr,"Present rate: %.1f fps (%zu presents in %.1fs) frame ms p50=%.2f p95=%.2f p99=%.2f max=%.2f over_120hz_budget=%zu/%zu at_or_above_8_30ms=%zu/%zu\n",
-                    n/seconds,n,seconds,intervals[(n-1)/2],intervals[n-1-n/20],intervals[n-1-n/100],intervals.back(),over_budget,n,misses,n);
+                  const size_t over_eight=static_cast<size_t>(intervals.end()-std::upper_bound(intervals.begin(),intervals.end(),8.0));
+                  std::fprintf(stderr,"Present rate: %.1f fps (%zu presents in %.1fs) frame ms p50=%.2f p95=%.2f p99=%.2f max=%.2f over_120hz_budget=%zu/%zu at_or_above_8_30ms=%zu/%zu over_8ms_budget=%zu/%zu\n",
+                    n/seconds,n,seconds,intervals[(n-1)/2],intervals[n-1-n/20],intervals[n-1-n/100],intervals.back(),over_budget,n,misses,n,over_eight,n);
                   intervals.clear();
                   window=now;
                 }

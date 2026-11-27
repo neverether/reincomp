@@ -10,7 +10,7 @@ from pathlib import Path
 
 def report_frame_cpu(path, spans):
     """Measure work between two consecutive returns from Unity's render pipeline."""
-    groups = {'under 8.3 ms': [], 'at least 8.3 ms': []}
+    groups = {'within 8 ms': [], 'over 8 ms': []}
     previous = None
     with path.open() as stream:
         for line in stream:
@@ -22,7 +22,7 @@ def report_frame_cpu(path, spans):
                 inter, update, draw = (int(input_cycles)-previous[2], int(render_cycles)-int(input_cycles),
                                        end_cycles-int(render_cycles))
                 if min(inter, update, draw) >= 0 and float(start) <= float(render) <= end:
-                    group = 'at least 8.3 ms' if end-previous[1] >= 8.3 else 'under 8.3 ms'
+                    group = 'over 8 ms' if end-previous[1] > 8.0 else 'within 8 ms'
                     groups[group].append((inter, update, draw))
             previous = (frame, end, end_cycles)
     for label, rows in groups.items():
@@ -93,7 +93,8 @@ def summarize(capture, require_motion=False, moving_only=False, field_scene='tw0
         percentile = lambda p: values[math.ceil(p*len(values))-1]
         fields=[key,'frames',len(values),'mean',round(mean,3),'p95',round(percentile(.95),3),
                 'p99',round(percentile(.99),3),'max',round(values[-1],3),
-                'over8.3',sum(v >= 8.3 for v in values)]
+                'over8.3',sum(v >= 8.3 for v in values),
+                'over_8ms_budget',sum(v > 8.0 for v in values)]
         if key not in ('MsGPUBusy','GPUBusy'):
             fields.extend(('Hz',round(1000/mean,2)))
         print(*fields)
@@ -174,9 +175,11 @@ def summarize_live(capture, count, thread_cpu):
     rows.sort()
     times = [r[0] for r in rows]
     previous = None
+    scene = None
     reports = []
     for line in capture.with_suffix('.frames.log').read_text(encoding='utf-8').splitlines():
-        if re.match(r'^Frame \d+ active scene ', line):
+        if change := re.match(r'^Frame \d+ active scene -?\d+ (.*)', line):
+            scene = change[1]
             previous = None
         if not line.startswith('qpcMs='):
             continue
@@ -196,7 +199,9 @@ def summarize_live(capture, count, thread_cpu):
                        f" | frame ms p50={pct(.5):.3f} p95={pct(.95):.3f} p99={pct(.99):.3f} max={dt[-1]:.3f}"
                        f" | at_or_above_8_30ms={sum(v>=8.3 for v in dt)}/{n}"
                        f" over_120hz_budget={sum(v>1000/120 for v in dt)}/{n}"
-                       f" | game_foreground_samples={fields['foreground']}{cpu}")
+                       f" over_8ms_budget={sum(v>8.0 for v in dt)}/{n}"
+                       f" | game_foreground_samples={fields['foreground']}{cpu}"
+                       f" | scene={scene or fields['scene']}")
         if len(reports) == count:
             print(*reports,sep='\n')
             return

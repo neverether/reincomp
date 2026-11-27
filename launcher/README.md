@@ -179,7 +179,7 @@ From the repository root, select a scene in a prepared installation built with t
 .\build\reach_scene.ps1 -Install C:\Games\storybook -Scene storybook -PreviousInstall C:\Games\reincomp -Restart
 ```
 
-To measure the scene currently on screen, run `.\build\measure_fps.ps1 -Install C:\Games\reincomp`. It records six full five-second windows of FPS and frame times while you play. Each window reports the number of intervals that took at least 8.30 ms (`at_or_above_8_30ms`) and the number longer than 1/120 second (`over_120hz_budget`), each divided by the number measured. The counts use the original intervals before rounding. Set `-SampleWindows` to change the duration.
+To measure the scene currently on screen, run `.\build\measure_fps.ps1 -Install C:\Games\reincomp`. It records six full five-second windows of FPS and frame times while you play. In each window, `over_8ms_budget` counts intervals longer than 8 ms and gives the total measured. The report also counts intervals of at least 8.30 ms (`at_or_above_8_30ms`) and intervals longer than 1/120 second (`over_120hz_budget`). The counts use the original intervals before rounding. Set `-SampleWindows` to change the duration.
 
 Add `-ThreadCpu` to a measurement or checkpoint replay to record approximate UnityMain CPU milliseconds per presented frame. Each window also reports the percentage of elapsed time that Windows scheduled that thread. The game records FPS at successful window swaps.
 

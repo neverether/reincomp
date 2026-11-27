@@ -113,10 +113,17 @@ public static class ReincompFrameFocus {
     $file.Dispose()
 }
 [IO.File]::WriteAllLines($OutputPath, $measurements)
-$strict = [regex]::Matches(($measurements -join "`n"), '\bat_or_above_8_30ms=(\d+)/(\d+)\b')
-$budgets = @(if ($strict.Count -eq $measurements.Count) { $strict } else {
-    [regex]::Matches(($measurements -join "`n"), '\bover_120hz_budget=(\d+)/(\d+)\b')
-})
+$summary = $measurements -join "`n"
+$limit = 'exceeded the 8 ms budget'
+$budgets = [regex]::Matches($summary, '\bover_8ms_budget=(\d+)/(\d+)\b')
+if ($budgets.Count -ne $measurements.Count) {
+    $limit = 'took 8.30 ms or longer'
+    $budgets = [regex]::Matches($summary, '\bat_or_above_8_30ms=(\d+)/(\d+)\b')
+}
+if ($budgets.Count -ne $measurements.Count) {
+    $limit = 'exceeded the 8.33 ms budget for 120 FPS'
+    $budgets = [regex]::Matches($summary, '\bover_120hz_budget=(\d+)/(\d+)\b')
+}
 if ($budgets.Count -eq $measurements.Count) {
     $late = 0
     $total = 0
@@ -125,7 +132,6 @@ if ($budgets.Count -eq $measurements.Count) {
         $total += [int]$budget.Groups[2].Value
     }
     if ($total -gt 0) {
-        $limit = if ($strict.Count -eq $measurements.Count) { 'took 8.30 ms or longer' } else { 'exceeded the 8.33 ms budget for 120 FPS' }
         Write-Output ([string]::Format([cultureinfo]::InvariantCulture,
             '{0:N0} of {1:N0} frames ({2:F1}%) {3}.', $late, $total, 100.0 * $late / $total, $limit))
     }
