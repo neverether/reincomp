@@ -16,6 +16,7 @@
 #include <unordered_map>
 #include <sstream>
 #include "../../host/windows_shared_preferences.h"
+#include "../../runtime/fast_tls.h"
 #include <cstdio>
 #include <string>
 #include <string_view>
@@ -147,7 +148,12 @@ static void picturebookSafeArea(State &s,void *original){
     area->x=std::max(area->x,margin);
     area->width=std::max(0.f,right-area->x);
 }
-static thread_local float flyingMomDelta=-1.f;
+struct FlyingMomDelta {
+    float seconds;
+    uint32_t active;
+};
+struct FlyingMomDeltaTag;
+static constexpr recomp::ThreadLocalRef<FlyingMomDelta,FlyingMomDeltaTag> flyingMomDelta{};
 static std::filesystem::path storagePath(const std::wstring &name){
     const std::wstring prefix=L"/data/user/0/bunker/";
     if(name.compare(0,prefix.size(),prefix))return {};
@@ -270,7 +276,9 @@ extern "C" __declspec(dllexport) bool FlyingMomTapBegan(){
     }
     return false;
 }
-extern "C" __declspec(dllexport) void FlyingMomSetDelta(float seconds){flyingMomDelta=seconds;}
+extern "C" __declspec(dllexport) void FlyingMomSetDelta(float seconds){
+    flyingMomDelta=FlyingMomDelta{seconds,seconds>=0.f};
+}
 extern "C" __declspec(dllexport) void DesktopMouseEdge(bool down,float x,float y){desktop_input::mouseEdge(down,x,y);}
 extern "C" __declspec(dllexport) void DesktopMouseDrag(float x,float y){desktop_input::mouseDrag(x,y);}
 extern "C" __declspec(dllexport) void CompareMenuPointer(bool sparse,uint64_t *counts){
@@ -345,7 +353,8 @@ extern "C" __declspec(dllexport) Call BindEngineCall(const char *key,void *fn) {
             invoke<uint8_t,P>(s,original);
         };
         if(!std::strcmp(key,"UnityEngine.Time::get_deltaTime"))return [](State &s,void *original){
-            if(flyingMomDelta>=0.f)std::memcpy(&s.simd.v[0],&flyingMomDelta,sizeof(float));
+            const auto delta=flyingMomDelta.get();
+            if(delta.active)std::memcpy(&s.simd.v[0],&delta.seconds,sizeof(delta.seconds));
             else invoke<float>(s,original);
         };
         if(std::getenv("REINCOMP_TRACE_MENU_ASSETS")){
