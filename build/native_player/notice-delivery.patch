@@ -1,0 +1,23 @@
+--- a/server.go
++++ b/server.go
+@@ -37,4 +37,5 @@
+ 	"lunar-tear/server/migrations"
+ 
++	"github.com/klauspost/compress/gzhttp"
+ 	"golang.org/x/net/http2"
+ 	"golang.org/x/net/http2/h2c"
+@@ -248,8 +249,13 @@
+ 	service.SetNotices(notices)
+ 	service.SetPanelWeb(notices) // the Anecdotes' official page, from the pack's web app
++	compressNotice, e := gzhttp.NewWrapper(gzhttp.ContentTypes([]string{"text/html"}))
++	if e != nil {
++		return fmt.Errorf("configure notice compression: %w", e)
++	}
++	noticeHandler := compressNotice(notices)
+ 	octo := links.Wrap(translator.Wrap(cdn.Handler()))
+ 	cdnMux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+ 		if service.IsNoticePath(r.URL.Path) {
+-			notices.ServeHTTP(w, r)
++			noticeHandler.ServeHTTP(w, r)
+ 			return
+ 		}
