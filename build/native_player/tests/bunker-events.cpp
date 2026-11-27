@@ -64,6 +64,7 @@ static bool resumedForceIdle=false,resumedRandomAnimation=false,completedQueuedT
 static bool resumedTrigger=false;
 static bool resumedWaitTap=false;
 static bool resumedTabEntry=false;
+static bool resumedMapNotification=false;
 static unsigned contentSelectCalls=0;
 extern "C" Memory *sub_82b229ec(State &s,addr_t pc,Memory *m){
     assert(pc==0x82b229ec);
@@ -73,6 +74,12 @@ extern "C" Memory *sub_82b229ec(State &s,addr_t pc,Memory *m){
 }
 extern "C" Memory *sub_827c5cb8(State &,addr_t pc,Memory *m){
     assert(pc==0x827c5cb8);resumedTabEntry=true;return m;
+}
+extern "C" Memory *sub_827c5d48(State &,addr_t pc,Memory *m){
+    assert(pc==0x827c5d48);resumedMapNotification=true;return m;
+}
+extern "C" Memory *sub_827c5d6c(State &,addr_t pc,Memory *m){
+    assert(pc==0x827c5d6c);resumedMapNotification=true;return m;
 }
 extern "C" Memory *sub_827c6f24(State &,addr_t pc,Memory *m){
     assert(pc==0x827c6f24);resumedWaitTap=true;return m;
@@ -158,6 +165,34 @@ static void checkOrganizationListSelection(){
         const bool obsolete=caller==0x82ea0660u && item==removed.address();
         assert(contentSelectCalls==(obsolete?0u:1u));
         assert(s.gpr.pc.qword==caller && s.gpr.x0.qword==selector.address() && s.gpr.x1.qword==item);
+    }
+}
+static void checkWorldMapNotification(bool showing){
+    Object runner,cell,layout,animator;
+    const auto task=runner.address()+0x10;
+    runner.put(0x10+0x18,cell.address());
+    const addr_t pc=showing?0x827c5d6c:0x827c5d48;
+    const size_t awaiter=showing?0x28:0x30;
+    auto resume=recomp::directEntries.at(pc);
+    for(int32_t phase:{-1,0,1,-2})for(bool cellAlive:{false,true})for(bool layoutAlive:{false,true})for(bool animatorAlive:{false,true}){
+        runner.put(0x10,static_cast<uint32_t>(phase));
+        runner.put(0x10+awaiter,0xfeedface00000007ULL);
+        cell.put(0x10,cellAlive);
+        cell.put(0x38,layout.address());
+        cell.put(0x30,animator.address());
+        layout.put(0x10,layoutAlive);
+        animator.put(0x10,animatorAlive);
+        State s{};
+        s.gpr.x0.qword=runner.address();s.gpr.x1.qword=17;s.gpr.x30.qword=42;
+        Memory memory{};
+        resumedMapNotification=completedQueuedTask=false;
+        assert(resume(s,pc,&memory)==&memory);
+        const bool expired=(phase==0 || (!showing && phase==1)) && (!cellAlive || !layoutAlive || (showing && !animatorAlive));
+        assert(completedQueuedTask==expired && resumedMapNotification==!expired);
+        assert(field_metadata::read<int32_t>(task)==(expired?-2:phase));
+        assert(field_metadata::read<addr_t>(task+awaiter)==(expired?0xfeedface00000000ULL:0xfeedface00000007ULL));
+        if(expired)assert(s.gpr.x0.qword==task+8 && s.gpr.pc.qword==42);
+        else assert(s.gpr.x0.qword==runner.address() && s.gpr.x1.qword==17);
     }
 }
 static void checkVerticalTabEntry(){
@@ -315,6 +350,8 @@ int main(){
     checkPicturebookForceIdle();
     checkWaitTap();
     checkVerticalTabEntry();
+    checkWorldMapNotification(true);
+    checkWorldMapNotification(false);
     checkOrganizationListSelection();
     checkRandomAnimationWait();
     checkRandomAnimationTrigger();

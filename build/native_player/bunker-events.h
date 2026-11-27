@@ -9,6 +9,8 @@ extern "C" Memory *sub_830ce360(State &,addr_t,Memory *);
 extern "C" Memory *sub_8281dbe0(State &,addr_t,Memory *);
 extern "C" Memory *sub_827c6f24(State &,addr_t,Memory *);
 extern "C" Memory *sub_827c5cb8(State &,addr_t,Memory *);
+extern "C" Memory *sub_827c5d48(State &,addr_t,Memory *);
+extern "C" Memory *sub_827c5d6c(State &,addr_t,Memory *);
 extern "C" Memory *sub_82b229ec(State &,addr_t,Memory *);
 extern "C" Memory *sub_8281ef90(State &,addr_t,Memory *);
 extern "C" Memory *sub_8281efb4(State &,addr_t,Memory *);
@@ -85,6 +87,35 @@ static Memory *resumeVerticalTabEntry(State &s,addr_t pc,Memory *memory){
         }
     }
     return sub_827c5cb8(s,pc,memory);
+}
+
+static bool worldMapNotificationUnloaded(addr_t task,bool startingHide){
+    using field_metadata::read;
+    const auto cell=read<addr_t>(task+0x18);
+    if(!cell)return false;
+    if(!nativeUnityObjectAlive(reinterpret_cast<const void *>(cell)))return true;
+    const auto layout=read<void *>(cell+0x38);
+    if(layout && !nativeUnityObjectAlive(layout))return true;
+    const auto animator=startingHide?read<void *>(cell+0x30):nullptr;
+    return animator && !nativeUnityObjectAlive(animator);
+}
+static Memory *resumeWorldMapNotificationHide(State &s,addr_t pc,Memory *memory){
+    const auto runner=s.gpr.x0.qword;
+    const auto task=runner?runner+0x10:0;
+    const auto phase=task?field_metadata::read<int32_t>(task):-1;
+    // HideAsync yields during its delay and while shrinking the layout row.
+    if((phase==0 || phase==1) && worldMapNotificationUnloaded(task,false))
+        return completeQueuedTask(s,memory,task,task+0x30);
+    return sub_827c5d48(s,pc,memory);
+}
+static Memory *resumeWorldMapNotificationShow(State &s,addr_t pc,Memory *memory){
+    const auto runner=s.gpr.x0.qword;
+    const auto task=runner?runner+0x10:0;
+    // After the display timer, ShowAsync starts HideAsync on this same cell.
+    // Its later phase only consumes the completed hide task's result.
+    if(task && field_metadata::read<int32_t>(task)==0 && worldMapNotificationUnloaded(task,true))
+        return completeQueuedTask(s,memory,task,task+0x28);
+    return sub_827c5d6c(s,pc,memory);
 }
 
 static Memory *selectOrganizationListContent(State &s,addr_t pc,Memory *memory){
@@ -277,6 +308,8 @@ static void install(){
     recomp::AddGuestDirectEntry(0x8281dbe0,resumePicturebookForceIdle);
     recomp::AddGuestDirectEntry(0x827c6f24,resumeWaitTap);
     recomp::AddGuestDirectEntry(0x827c5cb8,resumeVerticalTabEntry);
+    recomp::AddGuestDirectEntry(0x827c5d48,resumeWorldMapNotificationHide);
+    recomp::AddGuestDirectEntry(0x827c5d6c,resumeWorldMapNotificationShow);
     recomp::AddGuestDirectEntry(0x82b229ec,selectOrganizationListContent);
     recomp::AddGuestDirectEntry(0x8281ef90,resumeRandomAnimationTrigger);
     recomp::AddGuestDirectEntry(0x8281efb4,resumeRandomAnimationWait);
