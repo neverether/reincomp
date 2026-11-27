@@ -185,10 +185,10 @@ def build_windows_server(go, source, work, destination, env):
     quest = (source/'internal/questflow/quest.go').resolve()
     quest_finish = patched_go_file(quest, NATIVE/'quest-finish-checkpoint.patch', work/'quest-overlay')
     octo = (source/'internal/service/octo.go').resolve()
-    static_pages = patched_go_file(octo, NATIVE/'desktop-license-route.patch', work/'web-overlay')
+    static_pages = patched_go_file(octo, NATIVE/'desktop-static-pages.patch', work/'web-overlay')
     overlay = windows_archive_overlay(source, work, {
         original: patched, web: portraits, quest: quest_finish,
-        octo: static_pages, octo.with_name('desktop_licenses.go'): NATIVE/'server/desktop_licenses.go',
+        octo: static_pages, octo.with_name('desktop_pages.go'): NATIVE/'server/desktop_pages.go',
         quest.with_name('post_battle_fields_test.go'): NATIVE/'tests/post_battle_fields_test.go',
     })
     release = json.loads((ROOT/'bunker.lock.json').read_text())['bunker']['release'].removeprefix('v')

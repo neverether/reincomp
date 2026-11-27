@@ -2,11 +2,28 @@ package service
 
 import (
 	"html/template"
+	"io"
 	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
 )
+
+func serveDesktopContact(w http.ResponseWriter) {
+	// The game adds its local session and device details to the inquiry URL.
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	io.WriteString(w, `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Contact the re[in]comp project</title><style>
+:root{color-scheme:dark}body{background:#181715;color:#f1ead7;font:1rem/1.5 system-ui,sans-serif;margin:1.5rem}
+h1{font-size:1.4rem}a{color:#ecd398}
+</style></head><body><h1>Contact the re[in]comp project</h1>
+<p>For help with the desktop game, look for your problem in the issue tracker or open a new issue.
+Include the menu or scene and the steps that led to the problem.</p>
+<p><a href="https://github.com/veritr1x/reincomp/issues" rel="noreferrer">Open the re[in]comp issue tracker</a></p>
+</body></html>`)
+}
 
 var desktopLicensesPage = template.Must(template.New("licenses").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
