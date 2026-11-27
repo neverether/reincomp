@@ -186,6 +186,8 @@ def build_windows_server(go, source, work, destination, env):
     quest_finish = patched_go_file(quest, NATIVE/'quest-finish-checkpoint.patch', work/'quest-overlay')
     deck = (source/'internal/store/helpers.go').resolve()
     deck_placement = patched_go_file(deck, NATIVE/'deck-placement.patch', work/'deck-overlay')
+    quest_links = deck.with_name('bunker_quest_links.go')
+    linked_missions = patched_go_file(quest_links, NATIVE/'rerun-quest-missions.patch', work/'store-overlay')
     shop = (source/'internal/masterdata/shop.go').resolve()
     shop_catalog = patched_go_file(shop, NATIVE/'shop-recovery.patch', work/'shop-overlay')
     costume = web.with_name('costume.go')
@@ -214,6 +216,7 @@ def build_windows_server(go, source, work, destination, env):
     overlay = windows_archive_overlay(source, work, {
         original: patched, web: portraits, quest: quest_finish,
         deck: deck_placement, deck.with_name('deck_placement_test.go'): NATIVE/'tests/deck_placement_test.go',
+        quest_links: linked_missions, deck.with_name('rerun_missions_test.go'): NATIVE/'tests/rerun_missions_test.go',
         shop: shop_catalog, web.with_name('shop_recovery_test.go'): NATIVE/'tests/shop_recovery_test.go',
         costume: costume_skill, web.with_name('costume_skill_purchase_test.go'): NATIVE/'tests/costume_skill_purchase_test.go',
         details: summon_details, web.with_name('desktop_consumables.go'): NATIVE/'server/desktop_consumables.go',
