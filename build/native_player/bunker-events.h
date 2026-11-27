@@ -7,6 +7,7 @@ extern "C" Memory *sub_83291fb4(State &,addr_t,Memory *);
 extern "C" Memory *sub_82b01eb0(State &,addr_t,Memory *);
 extern "C" Memory *sub_830ce360(State &,addr_t,Memory *);
 extern "C" Memory *sub_8281dbe0(State &,addr_t,Memory *);
+extern "C" Memory *sub_827c6f24(State &,addr_t,Memory *);
 extern "C" Memory *sub_8281ef90(State &,addr_t,Memory *);
 extern "C" Memory *sub_8281efb4(State &,addr_t,Memory *);
 extern "C" Memory *sub_840fce24(State &,addr_t,Memory *);
@@ -49,6 +50,22 @@ static bool randomAnimatorUnloaded(addr_t task){
     const auto player=read<addr_t>(task+0x18);
     const auto animator=player?read<addr_t>(player+0x40):0;
     return animator && !nativeUnityObjectAlive(reinterpret_cast<const void *>(animator));
+}
+
+static Memory *resumeWaitTap(State &s,addr_t pc,Memory *memory){
+    using field_metadata::read;
+    const auto runner=s.gpr.x0.qword;
+    const auto task=runner?runner+0x10:0;
+    if(task && read<int32_t>(task)==0){
+        // WaitTapAsync yields a frame before showing the tap prompt. Its
+        // CanvasGroup can be destroyed while the continuation is queued.
+        const auto view=read<addr_t>(task+0x18);
+        const auto animation=view?read<addr_t>(view+0x20):0;
+        const auto canvas=animation?read<addr_t>(animation+0x18):0;
+        if(canvas && !nativeUnityObjectAlive(reinterpret_cast<const void *>(canvas)))
+            return completeQueuedTask(s,memory,task,task+0x30);
+    }
+    return sub_827c6f24(s,pc,memory);
 }
 
 static Memory *resumeRandomAnimationTrigger(State &s,addr_t pc,Memory *memory){
@@ -227,6 +244,7 @@ static void updateStay(State &s){
 }
 static void install(){
     recomp::AddGuestDirectEntry(0x8281dbe0,resumePicturebookForceIdle);
+    recomp::AddGuestDirectEntry(0x827c6f24,resumeWaitTap);
     recomp::AddGuestDirectEntry(0x8281ef90,resumeRandomAnimationTrigger);
     recomp::AddGuestDirectEntry(0x8281efb4,resumeRandomAnimationWait);
     recomp::AddGuestDirectEntry(0x830ce360,actorCollider);

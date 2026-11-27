@@ -62,6 +62,10 @@ struct Runtime {
 #include "../bunker-events.h"
 static bool resumedForceIdle=false,resumedRandomAnimation=false,completedQueuedTask=false;
 static bool resumedTrigger=false;
+static bool resumedWaitTap=false;
+extern "C" Memory *sub_827c6f24(State &,addr_t pc,Memory *m){
+    assert(pc==0x827c6f24);resumedWaitTap=true;return m;
+}
 static std::function<void()> movementFinished;
 extern "C" Memory *sub_835bc388(State &s,addr_t pc,Memory *m){
     assert(pc==0x835bc388);
@@ -123,6 +127,31 @@ static void checkPicturebookForceIdle(){
         assert(completedQueuedTask==unloaded && resumedForceIdle==!unloaded);
         assert(field_metadata::read<int32_t>(task)==(unloaded?-2:phase));
         assert(field_metadata::read<int32_t>(task+0x38)==(unloaded?0:5));
+        if(unloaded)assert(s.gpr.x0.qword==task+8 && s.gpr.pc.qword==42);
+        else assert(s.gpr.x0.qword==runner.address() && s.gpr.x1.qword==17);
+    }
+}
+static void checkWaitTap(){
+    Object runner,view,animation,canvas;
+    const auto task=runner.address()+0x10;
+    runner.put(0x10+0x18,view.address());
+    view.put(0x20,animation.address());
+    auto entry=recomp::directEntries.find(0x827c6f24);
+    assert(entry!=recomp::directEntries.end());
+    for(int32_t phase:{-1,0,-2})for(auto group:{addr_t(0),canvas.address()})for(bool alive:{false,true}){
+        runner.put(0x10,static_cast<uint32_t>(phase));
+        runner.put(0x10+0x30,7);
+        animation.put(0x18,group);
+        canvas.put(0x10,alive);
+        State s{};
+        s.gpr.x0.qword=runner.address();s.gpr.x1.qword=17;s.gpr.x30.qword=42;
+        Memory memory{};
+        resumedWaitTap=completedQueuedTask=false;
+        assert(entry->second(s,0x827c6f24,&memory)==&memory);
+        const bool unloaded=phase==0 && group && !alive;
+        assert(completedQueuedTask==unloaded && resumedWaitTap==!unloaded);
+        assert(field_metadata::read<int32_t>(task)==(unloaded?-2:phase));
+        assert(field_metadata::read<int32_t>(task+0x30)==(unloaded?0:7));
         if(unloaded)assert(s.gpr.x0.qword==task+8 && s.gpr.pc.qword==42);
         else assert(s.gpr.x0.qword==runner.address() && s.gpr.x1.qword==17);
     }
@@ -228,6 +257,7 @@ static void checkWaypointFinalRotation(){
 int main(){
     bunker_events::install();
     checkPicturebookForceIdle();
+    checkWaitTap();
     checkRandomAnimationWait();
     checkRandomAnimationTrigger();
     checkMarkerAnimatorBool();
@@ -272,5 +302,5 @@ int main(){
     Object view,button;view.put(0x90,button.address());s.gpr.x0.qword=view.address();
     vm.visible=true;showTimetable(s,0,nullptr);assert(!vm.visible);
     vm.available=true;showTimetable(s,0,nullptr);assert(vm.visible);
-    std::puts("Picturebook and animation task completion, marker Animator lifetime, waypoint final rotation, story zone re-entry, actor teardown, collider lifetime, and Guerrilla availability passed.");
+    std::puts("Picturebook, tap prompt and animation task completion, marker Animator lifetime, waypoint final rotation, story zone re-entry, actor teardown, collider lifetime, and Guerrilla availability passed.");
 }
