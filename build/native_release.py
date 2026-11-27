@@ -184,10 +184,13 @@ def build_windows_server(go, source, work, destination, env):
     portraits.write_text(pages.replace(category, category+'|companion'), encoding='utf-8')
     quest = (source/'internal/questflow/quest.go').resolve()
     quest_finish = patched_go_file(quest, NATIVE/'quest-finish-checkpoint.patch', work/'quest-overlay')
+    deck = (source/'internal/store/helpers.go').resolve()
+    deck_placement = patched_go_file(deck, NATIVE/'deck-placement.patch', work/'deck-overlay')
     octo = (source/'internal/service/octo.go').resolve()
     static_pages = patched_go_file(octo, NATIVE/'desktop-static-pages.patch', work/'web-overlay')
     overlay = windows_archive_overlay(source, work, {
         original: patched, web: portraits, quest: quest_finish,
+        deck: deck_placement, deck.with_name('deck_placement_test.go'): NATIVE/'tests/deck_placement_test.go',
         octo: static_pages, octo.with_name('desktop_pages.go'): NATIVE/'server/desktop_pages.go',
         quest.with_name('post_battle_fields_test.go'): NATIVE/'tests/post_battle_fields_test.go',
     })

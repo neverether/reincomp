@@ -1,0 +1,42 @@
+--- a/helpers.go
++++ b/helpers.go
+@@ -856,1 +856,26 @@
++// Placement changes retain the character rows whose force the client last refreshed.
++func placedDeckCharacters(user *UserState, deck DeckState, slots []DeckCharacterInput) ([3]string, bool) {
++	available := [3]string{deck.UserDeckCharacterUuid01, deck.UserDeckCharacterUuid02, deck.UserDeckCharacterUuid03}
++	var placed [3]string
++	for i, slot := range slots[:min(len(slots), len(placed))] {
++		if slot.UserCostumeUuid == "" {
++			continue
++		}
++		for j, id := range available {
++			ch, found := user.DeckCharacters[id]
++			if id != "" && found && ch.UserCostumeUuid == slot.UserCostumeUuid &&
++				ch.MainUserWeaponUuid == slot.MainUserWeaponUuid && ch.UserCompanionUuid == slot.UserCompanionUuid &&
++				ch.UserThoughtUuid == slot.UserThoughtUuid && ch.DressupCostumeId == slot.DressupCostumeId &&
++				slices.Equal(user.DeckSubWeapons[id], slot.SubWeaponUuids) && slices.Equal(user.DeckParts[id], slot.PartsUuids) {
++				placed[i], available[j] = id, ""
++				break
++			}
++		}
++		if placed[i] == "" {
++			return placed, false
++		}
++	}
++	return placed, available == [3]string{}
++}
++
+ func ApplyDeckReplacement(user *UserState, deckType model.DeckType, userDeckNumber int32, slots []DeckCharacterInput, nowMillis int64) {
+@@ -865,6 +890,12 @@
+ 	if deck.Power == 0 {
+ 		deck.Power = 100
+ 	}
++	if placed, ok := placedDeckCharacters(user, deck, slots); ok {
++		deck.UserDeckCharacterUuid01, deck.UserDeckCharacterUuid02, deck.UserDeckCharacterUuid03 = placed[0], placed[1], placed[2]
++		deck.LatestVersion = nowMillis
++		user.Decks[deckKey] = deck
++		return
++	}
+ 
+ 	for _, oldUuid := range []string{deck.UserDeckCharacterUuid01, deck.UserDeckCharacterUuid02, deck.UserDeckCharacterUuid03} {
+ 		if oldUuid == "" {
