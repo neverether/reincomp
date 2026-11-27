@@ -21,13 +21,18 @@ using bunker::windows::ModuleRegistry;
 using bunker::windows::Pthreads;
 using bunker::windows::SignalHost;
 #include "webview-jni.h"
+#include "native-gallery.h"
 namespace {
 Pthreads *threads;
 ModuleRegistry *modules;
 ModuleRegistry *awaitingJni;
 bool androidReady=false;
 bunker::jni::Host *playerJni=nullptr;
-extern "C" void RegisterPlayerJni(bunker::jni::Host *host){playerJni=host;webview_jni::install(*host);}
+extern "C" void RegisterPlayerJni(bunker::jni::Host *host){
+    playerJni=host;
+    webview_jni::install(*host);
+    native_gallery::install(*host);
+}
 size_t androidBindings=0;
 std::atomic<unsigned> actorConditions{};
 std::atomic<ULONGLONG> waitingAtTitle{};
@@ -281,6 +286,7 @@ extern "C" void __wrap__ZN6recomp21PublishGuestOverridesEv(){
     }
     if(std::getenv("REINCOMP_NATIVE_CHECKPOINT")){
         bunker_events::install();
+        recomp::AddGuestDirectEntry(0x853e2f88,native_gallery::requestPermission);
         recomp::AddGuestDirectEntry(ui_vertex::addVert,ui_vertex::append);
         recomp::AddGuestDirectEntry(0x83d95984,download_menu::createQueue);
         recomp::AddGuestDirectEntry(0x84c2c130,download_menu::addNames);
@@ -524,6 +530,7 @@ static void WINAPI loadRuntime(void *) {
     const bool checkpoint=std::getenv("REINCOMP_NATIVE_CHECKPOINT")!=nullptr;
     if(checkpoint)storage=(folder.parent_path()/"checkpoint-client/storage").u8string();
     if(auto path=_wgetenv(L"REINCOMP_PLAYER_DATA"))storage=(std::filesystem::path(path)/"storage").u8string();
+    native_gallery::storage=std::filesystem::u8path(storage);
     auto firebase=(install/"game/FirebaseCppApp-9_6_0.dll").u8string();
     auto grpc=(install/"game/grpc_csharp_ext.x64.dll").u8string();
     auto log=(folder/"runtime.log").u8string();
