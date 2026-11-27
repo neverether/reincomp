@@ -203,6 +203,8 @@ def build_windows_server(go, source, work, destination, env):
     notice_delivery = patched_go_file(mobile, NATIVE/'notice-delivery.patch', work/'web-overlay')
     notification = web.with_name('notification.go')
     header = patched_go_file(notification, NATIVE/'header-notification.patch', work/'notification-overlay')
+    friends = web.with_name('bunker_friends.go')
+    friend_menu = patched_go_file(friends, NATIVE/'friend-menu.patch', work/'friend-overlay')
     diff = (source/'internal/interceptor/diff.go').resolve()
     mission_tracker = diff.with_name('missions.go')
     header_diff = patched_go_file(diff, NATIVE/'header-diff.patch', work/'interceptor-overlay')
@@ -222,6 +224,8 @@ def build_windows_server(go, source, work, destination, env):
         mobile: notice_delivery,
         notification: header, box_reader.with_name('header_notification.go'): NATIVE/'server/header_notification.go',
         box_reader.with_name('header_notification_test.go'): NATIVE/'tests/header_notification_test.go',
+        friends: friend_menu, box_reader.with_name('friend_menu.go'): NATIVE/'server/friend_menu.go',
+        box_reader.with_name('friend_menu_test.go'): NATIVE/'tests/friend_menu_test.go',
         diff: header_diff, mission_tracker: header_missions,
         diff.with_name('header_missions_test.go'): NATIVE/'tests/header_missions_test.go',
         quest.with_name('post_battle_fields_test.go'): NATIVE/'tests/post_battle_fields_test.go',

@@ -1,13 +1,55 @@
 --- a/diff.go
 +++ b/diff.go
-@@ -54,7 +54,9 @@
+@@ -54,7 +54,8 @@
  		if skipDiffForMethod(info.FullMethod) {
  			return handler(ctx, req)
  		}
 -		if handlerDiffsItself(info.FullMethod) {
-+		// Header polls only change the save through mission tracking. That
-+		// transaction supplies their diff and this interceptor sends its trailer.
-+		if handlerDiffsItself(info.FullMethod) || info.FullMethod == pb.NotificationService_GetHeaderNotification_FullMethodName {
++		// These handlers or the mission transaction supply the response diff.
++		if handlerDiffsItself(info.FullMethod) || missionDiffOnly(info.FullMethod) {
  			resp, err := handler(ctx, req)
  			if getter, ok := resp.(diffUserDataGetter); ok && err == nil {
  				setUpdateNamesTrailer(ctx, getter.GetDiffUserData())
+@@ -93,17 +94,33 @@
+ 			return resp, nil
+ 		}
+ 
+-		changed := userdata.ChangedTables(&before, &after)
+-		if len(changed) == 0 {
+-			return resp, nil
+-		}
+-
+-		diff := userdata.ComputeDelta(&before, &after, changed)
+-		reflect.ValueOf(resp).Elem().FieldByName("DiffUserData").Set(reflect.ValueOf(diff))
+-		setUpdateNamesTrailer(ctx, diff)
+-
++		setUpdateNamesTrailer(ctx, setResponseDiff(resp, &before, &after))
+ 		return resp, nil
+ 	}
++}
++
++func setResponseDiff(resp any, before, after *store.UserState) map[string]*pb.DiffData {
++	changed := userdata.ChangedTables(before, after)
++	if len(changed) == 0 {
++		return nil
++	}
++	delta := userdata.ComputeDelta(before, after, changed)
++	reflect.ValueOf(resp).Elem().FieldByName("DiffUserData").Set(reflect.ValueOf(delta))
++	return delta
++}
++
++// These handlers only read the save. Their mission transaction captures all
++// changes for the response, including daily resets and limited offers.
++func missionDiffOnly(method string) bool {
++	switch method {
++	case pb.NotificationService_GetHeaderNotification_FullMethodName,
++		pb.FriendService_GetUser_FullMethodName,
++		pb.FriendService_GetFriendList_FullMethodName,
++		pb.FriendService_GetFriendRequestList_FullMethodName,
++		pb.FriendService_SearchRecommendedUsers_FullMethodName:
++		return true
++	}
++	return false
+ }
+ 
+ // handlerDiffsItself lists methods whose handler fills in the whole diff

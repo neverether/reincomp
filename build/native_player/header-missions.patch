@@ -1,23 +1,15 @@
 --- a/missions.go
 +++ b/missions.go
-@@ -5,6 +5,7 @@
- 	"log"
- 	"strings"
- 
-+	pb "lunar-tear/server/gen/proto"
- 	"lunar-tear/server/internal/gametime"
- 	"lunar-tear/server/internal/missions"
- 	"lunar-tear/server/internal/service"
-@@ -27,9 +28,14 @@
+@@ -27,9 +27,14 @@
  		if cat == nil || userId == 0 {
  			return handler(ctx, req)
  		}
 -		before, err := users.LoadUser(userId)
 -		if err != nil {
 -			return handler(ctx, req)
-+		headerPoll := info.FullMethod == pb.NotificationService_GetHeaderNotification_FullMethodName
++		readOnly := missionDiffOnly(info.FullMethod)
 +		var before store.UserState
-+		if !headerPoll {
++		if !readOnly {
 +			var err error
 +			before, err = users.LoadUser(userId)
 +			if err != nil {
@@ -26,13 +18,13 @@
  		}
  		resp, handlerErr := handler(ctx, req)
  		if handlerErr != nil || resp == nil {
-@@ -38,14 +44,26 @@
+@@ -38,14 +43,24 @@
  		var tracked store.UserState
  		after, err := users.UpdateUser(userId, func(u *store.UserState) {
  			tracked = store.CloneUserState(*u)
 +			baseline := &before
-+			if headerPoll {
-+				// The handler reads badges. All state changes on this call start here.
++			if readOnly {
++				// All state changes on this menu read start here.
 +				store.LinkQuests(&tracked)
 +				baseline = &tracked
 +			}
@@ -47,10 +39,8 @@
  			log.Printf("[missions] %s: %v", info.FullMethod, err)
 +			return resp, nil
 +		}
-+		if header, ok := resp.(*pb.GetHeaderNotificationResponse); headerPoll && ok {
-+			if changed := userdata.ChangedTables(&tracked, &after); len(changed) != 0 {
-+				header.DiffUserData = userdata.ComputeDelta(&tracked, &after, changed)
-+			}
++		if getter, ok := resp.(diffUserDataGetter); readOnly && ok && hasDiffField(resp) && len(getter.GetDiffUserData()) == 0 {
++			setResponseDiff(resp, &tracked, &after)
  			return resp, nil
  		}
  		// A handler that fills in its own diff skips the diff interceptor's own
