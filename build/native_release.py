@@ -201,6 +201,10 @@ def build_windows_server(go, source, work, destination, env):
     notice_delivery = patched_go_file(mobile, NATIVE/'notice-delivery.patch', work/'web-overlay')
     notification = web.with_name('notification.go')
     header = patched_go_file(notification, NATIVE/'header-notification.patch', work/'notification-overlay')
+    diff = (source/'internal/interceptor/diff.go').resolve()
+    mission_tracker = diff.with_name('missions.go')
+    header_diff = patched_go_file(diff, NATIVE/'header-diff.patch', work/'interceptor-overlay')
+    header_missions = patched_go_file(mission_tracker, NATIVE/'header-missions.patch', work/'interceptor-overlay')
     overlay = windows_archive_overlay(source, work, {
         original: patched, web: portraits, quest: quest_finish,
         deck: deck_placement, deck.with_name('deck_placement_test.go'): NATIVE/'tests/deck_placement_test.go',
@@ -214,6 +218,8 @@ def build_windows_server(go, source, work, destination, env):
         mobile: notice_delivery,
         notification: header, box_reader.with_name('header_notification.go'): NATIVE/'server/header_notification.go',
         box_reader.with_name('header_notification_test.go'): NATIVE/'tests/header_notification_test.go',
+        diff: header_diff, mission_tracker: header_missions,
+        diff.with_name('header_missions_test.go'): NATIVE/'tests/header_missions_test.go',
         quest.with_name('post_battle_fields_test.go'): NATIVE/'tests/post_battle_fields_test.go',
     })
     release = json.loads((ROOT/'bunker.lock.json').read_text())['bunker']['release'].removeprefix('v')

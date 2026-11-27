@@ -1,0 +1,56 @@
+--- a/missions.go
++++ b/missions.go
+@@ -5,6 +5,7 @@
+ 	"log"
+ 	"strings"
+ 
++	pb "lunar-tear/server/gen/proto"
+ 	"lunar-tear/server/internal/gametime"
+ 	"lunar-tear/server/internal/missions"
+ 	"lunar-tear/server/internal/service"
+@@ -27,9 +28,14 @@
+ 		if cat == nil || userId == 0 {
+ 			return handler(ctx, req)
+ 		}
+-		before, err := users.LoadUser(userId)
+-		if err != nil {
+-			return handler(ctx, req)
++		headerPoll := info.FullMethod == pb.NotificationService_GetHeaderNotification_FullMethodName
++		var before store.UserState
++		if !headerPoll {
++			var err error
++			before, err = users.LoadUser(userId)
++			if err != nil {
++				return handler(ctx, req)
++			}
+ 		}
+ 		resp, handlerErr := handler(ctx, req)
+ 		if handlerErr != nil || resp == nil {
+@@ -38,14 +44,26 @@
+ 		var tracked store.UserState
+ 		after, err := users.UpdateUser(userId, func(u *store.UserState) {
+ 			tracked = store.CloneUserState(*u)
++			baseline := &before
++			if headerPoll {
++				// The handler reads badges. All state changes on this call start here.
++				store.LinkQuests(&tracked)
++				baseline = &tracked
++			}
+ 			now := gametime.NowMillis()
+-			cat.Track(&before, u, info.FullMethod, req, now)
++			cat.Track(baseline, u, info.FullMethod, req, now)
+ 			// A chapter cleared or the loadout tutorial finished opens its
+ 			// limited-time offer with the Original calendar.
+ 			service.OpenLimitedOffers(u, now)
+ 		})
+ 		if err != nil {
+ 			log.Printf("[missions] %s: %v", info.FullMethod, err)
++			return resp, nil
++		}
++		if header, ok := resp.(*pb.GetHeaderNotificationResponse); headerPoll && ok {
++			if changed := userdata.ChangedTables(&tracked, &after); len(changed) != 0 {
++				header.DiffUserData = userdata.ComputeDelta(&tracked, &after, changed)
++			}
+ 			return resp, nil
+ 		}
+ 		// A handler that fills in its own diff skips the diff interceptor's own

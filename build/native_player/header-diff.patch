@@ -1,0 +1,13 @@
+--- a/diff.go
++++ b/diff.go
+@@ -54,7 +54,9 @@
+ 		if skipDiffForMethod(info.FullMethod) {
+ 			return handler(ctx, req)
+ 		}
+-		if handlerDiffsItself(info.FullMethod) {
++		// Header polls only change the save through mission tracking. That
++		// transaction supplies their diff and this interceptor sends its trailer.
++		if handlerDiffsItself(info.FullMethod) || info.FullMethod == pb.NotificationService_GetHeaderNotification_FullMethodName {
+ 			resp, err := handler(ctx, req)
+ 			if getter, ok := resp.(diffUserDataGetter); ok && err == nil {
+ 				setUpdateNamesTrailer(ctx, getter.GetDiffUserData())
