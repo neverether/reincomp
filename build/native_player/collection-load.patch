@@ -169,7 +169,7 @@
  			&v.ClearCount, &v.DailyClearCount, &v.LastClearDatetime, &v.ShortestClearFrames, &rg, &v.LatestVersion)
  		v.IsBattleOnly = bo != 0
  		v.IsRewardGranted = rg != 0
-@@ -373,7 +388,7 @@
+@@ -373,23 +388,17 @@
  		FROM user_quest_missions WHERE user_id=?`, uid, func(rows *sql.Rows) {
  		var v store.UserQuestMissionState
  		var ic int
@@ -178,16 +178,16 @@
  		v.IsClear = ic != 0
  		u.QuestMissions[store.QuestMissionKey{QuestId: v.QuestId, QuestMissionId: v.QuestMissionId}] = v
  	})
-@@ -381,7 +396,7 @@
- 	queryRows(db, `SELECT mission_id, start_datetime, progress_value, mission_progress_status_type,
- 		clear_datetime, latest_version FROM user_missions WHERE user_id=?`, uid, func(rows *sql.Rows) {
- 		var v store.UserMissionState
+ 
+-	queryRows(db, `SELECT mission_id, start_datetime, progress_value, mission_progress_status_type,
+-		clear_datetime, latest_version FROM user_missions WHERE user_id=?`, uid, func(rows *sql.Rows) {
+-		var v store.UserMissionState
 -		rows.Scan(&v.MissionId, &v.StartDatetime, &v.ProgressValue, &v.MissionProgressStatusType,
-+		db.scan(rows, &v.MissionId, &v.StartDatetime, &v.ProgressValue, &v.MissionProgressStatusType,
- 			&v.ClearDatetime, &v.LatestVersion)
- 		u.Missions[v.MissionId] = v
- 	})
-@@ -389,7 +404,7 @@
+-			&v.ClearDatetime, &v.LatestVersion)
+-		u.Missions[v.MissionId] = v
+-	})
++	loadMissions(db, uid, u.Missions)
+ 
  	queryRows(db, `SELECT tutorial_type, progress_phase, choice_id, latest_version
  		FROM user_tutorials WHERE user_id=?`, uid, func(rows *sql.Rows) {
  		var v store.TutorialProgressState
@@ -196,7 +196,7 @@
  		u.Tutorials[v.TutorialType] = v
  	})
  
-@@ -397,7 +412,7 @@
+@@ -397,7 +406,7 @@
  		FROM user_side_story_quests WHERE user_id=?`, uid, func(rows *sql.Rows) {
  		var id, head, st int32
  		var lv int64
@@ -205,7 +205,7 @@
  		u.SideStoryQuests[id] = store.SideStoryQuestProgress{
  			HeadSideStoryQuestSceneId: head, SideStoryQuestStateType: model.SideStoryQuestStateType(st), LatestVersion: lv,
  		}
-@@ -407,49 +422,49 @@
+@@ -407,49 +416,49 @@
  		FROM user_quest_limit_content_status WHERE user_id=?`, uid, func(rows *sql.Rows) {
  		var id int32
  		var v store.QuestLimitContentStatus
@@ -262,7 +262,7 @@
  		u.CostumeActiveSkills[v.UserCostumeUuid] = v
  	})
  
-@@ -458,7 +473,7 @@
+@@ -458,7 +467,7 @@
  		func(rows *sql.Rows) {
  			var v store.CostumeAwakenStatusUpState
  			var sct int32
@@ -271,7 +271,7 @@
  				&v.CriticalRatio, &v.CriticalAttack, &v.LatestVersion)
  			v.StatusCalculationType = model.StatusCalculationType(sct)
  			u.CostumeAwakenStatusUps[store.CostumeAwakenStatusKey{
-@@ -470,7 +485,7 @@
+@@ -470,7 +479,7 @@
  		FROM user_costume_lottery_effects WHERE user_id=?`, uid,
  		func(rows *sql.Rows) {
  			var v store.CostumeLotteryEffectState
@@ -280,7 +280,7 @@
  			u.CostumeLotteryEffects[store.CostumeLotteryEffectKey{
  				UserCostumeUuid: v.UserCostumeUuid, SlotNumber: v.SlotNumber,
  			}] = v
-@@ -480,7 +495,7 @@
+@@ -480,7 +489,7 @@
  		FROM user_costume_lottery_effect_pending WHERE user_id=?`, uid,
  		func(rows *sql.Rows) {
  			var v store.CostumeLotteryEffectPendingState
@@ -289,7 +289,7 @@
  			u.CostumeLotteryEffectPending[v.UserCostumeUuid] = v
  		})
  
-@@ -489,7 +504,7 @@
+@@ -489,7 +498,7 @@
  		func(rows *sql.Rows) {
  			var v store.PartsState
  			var prot int
@@ -298,7 +298,7 @@
  				&v.AcquisitionDatetime, &v.LatestVersion)
  			v.IsProtected = prot != 0
  			u.Parts[v.UserPartsUuid] = v
-@@ -498,7 +513,7 @@
+@@ -498,7 +507,7 @@
  	queryRows(db, `SELECT parts_group_id, first_acquisition_datetime, latest_version
  		FROM user_parts_group_notes WHERE user_id=?`, uid, func(rows *sql.Rows) {
  		var v store.PartsGroupNoteState
@@ -307,7 +307,7 @@
  		u.PartsGroupNotes[v.PartsGroupId] = v
  	})
  
-@@ -506,7 +521,7 @@
+@@ -506,7 +515,7 @@
  		name, user_parts_preset_tag_number, latest_version FROM user_parts_presets WHERE user_id=?`, uid,
  		func(rows *sql.Rows) {
  			var v store.PartsPresetState
@@ -316,7 +316,7 @@
  				&v.Name, &v.UserPartsPresetTagNumber, &v.LatestVersion)
  			u.PartsPresets[v.UserPartsPresetNumber] = v
  		})
-@@ -515,7 +530,7 @@
+@@ -515,7 +524,7 @@
  		FROM user_parts_preset_tags WHERE user_id=?`, uid,
  		func(rows *sql.Rows) {
  			var v store.PartsPresetTagState
@@ -325,7 +325,7 @@
  			u.PartsPresetTags[v.UserPartsPresetTagNumber] = v
  		})
  
-@@ -524,7 +539,7 @@
+@@ -524,7 +533,7 @@
  		FROM user_parts_status_subs WHERE user_id=?`, uid,
  		func(rows *sql.Rows) {
  			var v store.PartsStatusSubState
@@ -334,7 +334,7 @@
  				&v.StatusKindType, &v.StatusCalculationType, &v.StatusChangeValue, &v.LatestVersion)
  			u.PartsStatusSubs[store.PartsStatusSubKey{UserPartsUuid: v.UserPartsUuid, StatusIndex: v.StatusIndex}] = v
  		})
-@@ -533,7 +548,7 @@
+@@ -533,7 +542,7 @@
  		func(rows *sql.Rows) {
  			var dt int32
  			var v store.DeckTypeNoteState
@@ -343,7 +343,7 @@
  			v.DeckType = model.DeckType(dt)
  			u.DeckTypeNotes[v.DeckType] = v
  		})
-@@ -546,28 +561,28 @@
+@@ -546,28 +555,28 @@
  		func(rows *sql.Rows) {
  			var k int32
  			var v int64
@@ -376,7 +376,7 @@
  			u.NaviCutInPlayed[id] = true
  		})
  
-@@ -578,7 +593,7 @@
+@@ -578,7 +587,7 @@
  	queryRows(db, `SELECT dokan_id FROM user_dokan_confirmed WHERE user_id=?`, uid,
  		func(rows *sql.Rows) {
  			var id int32
@@ -385,7 +385,7 @@
  			u.DokanConfirmed[id] = true
  		})
  
-@@ -590,7 +605,7 @@
+@@ -590,7 +599,7 @@
  		var gc store.GiftCommonState
  		var expDt, recvDt sql.NullInt64
  		var equipData []byte
@@ -394,7 +394,7 @@
  			&gc.DescriptionGiftTextId, &equipData, &expDt, &recvDt)
  		gc.EquipmentData = equipData
  		if isRecv == 0 {
-@@ -607,21 +622,21 @@
+@@ -607,21 +616,21 @@
  	queryRows(db, `SELECT consumable_item_id, count FROM user_gacha_converted_medals WHERE user_id=? ORDER BY ordinal`, uid,
  		func(rows *sql.Rows) {
  			var v store.ConsumableItemState
@@ -419,7 +419,7 @@
  			if bs, ok := u.Gacha.BannerStates[gachaId]; ok {
  				bs.BoxDrewCounts[boxItemId] = count
  				u.Gacha.BannerStates[gachaId] = bs
-@@ -632,7 +647,7 @@
+@@ -632,7 +641,7 @@
  		panel_release_bit4, latest_version FROM user_character_boards WHERE user_id=?`, uid,
  		func(rows *sql.Rows) {
  			var v store.CharacterBoardState
@@ -428,7 +428,7 @@
  				&v.PanelReleaseBit3, &v.PanelReleaseBit4, &v.LatestVersion)
  			u.CharacterBoards[v.CharacterBoardId] = v
  		})
-@@ -640,7 +655,7 @@
+@@ -640,7 +649,7 @@
  	queryRows(db, `SELECT character_id, ability_id, level, latest_version
  		FROM user_character_board_abilities WHERE user_id=?`, uid, func(rows *sql.Rows) {
  		var v store.CharacterBoardAbilityState
@@ -437,7 +437,7 @@
  		u.CharacterBoardAbilities[store.CharacterBoardAbilityKey{CharacterId: v.CharacterId, AbilityId: v.AbilityId}] = v
  	})
  
-@@ -648,7 +663,7 @@
+@@ -648,7 +657,7 @@
  		critical_ratio, critical_attack, latest_version FROM user_character_board_status_ups WHERE user_id=?`, uid,
  		func(rows *sql.Rows) {
  			var v store.CharacterBoardStatusUpState
@@ -446,7 +446,7 @@
  				&v.CriticalRatio, &v.CriticalAttack, &v.LatestVersion)
  			u.CharacterBoardStatusUps[store.CharacterBoardStatusUpKey{
  				CharacterId: v.CharacterId, StatusCalculationType: v.StatusCalculationType,
-@@ -658,28 +673,28 @@
+@@ -658,28 +667,28 @@
  	queryRows(db, `SELECT character_id, rebirth_count, latest_version FROM user_character_rebirths WHERE user_id=?`, uid,
  		func(rows *sql.Rows) {
  			var v store.CharacterRebirthState
@@ -479,7 +479,7 @@
  		u.LabyrinthSeasons[v.EventQuestChapterId] = v
  	})
  
-@@ -687,7 +702,7 @@
+@@ -687,7 +696,7 @@
  		FROM user_event_quest_labyrinth_stages WHERE user_id=?`, uid, func(rows *sql.Rows) {
  		var v store.LabyrinthStageState
  		var rcvd int
@@ -488,7 +488,7 @@
  		v.IsReceivedStageClearReward = rcvd != 0
  		u.LabyrinthStages[store.LabyrinthStageKey{EventQuestChapterId: v.EventQuestChapterId, StageOrder: v.StageOrder}] = v
  	})
-@@ -695,14 +710,14 @@
+@@ -695,14 +704,14 @@
  	queryRows(db, `SELECT shop_item_id, bought_count, latest_bought_count_changed_datetime, latest_version
  		FROM user_shop_items WHERE user_id=?`, uid, func(rows *sql.Rows) {
  		var v store.UserShopItemState
@@ -505,7 +505,7 @@
  			u.ShopReplaceableLineup[v.SlotNumber] = v
  		})
  
-@@ -711,7 +726,7 @@
+@@ -711,7 +720,7 @@
  		func(rows *sql.Rows) {
  			var v store.GimmickProgressState
  			var ic int
@@ -514,7 +514,7 @@
  				&ic, &v.StartDatetime, &v.LatestVersion)
  			v.IsGimmickCleared = ic != 0
  			u.Gimmick.Progress[v.Key] = v
-@@ -721,7 +736,7 @@
+@@ -721,7 +730,7 @@
  		gimmick_ornament_index, progress_value_bit, base_datetime, latest_version
  		FROM user_gimmick_ornament_progress WHERE user_id=?`, uid, func(rows *sql.Rows) {
  		var v store.GimmickOrnamentProgressState
@@ -523,7 +523,7 @@
  			&v.Key.GimmickOrnamentIndex, &v.ProgressValueBit, &v.BaseDatetime, &v.LatestVersion)
  		u.Gimmick.OrnamentProgress[v.Key] = v
  	})
-@@ -731,7 +746,7 @@
+@@ -731,7 +740,7 @@
  		func(rows *sql.Rows) {
  			var v store.GimmickSequenceState
  			var ic int
@@ -532,7 +532,7 @@
  				&ic, &v.ClearDatetime, &v.LatestVersion)
  			v.IsGimmickSequenceCleared = ic != 0
  			u.Gimmick.Sequences[v.Key] = v
-@@ -742,7 +757,7 @@
+@@ -742,7 +751,7 @@
  		func(rows *sql.Rows) {
  			var v store.GimmickUnlockState
  			var iu int
@@ -541,7 +541,7 @@
  				&iu, &v.LatestVersion)
  			v.IsUnlocked = iu != 0
  			u.Gimmick.Unlocks[v.Key] = v
-@@ -752,7 +767,7 @@
+@@ -752,7 +761,7 @@
  		FROM user_big_hunt_max_scores WHERE user_id=?`, uid, func(rows *sql.Rows) {
  		var id int32
  		var v store.BigHuntMaxScore
@@ -550,7 +550,7 @@
  		u.BigHuntMaxScores[id] = v
  	})
  
-@@ -760,7 +775,7 @@
+@@ -760,7 +769,7 @@
  		FROM user_big_hunt_statuses WHERE user_id=?`, uid, func(rows *sql.Rows) {
  		var id int32
  		var v store.BigHuntStatus
@@ -559,7 +559,7 @@
  		u.BigHuntStatuses[id] = v
  	})
  
-@@ -768,7 +783,7 @@
+@@ -768,7 +777,7 @@
  		FROM user_big_hunt_schedule_max_scores WHERE user_id=?`, uid, func(rows *sql.Rows) {
  		var k store.BigHuntScheduleScoreKey
  		var v store.BigHuntScheduleMaxScore
@@ -568,7 +568,7 @@
  		u.BigHuntScheduleMaxScores[k] = v
  	})
  
-@@ -776,7 +791,7 @@
+@@ -776,7 +785,7 @@
  		FROM user_big_hunt_weekly_max_scores WHERE user_id=?`, uid, func(rows *sql.Rows) {
  		var k store.BigHuntWeeklyScoreKey
  		var v store.BigHuntWeeklyMaxScore
@@ -577,7 +577,7 @@
  		u.BigHuntWeeklyMaxScores[k] = v
  	})
  
-@@ -785,35 +800,39 @@
+@@ -785,35 +794,49 @@
  		var ver int64
  		var ir int
  		var lv int64
@@ -598,12 +598,24 @@
  	for rows.Next() {
  		scan(rows)
  	}
+-}
+-
+-func loadSimpleMap(db *sql.DB, uid int64, query string, m map[int32]int32) {
 +	if rows.Err() != nil {
 +		db.rowsFailed = true
 +	}
- }
- 
--func loadSimpleMap(db *sql.DB, uid int64, query string, m map[int32]int32) {
++}
++
++func loadMissions(db *saveRead, uid int64, missions map[int32]store.UserMissionState) {
++	queryRows(db, `SELECT mission_id, start_datetime, progress_value, mission_progress_status_type,
++		clear_datetime, latest_version FROM user_missions WHERE user_id=?`, uid, func(rows *sql.Rows) {
++		var v store.UserMissionState
++		db.scan(rows, &v.MissionId, &v.StartDatetime, &v.ProgressValue, &v.MissionProgressStatusType,
++			&v.ClearDatetime, &v.LatestVersion)
++		missions[v.MissionId] = v
++	})
++}
++
 +func loadSimpleMap(db *saveRead, uid int64, query string, m map[int32]int32) {
  	queryRows(db, query, uid, func(rows *sql.Rows) {
  		var k, v int32

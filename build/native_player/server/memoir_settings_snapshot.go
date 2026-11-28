@@ -7,8 +7,24 @@ import (
 	"lunar-tear/server/internal/store"
 )
 
-// A settings-only write can retain the other collections in the cached save.
-// First check that the writer and reader see the same database snapshot.
+// Counts rows changed directly by settings, missions, login and the extension document.
+// SQLite counts any additional changes separately, invalidating the snapshot.
+type saleSettingsWrites struct {
+	rows      int64
+	uncertain bool
+	missions  bool
+	scalars   bool
+}
+
+func (w *saleSettingsWrites) record(rows int64, err error) {
+	if err != nil || rows != 1 {
+		w.uncertain = true
+		return
+	}
+	w.rows++
+}
+
+// Reuse collections only when the writer sees the cached database version.
 func (s *SQLiteStore) beforeSaleSettingsWrite(tx *sql.Tx, uid int64, before map[int32]store.AutoSaleSettingState) *collectionSnapshot {
 	cached := s.collections.Load()
 	if cached == nil || !maps.Equal(cached.user.AutoSaleSettings, before) {
@@ -21,34 +37,23 @@ func (s *SQLiteStore) beforeSaleSettingsWrite(tx *sql.Tx, uid int64, before map[
 	return cached
 }
 
-func saleSettingsSnapshot(tx *sql.Tx, base *collectionSnapshot, after map[int32]store.AutoSaleSettingState) *collectionSnapshot {
-	if base == nil {
+func saleSettingsSnapshot(tx *sql.Tx, base *collectionSnapshot, after map[int32]store.AutoSaleSettingState, observed *saleSettingsWrites) *collectionSnapshot {
+	if base == nil || observed == nil || observed.uncertain {
 		return nil
 	}
-	// Each insert, update or delete of a setting affects exactly one row.
-	// Any other write, including a daily mission update, invalidates the cache.
 	expected := base.version
-	before := base.user.AutoSaleSettings
-	for key, value := range after {
-		if old, ok := before[key]; !ok || old != value {
-			expected.local++
-		}
-	}
-	for key := range before {
-		if _, ok := after[key]; !ok {
-			expected.local++
-		}
-	}
+	expected.local += observed.rows
 	version, ok := readCollectionVersion(tx, expected.userID)
 	if !ok || version != expected {
 		return nil
 	}
-	// A custom trigger could substitute a change in another table for a
-	// requested setting. Fall back to reading the full save in that case.
+	// A trigger could redirect one of the counted writes into another table.
 	const triggers = `SELECT EXISTS (
-		SELECT 1 FROM main.sqlite_schema WHERE type='trigger' AND tbl_name='user_auto_sale_settings' COLLATE NOCASE
+		SELECT 1 FROM main.sqlite_schema WHERE type='trigger' AND tbl_name COLLATE NOCASE IN
+            ('user_auto_sale_settings', 'user_login', 'user_missions', 'user_bunker_ext')
 		UNION ALL
-		SELECT 1 FROM temp.sqlite_schema WHERE type='trigger' AND tbl_name='user_auto_sale_settings' COLLATE NOCASE
+		SELECT 1 FROM temp.sqlite_schema WHERE type='trigger' AND tbl_name COLLATE NOCASE IN
+            ('user_auto_sale_settings', 'user_login', 'user_missions', 'user_bunker_ext')
 	)`
 	var hasTrigger bool
 	if err := tx.QueryRow(triggers).Scan(&hasTrigger); err != nil || hasTrigger {
@@ -74,5 +79,15 @@ func saleSettingsSnapshot(tx *sql.Tx, base *collectionSnapshot, after map[int32]
 	updated := *base
 	updated.version = version
 	updated.user.AutoSaleSettings = saved
+	// Read back mission rows in their persisted form, including imported save keys.
+	if observed.missions {
+		read := &saveRead{Tx: tx}
+		missions := make(map[int32]store.UserMissionState, len(base.user.Missions))
+		loadMissions(read, expected.userID, missions)
+		if read.rowsFailed {
+			return nil
+		}
+		updated.user.Missions = missions
+	}
 	return &updated
 }

@@ -213,6 +213,49 @@ func TestMemoirSettingWritesPreserveCollectionSnapshot(t *testing.T) {
 	if got := read(); !maps.Equal(got.AutoSaleSettings, wanted) || got.Materials[1234] != 11 {
 		t.Fatal("mixed write lost a collection")
 	}
+	// A daily rollover can write missions, the login row, and the extension
+	// document in the same transaction as this confirmation.
+	prior := s.collections.Load()
+	const mission int32 = 714013
+	changed = update(func(u *store.UserState) {
+		clear(u.AutoSaleSettings)
+		u.Missions[mission] = store.UserMissionState{MissionId: 99, ProgressValue: 3}
+		u.Login.TotalLoginCount++
+		u.Ext.MissionsVersion++
+	})
+	daily := s.collections.Load()
+	if daily == prior || reflect.ValueOf(daily.user.Materials).Pointer() != reflect.ValueOf(prior.user.Materials).Pointer() {
+		t.Fatal("daily confirmation reloaded unrelated collections")
+	}
+	if _, ok := prior.user.Missions[mission]; ok || !maps.Equal(prior.user.AutoSaleSettings, wanted) {
+		t.Fatal("daily confirmation changed the previous snapshot")
+	}
+	got := read()
+	if changed.Missions[mission].MissionId != mission || changed.Missions[mission].ProgressValue != 3 ||
+		got.Missions[mission] != changed.Missions[mission] || got.Login != changed.Login ||
+		!got.Ext.Equal(changed.Ext) || len(got.AutoSaleSettings) != 0 {
+		t.Fatal("daily confirmation did not return the stored mission, login and extension")
+	}
+	// An imported database can redirect the mission delete into a different
+	// collection. The response must include the actual changes from its trigger.
+	_, err = db.Exec(`CREATE TEMP TRIGGER redirect_daily BEFORE DELETE ON user_missions BEGIN
+		UPDATE user_materials SET count=count+1 WHERE user_id=OLD.user_id AND material_id=1234;
+		SELECT RAISE(IGNORE); END`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed = update(func(u *store.UserState) {
+		u.AutoSaleSettings = maps.Clone(wanted)
+		delete(u.Missions, mission)
+	})
+	if changed.Missions[mission].ProgressValue != 3 || changed.Materials[1234] != 12 ||
+		!maps.Equal(changed.AutoSaleSettings, wanted) {
+		t.Fatal("redirected mission write returned stale collections")
+	}
+	if _, err = db.Exec("DROP TRIGGER redirect_daily"); err != nil {
+		t.Fatal(err)
+	}
+	update(func(u *store.UserState) { u.Materials[1234]-- })
 	// This trigger affects the expected number of rows, but changes a material
 	// in place of the setting that the user requested.
 	_, err = db.Exec(`CREATE TEMP TRIGGER redirect_setting BEFORE DELETE ON user_auto_sale_settings BEGIN
