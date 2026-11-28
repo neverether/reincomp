@@ -60,10 +60,9 @@ def convert(shader):
             struct.pack_into('<I',chunk,offset+4,8)
             stats['empty_stage_entries']+=1
             continue
-        def version_line(match):
-            replacement=b'#version 450'
-            return replacement.ljust(len(match[0]))
-        fixed,count=re.subn(rb'(?m)^#version (?:300|310|320) es',version_line,block)
+        # Each program starts with a binary header. A GLSL directive therefore
+        # has a preceding newline, which lets the regex skip over shader code.
+        fixed,count=re.subn(rb'\n#version (?:300|310|320) es', b'\n#version 450   ', block)
         stages=re.findall(rb'#ifdef (\w+)\s*#version',block)
         if stages not in ([b'VERTEX',b'FRAGMENT'],[b'VERTEX',b'FRAGMENT',b'GEOMETRY']) or count!=len(stages) or len(block)!=len(fixed):
             raise ValueError(('version lines',shader.m_ParsedForm.m_Name,stages,count,j,block[block.index(b'#ifdef VERTEX'):][:140]))
