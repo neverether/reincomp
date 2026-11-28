@@ -1,4 +1,5 @@
 """Convert UnityFS streams for the Linux player over its private socket."""
+from collections import OrderedDict
 import hashlib
 from pathlib import Path
 import struct
@@ -10,6 +11,7 @@ from desktop_bundles import LINUX64, convert_bundle, converted_cache_key, use_fa
 
 def serve(source, replies, cache):
     cache.mkdir(parents=True, exist_ok=True)
+    shaders = OrderedDict()
     while header := source.read(12):
         if len(header) != 12:
             return
@@ -25,7 +27,7 @@ def serve(source, replies, cache):
             if not dest.is_file():
                 with TemporaryDirectory(dir=cache) as work:
                     pending = Path(work) / key
-                    pending.write_bytes(convert_bundle(raw, crc, target=LINUX64))
+                    pending.write_bytes(convert_bundle(raw, crc, target=LINUX64, shader_cache=shaders))
                     pending.replace(dest)
             message, error = bytes(dest), 0
         except Exception as exc:

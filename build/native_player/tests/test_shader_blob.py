@@ -1,10 +1,12 @@
+from collections import OrderedDict
 import sys
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from desktop_bundles import convert_shader_object
 from desktop_shader import save_shader
 from UnityPy.helpers.TypeTreeHelper import write_typetree
 from UnityPy.helpers.TypeTreeNode import TypeTreeNode
@@ -45,3 +47,34 @@ class ShaderBlobTest(unittest.TestCase):
         save_shader(shader)
         shader.save.assert_called_once_with()
         shader.object_reader.save_typetree.assert_not_called()
+
+    def test_reuse_requires_matching_original_bytes_and_serialization(self):
+        typ = SimpleNamespace(node=shader_tree(0), old_type_hash=b'a' * 16)
+        asset = SimpleNamespace(_enable_type_tree=True, unity_version='2019.4',
+                                header=SimpleNamespace(version=21, endian='<'))
+        cache = OrderedDict()
+
+        def convert(raw):
+            obj = Mock(assets_file=asset, serialized_type=typ, byte_size=len(raw))
+            obj.read.return_value.platforms = [9]
+            obj.get_raw_data.return_value = raw
+            obj.data = b'converted' + raw
+            convert_shader_object(obj, cache)
+            return obj
+
+        with patch('desktop_bundles.convert_shader') as converter:
+            convert(b'first')
+            duplicate = convert(b'first')
+            duplicate.read.assert_not_called()
+            duplicate.set_raw_data.assert_called_once_with(b'convertedfirst')
+            convert(b'second')
+            typ.old_type_hash = b'b' * 16
+            convert(b'first')
+            self.assertEqual(converter.call_count, 3)
+            for i in range(16):
+                convert(bytes([i]))
+            self.assertEqual(len(cache), 16)
+            convert(b'first').read.assert_called_once()
+            asset._enable_type_tree = False
+            convert(b'first').read.assert_called_once()
+            self.assertEqual(len(cache), 16)

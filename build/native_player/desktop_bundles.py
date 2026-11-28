@@ -1,4 +1,5 @@
 """Prepare desktop UnityFS assets from the game's original, already-open UnityFS streams."""
+from collections import OrderedDict
 import hashlib
 from pathlib import Path
 import os
@@ -133,7 +134,33 @@ def convert_platform_only_bundle(bundle, target=WINDOWS64):
     return out
 
 
-def convert_bundle(raw, crc=0, *, target=WINDOWS64):
+def convert_shader_object(obj, cache):
+    # Character materials can embed identical shaders in different bundles.
+    # Keep only their serialized bytes so the cache never retains an asset file.
+    key = None
+    limit = 256 * 1024
+    asset = obj.assets_file
+    typ = obj.serialized_type
+    if (cache is not None and obj.byte_size <= limit and asset._enable_type_tree
+            and typ and typ.node and typ.old_type_hash and any(typ.old_type_hash)):
+        key = (asset.unity_version, asset.header.version, asset.header.endian,
+               typ.old_type_hash, obj.get_raw_data())
+        if key in cache:
+            cache.move_to_end(key)
+            obj.set_raw_data(cache[key])
+            return
+    shader = obj.read()
+    if shader.platforms == [9]:
+        convert_shader(shader)
+        if key is not None and len(obj.data) <= limit:
+            cache[key] = obj.data
+            if len(cache) > 16:
+                cache.popitem(last=False)
+    elif 15 not in shader.platforms:
+        raise ValueError(f'No desktop shader for {shader.m_ParsedForm.m_Name}')
+
+
+def convert_bundle(raw, crc=0, *, target=WINDOWS64, shader_cache=None):
     if target not in (WINDOWS64, LINUX64):
         raise ValueError(f'Unsupported desktop bundle platform {target}')
     if not raw.startswith(b'UnityFS\0'):
@@ -163,11 +190,7 @@ def convert_bundle(raw, crc=0, *, target=WINDOWS64):
             if obj.type.name in ('Texture2D', 'Cubemap'):
                 convert_texture(obj.read())
             elif obj.type.name == 'Shader':
-                shader = obj.read()
-                if shader.platforms == [9]:
-                    convert_shader(shader)
-                elif 15 not in shader.platforms:
-                    raise ValueError(f'No desktop shader for {shader.m_ParsedForm.m_Name}')
+                convert_shader_object(obj, shader_cache)
         asset._m_target_platform = target
     if not files:
         raise ValueError('UnityFS contains no serialized asset')
@@ -223,6 +246,7 @@ def serve(folder, stop):
     # queue, including requests that arrived before the converter started.
     inbox = folder / 'pending'
     inbox.mkdir(exist_ok=True)
+    shaders = OrderedDict()
     for pending in request_batches(inbox, stop):
         for request in pending:
             destination = folder / (converted_cache_key(request.stem) + '.winbundle')
@@ -241,7 +265,7 @@ def serve(folder, stop):
                 raw = retry_shared_file(request.read_bytes)
                 if hashlib.sha256(raw).hexdigest() != digest:
                     raise ValueError('Input stream digest differs')
-                out = convert_bundle(raw, int(crc, 16))
+                out = convert_bundle(raw, int(crc, 16), shader_cache=shaders)
                 temporary = destination.with_suffix('.writing')
                 retry_shared_file(temporary.write_bytes, out)
                 retry_shared_file(temporary.replace, destination)
