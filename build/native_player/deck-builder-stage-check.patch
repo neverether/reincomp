@@ -1,0 +1,50 @@
+--- a/android_deckbuilder.py
++++ b/android_deckbuilder.py
+@@ -77,17 +77,16 @@
+     and the generator; the last results by key."""
+ 
+     def __init__(self, user_id: int):
+-        from deckbuilder import experts, generate, model, sim
+-        from deckbuilder.tables import Tables
++        path = stage_ready()
++        if path is None:
++            raise StageNotReady()
++        from deckbuilder import experts, model, sim
+         self.user_id = user_id
+         self.lock = threading.RLock()
+         self.tables = _tables_for(runtime.fingerprint(config.find_master_data_bin()))
+         sim.use(self.tables)
+         self.experts = experts.Experts.load(self.tables)
+         self.base = model.Save(model.snapshot(config.GAME_DB_PATH), user_id)    # read again after a write (drop_session)
+-        path = stage_ready(self.tables, self.experts)
+-        if path is None:
+-            raise StageNotReady()
+         self._open_stage(path)
+ 
+     def _open_stage(self, path):
+@@ -407,12 +406,14 @@
+     return (runtime.read_json(_stage_files()[1]) or {}).get("pool")
+ 
+ 
+-def stage_ready(tables, experts, extra=()):
++def stage_ready(extra=()):
+     """The staging save's path when it was made from this master data, this
+     build's expert and ranking data and holds these costumes; else None."""
+     path, _ = _stage_files()
++    if not path.is_file():
++        return None
+     old, want = _stage_want(extra)
+-    return path if path.exists() and old == want else None
++    return path if old == want else None
+ 
+ 
+ def _owns_costume(user_id: int) -> bool:
+@@ -445,7 +446,7 @@
+     known = tables.idx("Costume", "CostumeId")
+     extra = tuple(dict.fromkeys(list(extra) + [int(c) for c in costumes if str(c).isdigit() and int(c) in known]))
+     with _lock:
+-        if stage_ready(tables, experts, extra) is None:
++        if stage_ready(extra) is None:
+             _, want = _stage_want(extra)
+             from deckbuilder import model, screen
+             ranked = screen.strength(tables, experts, model.Save(model.snapshot(config.GAME_DB_PATH), user_id))
