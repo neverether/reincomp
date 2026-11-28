@@ -240,6 +240,9 @@ def build_windows_server(go, source, work, destination, env):
         NATIVE/'mission-quest-catalog.patch', work/'mission-catalog-overlay')
     header_diff = patched_go_file(diff, NATIVE/'header-diff.patch', work/'interceptor-overlay')
     header_missions = patched_go_file(mission_tracker, NATIVE/'header-missions.patch', work/'interceptor-overlay')
+    projection = (source/'internal/userdata/proj_user.go').resolve()
+    mission_delta = patched_go_files([projection, projection.with_name('changed_tables.go')],
+        NATIVE/'mission-delta.patch', work/'userdata-overlay')
     overlay = windows_archive_overlay(source, work, {
         original: patched, web: portraits, quest: quest_finish, **quest_results, **replay_results,
         rewards: memoir_sale, rewards.with_name('memoir_sale_settings_test.go'): NATIVE/'tests/memoir_sale_settings_test.go',
@@ -271,7 +274,8 @@ def build_windows_server(go, source, work, destination, env):
         box_reader.with_name('friend_menu_test.go'): NATIVE/'tests/friend_menu_test.go',
         diff: header_diff, mission_tracker: header_missions,
         rules: rule_comparison, rules.with_name('rule_comparison_test.go'): NATIVE/'tests/rule_comparison_test.go',
-        **mission_catalog,
+        **mission_catalog, **mission_delta,
+        projection.with_name('mission_delta_test.go'): NATIVE/'tests/mission_delta_test.go',
         diff.with_name('header_missions_test.go'): NATIVE/'tests/header_missions_test.go',
         quest.with_name('post_battle_fields_test.go'): NATIVE/'tests/post_battle_fields_test.go',
         quest.with_name('replay_deck_test.go'): NATIVE/'tests/replay_deck_test.go',
