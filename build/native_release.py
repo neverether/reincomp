@@ -218,6 +218,8 @@ def build_windows_server(go, source, work, destination, env):
     }
     octo = (source/'internal/service/octo.go').resolve()
     static_pages = patched_go_file(octo, NATIVE/'desktop-static-pages.patch', work/'web-overlay')
+    notices = web.with_name('bunker_notices.go')
+    notice_pack = patched_go_file(notices, NATIVE/'notice-pack-path.patch', work/'web-overlay')
     mobile = (source/'mobile/server.go').resolve()
     notice_delivery = patched_go_file(mobile, NATIVE/'notice-delivery.patch', work/'web-overlay')
     notification = web.with_name('notification.go')
@@ -252,6 +254,7 @@ def build_windows_server(go, source, work, destination, env):
         **collection_reads, save.with_name('save_collections.go'): NATIVE/'server/save_collections.go',
         save.with_name('collection_snapshot_test.go'): NATIVE/'tests/collection_snapshot_test.go',
         octo: static_pages, octo.with_name('desktop_pages.go'): NATIVE/'server/desktop_pages.go',
+        notices: notice_pack, notices.with_name('notice_pack_path_test.go'): NATIVE/'tests/notice_pack_path_test.go',
         mobile: notice_delivery,
         notification: header, box_reader.with_name('header_notification.go'): NATIVE/'server/header_notification.go',
         box_reader.with_name('header_notification_test.go'): NATIVE/'tests/header_notification_test.go',
