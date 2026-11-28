@@ -25,7 +25,7 @@
  		}
  	}
  	return copied
-@@ -138,6 +139,35 @@
+@@ -138,6 +139,29 @@
  // pack inside a larger zip); now gives the game clock in Unix ms.
  func NewNotices(path string, now func() int64) *Notices {
  	return &Notices{path: path, now: now}
@@ -36,14 +36,8 @@
 +	io.Closer
 +}
 +
-+// OpenInRoot shares deletion on Windows. An archive update can replace the
-+// file while requests already using it continue to read the original bytes.
 +func openNoticeArchive(name string) (*noticeArchive, error) {
-+	resolved, err := filepath.EvalSymlinks(name)
-+	if err != nil {
-+		return nil, err
-+	}
-+	f, err := os.OpenInRoot(filepath.Dir(resolved), filepath.Base(resolved))
++	f, err := openDesktopAssetFile(name)
 +	if err != nil {
 +		return nil, err
 +	}
@@ -61,7 +55,7 @@
  }
  
  // load opens the pack on first use. A missing or broken pack is retried on
-@@ -148,8 +178,19 @@
+@@ -148,8 +172,19 @@
  	if s.loaded {
  		return true
  	}
