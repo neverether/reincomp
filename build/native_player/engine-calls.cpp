@@ -118,15 +118,15 @@ static void pointInRectangle(State &s, void *original) {
                               reinterpret_cast<P>(s.gpr.x3.qword));
 }
 
-// Each Transform getter handles its own synchronization and returns the vector
-// or quaternion buffer that its injected binding copies to the caller.
+// Each Transform getter handles its own synchronization and returns the buffer
+// its injected binding copies to the caller. The matrix getters use aligned stores.
 template<uint32_t Wrapper, uint32_t Method, size_t Components>
 static void getTransform(State &s, void *original) {
     P transform = nativeUnityObject(reinterpret_cast<P>(s.gpr.x0.qword));
     if (!transform) return invoke<void,P,P>(s, original);
     const auto player = reinterpret_cast<uintptr_t>(original) - Wrapper;
     auto get = reinterpret_cast<const float *(*)(P, float *)>(player + Method);
-    float result[Components];
+    alignas(16) float result[Components];
     std::memcpy(reinterpret_cast<void *>(s.gpr.x1.qword), get(transform, result), sizeof(result));
 }
 
@@ -422,6 +422,12 @@ extern "C" __declspec(dllexport) Call BindEngineCall(const char *key,void *fn) {
         if(!std::strcmp(key,"UnityEngine.Transform::get_localScale_Injected") &&
            !std::memcmp(static_cast<const char *>(fn)+0x91,"\xe8\x6a\xce\x45\x00",5))
             return getTransform<0x9916e0, 0xdee5e0, 3>;
+        if(!std::strcmp(key,"UnityEngine.Transform::get_localToWorldMatrix_Injected") &&
+           !std::memcmp(static_cast<const char *>(fn)+0xab,"\xe8\xe0\xcd\x45\x00",5))
+            return getTransform<0x9917d0, 0xdee660, 16>;
+        if(!std::strcmp(key,"UnityEngine.Transform::get_worldToLocalMatrix_Injected") &&
+           !std::memcmp(static_cast<const char *>(fn)+0xab,"\xe8\xd0\xd0\x45\x00",5))
+            return getTransform<0x991bc0, 0xdeed40, 16>;
         if(!std::strcmp(key,"UnityEngine.Transform::InverseTransformPoint_Injected") &&
            !std::memcmp(static_cast<const char *>(fn)+0x9b,"\xe8\x90\xeb\x45\x00",5))
             return transformVector<0x9906d0, 0xdef300>;
