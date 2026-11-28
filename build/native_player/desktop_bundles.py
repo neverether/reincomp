@@ -306,6 +306,7 @@ def use_fast_lz4():
 
 class WorkerTypeTreeNode(TypeTreeNode):
     _encoded_v21 = None
+    shader_write_plan = None
 
     @staticmethod
     @lru_cache(maxsize=32)
