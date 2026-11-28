@@ -184,6 +184,9 @@ def build_windows_server(go, source, work, destination, env):
     portraits.write_text(pages.replace(category, category+'|companion'), encoding='utf-8')
     quest = (source/'internal/questflow/quest.go').resolve()
     quest_finish = patched_go_file(quest, NATIVE/'quest-finish-checkpoint.patch', work/'quest-overlay')
+    replay_results = patched_go_files(
+        [quest.with_name('handler.go'), (source/'internal/store/bunker_quest_ext.go').resolve()],
+        NATIVE/'replay-result-receipt.patch', work/'quest-overlay')
     quest_results = patched_go_files(
         [web.with_name(name) for name in ('quest_main.go', 'quest_event.go', 'quest_extra.go', 'quest_bighunt.go')],
         NATIVE/'quest-result-errors.patch', work/'quest-service-overlay')
@@ -228,7 +231,7 @@ def build_windows_server(go, source, work, destination, env):
     header_diff = patched_go_file(diff, NATIVE/'header-diff.patch', work/'interceptor-overlay')
     header_missions = patched_go_file(mission_tracker, NATIVE/'header-missions.patch', work/'interceptor-overlay')
     overlay = windows_archive_overlay(source, work, {
-        original: patched, web: portraits, quest: quest_finish, **quest_results,
+        original: patched, web: portraits, quest: quest_finish, **quest_results, **replay_results,
         web.with_name('quest_finish_service_test.go'): NATIVE/'tests/quest_finish_service_test.go',
         deck: deck_placement, deck.with_name('deck_placement_test.go'): NATIVE/'tests/deck_placement_test.go',
         quest_links: linked_missions, deck.with_name('rerun_missions_test.go'): NATIVE/'tests/rerun_missions_test.go',

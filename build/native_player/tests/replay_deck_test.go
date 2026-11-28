@@ -1,6 +1,8 @@
 package questflow
 
 import (
+	"encoding/json"
+	"reflect"
 	"testing"
 
 	pb "lunar-tear/server/gen/proto"
@@ -111,5 +113,48 @@ func TestContinueKeepsSelectedDeckWhenWavePartyIsIneligible(t *testing.T) {
 				t.Fatalf("saved deck %d, want original selection 7", got)
 			}
 		})
+	}
+}
+
+func TestReplayResultSurvivesReloadAtTheClosingScene(t *testing.T) {
+	const scene = 101
+	const item = 10
+	h := testHandler()
+	h.QuestById[testQuest] = masterdata.EntityMQuest{QuestId: testQuest, IsCountedAsQuest: true, CostumeExp: 75, QuestReplayFlowRewardGroupId: 7}
+	h.SceneById = map[int32]masterdata.EntityMQuestScene{scene: {QuestSceneId: scene, QuestId: testQuest}}
+	h.ReplayFlowRewardsByGroupId = map[int32][]masterdata.EntityMQuestReplayFlowRewardGroup{
+		7: {{PossessionType: int32(model.PossessionTypeConsumableItem), PossessionId: item, Count: 5}},
+	}
+	user := testUser()
+	h.HandleQuestStartReplay(user, testQuest, false, 1, 1000)
+	RecordFinishWave(user, &pb.BattleDetail{})
+	h.HandleMainQuestSceneProgress(user, scene)
+	original := h.HandleQuestFinish(user, testQuest, false, false, 2000)
+	if user.Quests[testQuest].ClearCount != 1 || user.ConsumableItems[item] != 5 || user.Costumes["c1"].Exp != 75 {
+		t.Fatal("first victory failed to save its rewards")
+	}
+
+	// SQLite stores the extended quest state as JSON. Replacing it from that
+	// representation also breaks any reference to the previous response.
+	saved, err := json.Marshal(user.Ext.Quest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	user.Ext.Quest = store.QuestExtState{}
+	if err := json.Unmarshal(saved, &user.Ext.Quest); err != nil {
+		t.Fatal(err)
+	}
+	h.HandleMainQuestSceneProgress(user, scene)
+	reopened := h.HandleQuestFinish(user, testQuest, false, false, 3000)
+	if !reflect.DeepEqual(reopened, original) || user.Quests[testQuest].ClearCount != 1 ||
+		user.ConsumableItems[item] != 5 || user.Costumes["c1"].Exp != 75 || user.MainQuest.ProgressQuestSceneId != 0 {
+		t.Fatal("resuming the result changed the rewards or the saved clear")
+	}
+	// A genuine new battle at the same point still earns its full reward.
+	RecordFinishWave(user, &pb.BattleDetail{})
+	h.HandleMainQuestSceneProgress(user, scene)
+	h.HandleQuestFinish(user, testQuest, false, false, 4000)
+	if user.Quests[testQuest].ClearCount != 2 || user.ConsumableItems[item] != 10 || user.Costumes["c1"].Exp != 150 {
+		t.Fatal("subsequent genuine win was lost")
 	}
 }

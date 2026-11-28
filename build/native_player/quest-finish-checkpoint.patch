@@ -1,6 +1,14 @@
 --- a/quest.go
 +++ b/quest.go
-@@ -108,7 +108,7 @@
+@@ -74,6 +74,7 @@
+ 		panic(fmt.Sprintf("unknown questId=%d for HandleQuestStart", questId))
+ 	}
+ 
++	user.Ext.Quest.ReplayResult = nil
+ 	h.initQuestState(user, questId)
+ 	ResetBattleStats(user)
+ 	if quest.Stamina > 0 {
+@@ -108,7 +109,7 @@
  		}
  
  	case isReplayFlow:
@@ -9,7 +17,7 @@
  		return
  	}
  
-@@ -154,7 +154,8 @@
+@@ -154,7 +155,8 @@
  	}
  }
  
@@ -19,7 +27,7 @@
  	flowType := h.replayFlowTypeFromQuestId(user, questId)
  	if model.IsReplayQuestFlowType(user.MainQuest.CurrentQuestFlowType) {
  		flowType = model.QuestFlowType(user.MainQuest.CurrentQuestFlowType)
-@@ -162,7 +163,6 @@
+@@ -162,7 +164,6 @@
  	user.MainQuest.CurrentQuestFlowType = int32(flowType)
  	user.MainQuest.LatestVersion = nowMillis
  
@@ -27,7 +35,7 @@
  	questState.LatestStartDatetime = nowMillis
  
  	if isMainQuestPlayable(quest) {
-@@ -181,7 +181,7 @@
+@@ -181,7 +182,7 @@
  	}
  
  	log.Printf("[HandleQuestStart] replay quest=%d flowType=%s isBattleOnly=%v playable=%v current=%d head=%d",
@@ -36,13 +44,27 @@
  		user.MainQuest.ReplayFlowCurrentQuestSceneId,
  		user.MainQuest.ReplayFlowHeadQuestSceneId)
  }
-@@ -284,6 +284,17 @@
+@@ -282,10 +283,37 @@
+ 	wasReplay := model.IsReplayQuestFlowType(user.MainQuest.CurrentQuestFlowType)
+ 	wasMenuReplay := user.MainQuest.SavedContext.Active
  
++	sceneId := user.MainQuest.ReplayFlowCurrentQuestSceneId
++	recordReplay := wasReplay && !wasMenuReplay && !isRetired && !isAnnihilated && sceneId != 0 && user.QuestAutoOrbit.MaxAutoOrbitCount == 0
++	battle := user.Ext.Quest.Battle
++	receipt := user.Ext.Quest.ReplayResult
++	if recordReplay && receipt != nil && receipt.QuestId == questId && receipt.SceneId == sceneId &&
++		battle.Waves == 0 && battle.DeckNumber == 0 && user.Quests[questId].QuestStateType == model.UserQuestStateTypeCleared {
++		// Loading the closing story can repopulate these progress fields.
++		user.MainQuest.ProgressQuestSceneId = 0
++		user.MainQuest.ProgressHeadQuestSceneId = 0
++		return FinishOutcome{DropRewards: receipt.Drops, ReplayFlowFirstClearRewards: receipt.FirstClear}
++	}
++	user.Ext.Quest.ReplayResult = nil
++
  	var outcome FinishOutcome
  	if !isRetired && !isAnnihilated {
 +		// Continue can enter the next battle without a StartMainQuest request.
 +		// Its waves still identify the player's quest deck.
-+		battle := user.Ext.Quest.Battle
 +		if battle.DeckType == int32(model.DeckTypeQuest) && battle.DeckNumber > 0 && !h.RentalQuestIds[questId] {
 +			key := store.DeckKey{DeckType: model.DeckTypeQuest, UserDeckNumber: battle.DeckNumber}
 +			if _, ok := user.Decks[key]; ok {
@@ -53,8 +75,14 @@
 +		}
  		outcome = h.evaluateFinishOutcome(user, questId, h.targetForMain(questId), wasReplay, nowMillis)
  		h.applyQuestVictory(user, questId, &outcome, nowMillis, wasReplay)
++		if recordReplay && battle.Waves > 0 {
++			user.Ext.Quest.ReplayResult = &store.QuestReplayResult{QuestId: questId, SceneId: sceneId,
++				Drops: outcome.DropRewards, FirstClear: outcome.ReplayFlowFirstClearRewards}
++		}
  
-@@ -293,8 +304,16 @@
+ 		// A replay-flow finish must NOT move the MainFlow scene pointer: the
+ 		// finished quest is a replay-variant (30000+) with no chapter, so a
+@@ -293,8 +321,16 @@
  		// CalculatorWorldMap.GetCurrentSeasonId resolve chapter 0 and NRE. The
  		// replay's own position is tracked in ReplayFlowCurrentQuestSceneId.
  		if isMainQuestPlayable(quest) && !wasMenuReplay && !wasReplay {
@@ -73,7 +101,7 @@
  		}
  	}
  
-@@ -335,6 +354,7 @@
+@@ -335,6 +371,7 @@
  			ctx.CurrentQuestSceneId, ctx.HeadQuestSceneId, ctx.PortalCageInProgress, ctx.CurrentQuestFlowType)
  	}
  
