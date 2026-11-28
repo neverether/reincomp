@@ -1,0 +1,57 @@
+--- a/deck.go
++++ b/deck.go
+@@ -274,7 +274,7 @@
+ 	userId := CurrentUserId(ctx, s.users, s.sessions)
+ 
+ 	var resultType int32
+-	s.users.UpdateUser(userId, func(user *store.UserState) {
++	_, err := s.users.UpdateUser(userId, func(user *store.UserState) {
+ 		slots := store.ReadDeckSlots(user, model.DeckType(req.FromDeckType), req.FromUserDeckNumber)
+ 		if slots == nil {
+ 			return
+@@ -282,17 +282,43 @@
+ 
+ 		nowMillis := gametime.NowMillis()
+ 		fromKey := store.DeckKey{DeckType: model.DeckType(req.FromDeckType), UserDeckNumber: req.FromUserDeckNumber}
+-		srcName := user.Decks[fromKey].Name
++		source := user.Decks[fromKey]
++		sourceIDs := [3]string{source.UserDeckCharacterUuid01, source.UserDeckCharacterUuid02, source.UserDeckCharacterUuid03}
++		var powers [3]int32
++		for i, id := range sourceIDs {
++			powers[i] = user.DeckCharacters[id].Power
++		}
+ 
+ 		store.ApplyDeckReplacement(user, model.DeckType(req.ToDeckType), req.ToUserDeckNumber, slots, nowMillis)
+ 
+ 		toKey := store.DeckKey{DeckType: model.DeckType(req.ToDeckType), UserDeckNumber: req.ToUserDeckNumber}
+ 		deck := user.Decks[toKey]
+-		deck.Name = srcName
++		deck.Name = source.Name
++		deck.Power = source.Power
+ 		user.Decks[toKey] = deck
++		for i, id := range [3]string{deck.UserDeckCharacterUuid01, deck.UserDeckCharacterUuid02, deck.UserDeckCharacterUuid03} {
++			if id == "" {
++				continue
++			}
++			ch := user.DeckCharacters[id]
++			ch.Power = powers[i]
++			ch.LatestVersion = nowMillis
++			user.DeckCharacters[id] = ch
++		}
++
++		note := user.DeckTypeNotes[toKey.DeckType]
++		if deck.Power > note.MaxDeckPower {
++			note.DeckType = toKey.DeckType
++			note.MaxDeckPower = deck.Power
++			note.LatestVersion = nowMillis
++			user.DeckTypeNotes[toKey.DeckType] = note
++		}
+ 
+ 		resultType = 1
+ 	})
+ 
++	if err != nil {
++		return nil, err
++	}
+ 	return &pb.CopyDeckResponse{ResultType: resultType}, nil
+ }

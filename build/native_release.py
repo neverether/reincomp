@@ -194,6 +194,8 @@ def build_windows_server(go, source, work, destination, env):
         NATIVE/'quest-result-errors.patch', work/'quest-service-overlay')
     deck = (source/'internal/store/helpers.go').resolve()
     deck_placement = patched_go_file(deck, NATIVE/'deck-placement.patch', work/'deck-overlay')
+    deck_service = web.with_name('deck.go')
+    deck_copy = patched_go_file(deck_service, NATIVE/'deck-copy.patch', work/'deck-overlay')
     quest_links = deck.with_name('bunker_quest_links.go')
     linked_missions = patched_go_file(quest_links, NATIVE/'rerun-quest-missions.patch', work/'store-overlay')
     shop = (source/'internal/masterdata/shop.go').resolve()
@@ -262,6 +264,7 @@ def build_windows_server(go, source, work, destination, env):
         rewards: memoir_sale, rewards.with_name('memoir_sale_settings_test.go'): NATIVE/'tests/memoir_sale_settings_test.go',
         web.with_name('quest_finish_service_test.go'): NATIVE/'tests/quest_finish_service_test.go',
         deck: deck_placement, deck.with_name('deck_placement_test.go'): NATIVE/'tests/deck_placement_test.go',
+        deck_service: deck_copy, deck_service.with_name('deck_copy_test.go'): NATIVE/'tests/deck_copy_test.go',
         quest_links: linked_missions, deck.with_name('rerun_missions_test.go'): NATIVE/'tests/rerun_missions_test.go',
         shop: shop_tables[shop_catalog], offers: shop_tables[offers],
         web.with_name('shop_recovery_test.go'): NATIVE/'tests/shop_recovery_test.go',
