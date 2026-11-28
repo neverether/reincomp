@@ -3,12 +3,36 @@ import sys
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from desktop_bundles import convert_texture
+from UnityPy.export.Texture2DConverter import parse_image_data
 
 
 class CubemapTest(unittest.TestCase):
+    def test_parallel_decoder_matches_serial_on_large_and_small_mips(self):
+        width, height, block = 193, 195, 6
+        reader = SimpleNamespace(type=SimpleNamespace(name='Texture2D'), platform=13,
+                                 version=(2019, 4, 29, 1))
+        source, expected = [], []
+        for mip in range(4):
+            w, h = width >> mip, height >> mip
+            count = ((w + block - 1) // block) * ((h + block - 1) // block)
+            data = b''.join(bytes.fromhex('fc fd ff ff ff ff ff ff') +
+                            struct.pack('<4H', i % 65536, (i * 97) % 65536, 32768, (i * 71) % 65536)
+                            for i in range(count))
+            source.append(data)
+            expected.append(parse_image_data(data, w, h, 56, reader.version, reader.platform,
+                                             flip=False).tobytes())
+        texture = SimpleNamespace(object_reader=reader, m_Name='large', m_TextureFormat=56,
+                                  m_TextureDimension=2, m_ImageCount=1, m_Width=width, m_Height=height,
+                                  m_MipCount=4, m_StreamData=None, get_image_data=lambda: b''.join(source),
+                                  save=lambda: None)
+        with patch('desktop_bundles.ASTC_DECODE_THREADS', 4):
+            self.assertTrue(convert_texture(texture))
+        self.assertEqual(texture.image_data, b''.join(expected))
+
     def test_partial_astc_edge_blocks_keep_their_rows_and_alpha(self):
         colors = [(23, 117, 64, 219), (91, 17, 231, 89),
                   (147, 46, 11, 180), (207, 13, 168, 0)]

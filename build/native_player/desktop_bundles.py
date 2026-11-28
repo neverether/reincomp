@@ -9,6 +9,7 @@ from pathlib import Path
 import os
 import struct
 import sys
+from threading import get_ident
 import time
 import zlib
 
@@ -26,6 +27,7 @@ from desktop_shader import convert as convert_shader
 
 CACHE_DIRECTORY = 'desktop-bundles-v2'
 WINDOWS64, LINUX64 = 19, 24
+ASTC_DECODE_THREADS = max(1, min(4, (getattr(os, 'process_cpu_count', os.cpu_count)() or 1) - 1))
 MOON_CLUE_DIGEST = '385ce9591e9b8414b86679689bd05c2474a532964f1a373486067fa5dcb953b1'
 MOON_CLUE_FILE = 'CAB-52ca3076e1cf5033943e310a5f869f33'
 GUARDIAN_SOLDIER_DIGEST = '3f6acbdb0d2932cee23909f78d5f123526963323fcd7af9f1f78ee601bf760b9'
@@ -63,6 +65,16 @@ def repair_moon_clue_waypoint(asset):
     graph.save_typetree(tree)
 
 
+@lru_cache(maxsize=24)
+def parallel_astc_context(thread_id, block, threads):
+    # An astcenc context cannot service simultaneous decodes. Include the
+    # calling thread in the cache key, as UnityPy does for its serial decoder.
+    flags = astc_encoder.ASTCConfigFlags
+    config = astc_encoder.ASTCConfig(astc_encoder.ASTCProfile.LDR, block, block, 1, quality=0,
+                                     flags=flags.USE_DECODE_UNORM8 | flags.DECOMPRESS_ONLY)
+    return astc_encoder.ASTCContext(config, threads)
+
+
 def convert_texture(texture):
     # Unity stores each face's complete mip chain before the next face.
     formats = {34: (4, 8), 45: (4, 8), 46: (4, 8), 47: (4, 16)}
@@ -83,7 +95,11 @@ def convert_texture(texture):
     # Requesting the logical mip dimensions clips the partial edge blocks.
     astc = reader.platform == 13 and 48 <= texture.m_TextureFormat <= 59
     if astc:
-        context = get_astc_context((block, block))
+        # Small images cost less to decode serially than to dispatch.
+        if ASTC_DECODE_THREADS > 1 and texture.m_Width * texture.m_Height >= 192 * 192:
+            context = parallel_astc_context(get_ident(), block, ASTC_DECODE_THREADS)
+        else:
+            context = get_astc_context((block, block))
         swizzle = astc_encoder.ASTCSwizzle.from_str('RGBA')
     levels = []
     cursor = 0
