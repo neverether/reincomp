@@ -198,6 +198,8 @@ def build_windows_server(go, source, work, destination, env):
     linked_missions = patched_go_file(quest_links, NATIVE/'rerun-quest-missions.patch', work/'store-overlay')
     shop = (source/'internal/masterdata/shop.go').resolve()
     shop_catalog = patched_go_file(shop, NATIVE/'shop-recovery.patch', work/'shop-overlay')
+    offers = shop.with_name('bunker_limited_open.go')
+    shop_tables = patched_go_files([shop_catalog, offers], NATIVE/'limited-offer-tables.patch', work/'limited-offer-overlay')
     costume = web.with_name('costume.go')
     costume_skill = patched_go_file(costume, NATIVE/'costume-skill-purchase.patch', work/'costume-overlay')
     costume_purchases = patched_go_file(costume_skill, NATIVE/'costume-awakening-purchase.patch', work/'awakening-service-overlay')
@@ -252,7 +254,8 @@ def build_windows_server(go, source, work, destination, env):
         web.with_name('quest_finish_service_test.go'): NATIVE/'tests/quest_finish_service_test.go',
         deck: deck_placement, deck.with_name('deck_placement_test.go'): NATIVE/'tests/deck_placement_test.go',
         quest_links: linked_missions, deck.with_name('rerun_missions_test.go'): NATIVE/'tests/rerun_missions_test.go',
-        shop: shop_catalog, web.with_name('shop_recovery_test.go'): NATIVE/'tests/shop_recovery_test.go',
+        shop: shop_tables[shop_catalog], offers: shop_tables[offers],
+        web.with_name('shop_recovery_test.go'): NATIVE/'tests/shop_recovery_test.go',
         costume: costume_purchases, costume_master: awakening_cost,
         web.with_name('costume_skill_purchase_test.go'): NATIVE/'tests/costume_skill_purchase_test.go',
         details: summon_details, web.with_name('desktop_consumables.go'): NATIVE/'server/desktop_consumables.go',
