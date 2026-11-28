@@ -29,7 +29,7 @@ class CubemapTest(unittest.TestCase):
                                   m_TextureDimension=2, m_ImageCount=1, m_Width=width, m_Height=height,
                                   m_MipCount=4, m_StreamData=None, get_image_data=lambda: b''.join(source),
                                   save=lambda: None)
-        with patch('desktop_bundles.ASTC_DECODE_THREADS', 4):
+        with patch('desktop_bundles.CONVERSION_THREADS', 4):
             self.assertTrue(convert_texture(texture))
         self.assertEqual(texture.image_data, b''.join(expected))
 

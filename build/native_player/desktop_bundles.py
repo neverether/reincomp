@@ -1,9 +1,11 @@
 """Prepare desktop UnityFS assets from the game's original, already-open UnityFS streams."""
 from collections import OrderedDict
-from functools import lru_cache
+from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache, wraps
 import hashlib
 from importlib import import_module
 from importlib.resources import files
+from itertools import repeat
 import json
 from pathlib import Path
 import os
@@ -21,13 +23,17 @@ import UnityPy
 import astc_encoder
 from UnityPy.export.Texture2DConverter import get_astc_context, parse_image_data
 from UnityPy.files import SerializedFile
+from UnityPy.enums.BundleFile import CompressionFlags
+from UnityPy.helpers import CompressionHelper
 from UnityPy.helpers.TypeTreeNode import TypeTreeNode
 from UnityPy.streams import EndianBinaryReader, EndianBinaryWriter
 from desktop_shader import convert as convert_shader
 
 CACHE_DIRECTORY = 'desktop-bundles-v2'
 WINDOWS64, LINUX64 = 19, 24
-ASTC_DECODE_THREADS = max(1, min(4, (getattr(os, 'process_cpu_count', os.cpu_count)() or 1) - 1))
+CONVERSION_THREADS = max(1, min(4, (getattr(os, 'process_cpu_count', os.cpu_count)() or 1) - 1))
+unity_compress_blocks = getattr(CompressionHelper.chunk_based_compress, '__wrapped__',
+                                CompressionHelper.chunk_based_compress)
 MOON_CLUE_DIGEST = '385ce9591e9b8414b86679689bd05c2474a532964f1a373486067fa5dcb953b1'
 MOON_CLUE_FILE = 'CAB-52ca3076e1cf5033943e310a5f869f33'
 GUARDIAN_SOLDIER_DIGEST = '3f6acbdb0d2932cee23909f78d5f123526963323fcd7af9f1f78ee601bf760b9'
@@ -96,8 +102,8 @@ def convert_texture(texture):
     astc = reader.platform == 13 and 48 <= texture.m_TextureFormat <= 59
     if astc:
         # Small images cost less to decode serially than to dispatch.
-        if ASTC_DECODE_THREADS > 1 and texture.m_Width * texture.m_Height >= 192 * 192:
-            context = parallel_astc_context(get_ident(), block, ASTC_DECODE_THREADS)
+        if CONVERSION_THREADS > 1 and texture.m_Width * texture.m_Height >= 192 * 192:
+            context = parallel_astc_context(get_ident(), block, CONVERSION_THREADS)
         else:
             context = get_astc_context((block, block))
         swizzle = astc_encoder.ASTCSwizzle.from_str('RGBA')
@@ -329,15 +335,34 @@ def retry_shared_file(operation, *args):
             time.sleep(0.05)
 
 
+@lru_cache(maxsize=1)
+def compression_pool():
+    return ThreadPoolExecutor(max_workers=CONVERSION_THREADS)
+
+
+@wraps(unity_compress_blocks)
+def compress_bundle_blocks(data, flags):
+    if (flags & 0x3f) != CompressionFlags.LZ4 or len(data) < 2 * 1024 * 1024 or CONVERSION_THREADS == 1:
+        return unity_compress_blocks(data, flags)
+
+    # Each UnityFS block is independent. Start each work item at a block
+    # boundary so UnityPy emits the same compressed bytes and block table.
+    block_size = CompressionHelper.COMPRESSION_CHUNK_SIZE_MAP[CompressionFlags.LZ4]
+    group_size = ((len(data) - 1) // (CONVERSION_THREADS * block_size) + 1) * block_size
+    view = memoryview(data)
+    groups = (view[i:i + group_size] for i in range(0, len(data), group_size))
+    parts = list(compression_pool().map(unity_compress_blocks, groups, repeat(flags)))
+    return b''.join(payload for payload, _ in parts), [block for _, blocks in parts for block in blocks]
+
+
 def use_fast_lz4():
     import lz4.block
-    from UnityPy.enums.BundleFile import CompressionFlags
-    from UnityPy.helpers import CompressionHelper
 
     # UnityPy defaults to high-compression search even for ordinary LZ4.
     # The private runtime cache is decoded by Unity's same LZ4 reader.
     CompressionHelper.COMPRESSION_MAP[CompressionFlags.LZ4] = (
         lambda data: lz4.block.compress(data, mode='fast', store_size=False))
+    CompressionHelper.chunk_based_compress = compress_bundle_blocks
 
 
 class WorkerTypeTreeNode(TypeTreeNode):
