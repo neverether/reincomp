@@ -17,7 +17,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 if extra_packages := os.environ.get('REINCOMP_ASSET_PYTHON'):
     sys.path.append(extra_packages)
 import UnityPy
-from UnityPy.export.Texture2DConverter import parse_image_data
+import astc_encoder
+from UnityPy.export.Texture2DConverter import get_astc_context, parse_image_data
 from UnityPy.files import SerializedFile
 from UnityPy.helpers.TypeTreeNode import TypeTreeNode
 from UnityPy.streams import EndianBinaryReader, EndianBinaryWriter
@@ -77,22 +78,38 @@ def convert_texture(texture):
         raise ValueError(f'Unsupported mobile texture layout for {texture.m_Name}')
     block, size = layout
     original = texture.get_image_data()
-    output = bytearray()
+    reader = texture.object_reader
+    # Android's LDR ASTC blocks decode directly to Unity's RGBA32 channel order.
+    # Requesting the logical mip dimensions clips the partial edge blocks.
+    astc = reader.platform == 13 and 48 <= texture.m_TextureFormat <= 59
+    if astc:
+        context = get_astc_context((block, block))
+        swizzle = astc_encoder.ASTCSwizzle.from_str('RGBA')
+    levels = []
     cursor = 0
     for _ in range(faces):
         for i in range(texture.m_MipCount):
             w, h = max(1, texture.m_Width >> i), max(1, texture.m_Height >> i)
             n = ((w + block - 1) // block) * ((h + block - 1) // block) * size
-            pixels = parse_image_data(original[cursor:cursor+n], w, h, texture.m_TextureFormat,
-                                      texture.object_reader.version, texture.object_reader.platform,
-                                      texture.m_PlatformBlob, flip=False).convert('RGBA')
-            output.extend(pixels.tobytes())
+            data = original[cursor:cursor+n]
+            if len(data) != n:
+                raise ValueError(f'Truncated mip payload for {texture.m_Name}')
+            if astc:
+                image = astc_encoder.ASTCImage(astc_encoder.ASTCType.U8, w, h, 1)
+                context.decompress(data, image, swizzle)
+                levels.append(image.data)
+            else:
+                pixels = parse_image_data(data, w, h, texture.m_TextureFormat, reader.version,
+                                          reader.platform, texture.m_PlatformBlob, flip=False)
+                if pixels.mode != 'RGBA':
+                    pixels = pixels.convert('RGBA')
+                levels.append(pixels.tobytes())
             cursor += n
     if cursor != len(original):
         raise ValueError(f'Unexpected mip payload for {texture.m_Name} ({cursor}/{len(original)})')
     texture.m_TextureFormat = 4
-    texture.m_CompleteImageSize = len(output) // faces
-    texture.image_data = bytes(output)
+    texture.image_data = b''.join(levels)
+    texture.m_CompleteImageSize = len(texture.image_data) // faces
     if texture.m_StreamData:
         texture.m_StreamData.path = ''
         texture.m_StreamData.offset = texture.m_StreamData.size = 0
