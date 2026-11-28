@@ -76,11 +76,18 @@ static const Method methods[]={
 static void getComponentsForList(State &s, void *original) {
     using Fill = bool(*)(P, P, P);
     static auto fill = reinterpret_cast<Fill>(GetProcAddress(GetModuleHandleW(L"GameAssembly.dll"), "FillLargeComponentList"));
+    static auto fillInterface = reinterpret_cast<Fill>(GetProcAddress(GetModuleHandleW(L"GameAssembly.dll"), "FillLargeUIInterfaceList"));
+    // These Unity UI calls only query interfaces. Other lists can contain null
+    // entries for missing scripts, which a single-component lookup cannot count.
+    const auto caller = s.gpr.x30.qword;
+    const bool interfaceQuery = caller == 0x844f4e38 || caller == 0x844f5c04  // ILayoutGroup, ILayoutController
+                             || caller == 0x83d33400 || caller == 0x83d32670; // IMeshModifier, IMaterialModifier
+    auto search = fillInterface && interfaceQuery ? fillInterface : fill;
     Cursor cursor(s);
     P component = cursor.read<P>();
     P type = cursor.read<P>();
     P list = cursor.read<P>();
-    if (!fill || !fill(component, type, list)) {
+    if (!search || !search(component, type, list)) {
         reinterpret_cast<void(*)(P, P, P)>(original)(component, type, list);
     }
 }
