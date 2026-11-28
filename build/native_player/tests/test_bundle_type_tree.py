@@ -1,14 +1,37 @@
+import json
+import subprocess
 import sys
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from desktop_bundles import WorkerTypeTreeNode
+from desktop_bundles import WorkerTypeTreeNode, worker_common_strings
+from UnityPy.helpers.Tpk import get_common_strings
 from UnityPy.helpers.TypeTreeNode import TypeTreeNode
+from UnityPy.helpers.UnityVersion import UnityVersion
 from UnityPy.streams import EndianBinaryReader, EndianBinaryWriter
 
 
 class BundleTypeTreeTest(unittest.TestCase):
+    def test_packaged_field_names_match_the_installed_type_database(self):
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / 'names.json'
+            self.assertIs(worker_common_strings(path), get_common_strings)
+            generator = Path(__file__).resolve().parents[1] / 'prepare-common-strings.py'
+            subprocess.run([sys.executable, '-B', generator, path], check=True)
+            lookup = worker_common_strings(path)
+            self.assertIsNot(lookup, get_common_strings)
+            self.assertEqual(lookup(), get_common_strings())
+            version = UnityVersion.from_str('2019.4.29f1')
+            self.assertIs(lookup(version), get_common_strings(version))
+            data = json.loads(path.read_bytes())
+            data['source'] = 'different package'
+            path.write_text(json.dumps(data), encoding='utf-8')
+            self.assertIs(worker_common_strings(path), get_common_strings)
+            path.write_bytes(b'{')
+            self.assertIs(worker_common_strings(path), get_common_strings)
+
     def blob(self, name, endian, version):
         root = TypeTreeNode(0, 'int', name, 4, 1, [], m_TypeFlags=0, m_Index=0,
                             m_MetaFlag=0, m_RefTypeHash=0)

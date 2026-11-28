@@ -3,6 +3,8 @@ from collections import OrderedDict
 from functools import lru_cache
 import hashlib
 from importlib import import_module
+from importlib.resources import files
+import json
 from pathlib import Path
 import os
 import sys
@@ -346,11 +348,34 @@ class WorkerTypeTreeNode(TypeTreeNode):
         return TypeTreeNode.parse_blob(reader, version)
 
 
+def worker_common_strings(table):
+    # A bundle with its own type trees only needs the common field names.
+    # UnityPy otherwise decodes the entire class database on its first read.
+    from UnityPy.helpers.Tpk import get_common_strings
+    try:
+        cached = json.loads(table.read_bytes())
+        source = files('UnityPy.resources').joinpath('lzma.tpk').read_bytes()
+        if cached['source'] != hashlib.sha256(source).hexdigest():
+            return get_common_strings
+        names = {int(k): v for k, v in cached['strings'].items()}
+        if not names or not all(isinstance(name, str) for name in names.values()):
+            return get_common_strings
+    except (OSError, ValueError, AttributeError, TypeError, KeyError):
+        return get_common_strings
+
+    def lookup(version=None):
+        return names if version is None else get_common_strings(version)
+
+    return lookup
+
+
 def configure_worker():
     use_fast_lz4()
     # Only the standalone converter shares parsed trees. It treats source
     # schemas as read-only, including when saving a shader with a custom writer.
     import_module('UnityPy.files.SerializedFile').TypeTreeNode = WorkerTypeTreeNode
+    tree_module = import_module('UnityPy.helpers.TypeTreeNode')
+    tree_module.get_common_strings = worker_common_strings(Path(__file__).with_name('unity-common-strings.json'))
 
 
 if __name__ == '__main__':

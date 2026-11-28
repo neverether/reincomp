@@ -87,6 +87,8 @@ def package(args):
         if entrypoints.is_dir():
             shutil.rmtree(entrypoints)
         subprocess.run([prefix / "bin/python3", "-IB", "-c", "import UnityPy, texture2ddecoder, lz4.block"], check=True)
+        subprocess.run([prefix / "bin/python3", "-IB", HERE.parent / "native_player/prepare-common-strings.py",
+                        scripts / "unity-common-strings.json"], check=True)
         # The launcher, Pod Programs with its packages, and the Archive helper.
         add_bunker(runtime, args.bunker, work / "bunker-build", args.wheels, args.go, args.window, args.game_plan)
         check(runtime)

@@ -124,6 +124,9 @@ def stage(install, unity, out, server=None, game_assembly=None, grpc_package=Non
             shutil.copyfile(here / "bundle_worker.py", tools / "bundle_worker.py")
             for name in ("desktop_bundles.py", "desktop_shader.py"):
                 shutil.copyfile(here.parent / "native_player" / name, tools / name)
+            names = install / "game/unity-common-strings.json"
+            if names.is_file():
+                shutil.copyfile(names, tools / names.name)
         player = package / "Reincarnation.x86_64"
         shutil.copyfile(unity / "LinuxPlayer", player)
         player.chmod(0o755)
