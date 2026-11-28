@@ -11,6 +11,43 @@ import (
 	"lunar-tear/server/internal/store"
 )
 
+func TestMenuQuestPreservesWorldMapPosition(t *testing.T) {
+	const field, battle = int32(431), int32(10451)
+	h := testHandler()
+	h.QuestById[testQuest] = masterdata.EntityMQuest{QuestId: testQuest, IsCountedAsQuest: true}
+	h.SceneById = map[int32]masterdata.EntityMQuestScene{
+		field:  {QuestSceneId: field, SortOrder: 1},
+		battle: {QuestSceneId: battle, QuestId: testQuest, SortOrder: 2},
+	}
+	h.SceneIdsByQuestId = map[int32][]int32{testQuest: {battle}}
+	for _, tc := range []struct {
+		name           string
+		resume, retire bool
+	}{{"clear", false, false}, {"resume and quit", true, true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			user := testUser()
+			flow := int32(model.QuestFlowTypeReplayFlow)
+			user.MainQuest.CurrentQuestFlowType = flow
+			user.MainQuest.ReplayFlowCurrentQuestSceneId = field
+			user.MainQuest.ReplayFlowHeadQuestSceneId = field
+			user.Quests[testQuest] = store.UserQuestState{QuestId: testQuest, ClearCount: 1, QuestStateType: model.UserQuestStateTypeCleared}
+			h.HandleQuestStart(user, testQuest, false, false, 1, 1000)
+			if tc.resume {
+				// A menu quest already in progress on an older save still has the replay flow.
+				user.MainQuest.CurrentQuestFlowType = flow
+			}
+			h.HandleMainQuestSceneProgress(user, battle)
+			if user.MainQuest.ProgressQuestSceneId != battle || user.MainQuest.CurrentQuestFlowType != int32(model.QuestFlowTypeSubFlow) {
+				t.Errorf("menu battle did not use its own progress")
+			}
+			h.HandleQuestFinish(user, testQuest, tc.retire, false, 2000)
+			if user.MainQuest.CurrentQuestFlowType != flow || user.MainQuest.ReplayFlowCurrentQuestSceneId != field || user.MainQuest.ReplayFlowHeadQuestSceneId != field {
+				t.Errorf("returned to flow %d at scene %d, head %d", user.MainQuest.CurrentQuestFlowType, user.MainQuest.ReplayFlowCurrentQuestSceneId, user.MainQuest.ReplayFlowHeadQuestSceneId)
+			}
+		})
+	}
+}
+
 func TestReplayUsesSelectedDeckForRewards(t *testing.T) {
 	for _, tc := range []struct {
 		name       string

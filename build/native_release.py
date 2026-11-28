@@ -183,7 +183,8 @@ def build_windows_server(go, source, work, destination, env):
     portraits = (work/'windows-notice-images.go').resolve()
     portraits.write_text(pages.replace(category, category+'|companion'), encoding='utf-8')
     quest = (source/'internal/questflow/quest.go').resolve()
-    quest_finish = patched_go_file(quest, NATIVE/'quest-finish-checkpoint.patch', work/'quest-overlay')
+    quest_flow = patched_go_files([quest, quest.with_name('scene.go')],
+                                  NATIVE/'quest-finish-checkpoint.patch', work/'quest-overlay')
     rewards = quest.with_name('rewards.go')
     memoir_sale = patched_go_file(rewards, NATIVE/'memoir-sale-settings.patch', work/'quest-overlay')
     replay_results = patched_go_files(
@@ -262,7 +263,7 @@ def build_windows_server(go, source, work, destination, env):
     mission_delta = patched_go_files([projection, projection.with_name('changed_tables.go')],
         NATIVE/'mission-delta.patch', work/'userdata-overlay')
     overlay = windows_archive_overlay(source, work, {
-        original: patched, web: portraits, quest: quest_finish, **quest_results, **replay_results,
+        original: patched, web: portraits, **quest_flow, **quest_results, **replay_results,
         rewards: memoir_sale, rewards.with_name('memoir_sale_settings_test.go'): NATIVE/'tests/memoir_sale_settings_test.go',
         web.with_name('quest_finish_service_test.go'): NATIVE/'tests/quest_finish_service_test.go',
         deck: deck_placement, deck.with_name('deck_placement_test.go'): NATIVE/'tests/deck_placement_test.go',

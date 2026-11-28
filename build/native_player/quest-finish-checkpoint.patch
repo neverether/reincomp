@@ -8,7 +8,15 @@
  	h.initQuestState(user, questId)
  	ResetBattleStats(user)
  	if quest.Stamina > 0 {
-@@ -108,7 +109,7 @@
+@@ -91,6 +92,7 @@
+ 	switch {
+ 	case isMenuPick:
+ 		snapshotMainQuestIfNeeded(user)
++		user.MainQuest.CurrentQuestFlowType = int32(model.QuestFlowTypeSubFlow)
+ 		sceneId := h.menuPickSceneId(questId, isBattleOnly)
+ 		user.MainQuest.ProgressQuestSceneId = sceneId
+ 		user.MainQuest.ProgressHeadQuestSceneId = sceneId
+@@ -108,7 +110,7 @@
  		}
  
  	case isReplayFlow:
@@ -17,7 +25,7 @@
  		return
  	}
  
-@@ -154,7 +155,8 @@
+@@ -154,7 +156,8 @@
  	}
  }
  
@@ -27,7 +35,7 @@
  	flowType := h.replayFlowTypeFromQuestId(user, questId)
  	if model.IsReplayQuestFlowType(user.MainQuest.CurrentQuestFlowType) {
  		flowType = model.QuestFlowType(user.MainQuest.CurrentQuestFlowType)
-@@ -162,7 +164,6 @@
+@@ -162,7 +165,6 @@
  	user.MainQuest.CurrentQuestFlowType = int32(flowType)
  	user.MainQuest.LatestVersion = nowMillis
  
@@ -35,7 +43,7 @@
  	questState.LatestStartDatetime = nowMillis
  
  	if isMainQuestPlayable(quest) {
-@@ -181,7 +182,7 @@
+@@ -181,7 +183,7 @@
  	}
  
  	log.Printf("[HandleQuestStart] replay quest=%d flowType=%s isBattleOnly=%v playable=%v current=%d head=%d",
@@ -44,7 +52,7 @@
  		user.MainQuest.ReplayFlowCurrentQuestSceneId,
  		user.MainQuest.ReplayFlowHeadQuestSceneId)
  }
-@@ -220,7 +221,7 @@
+@@ -220,7 +222,7 @@
  	}
  	h.markMissionsCleared(user, questId, outcome.clearedMissionIds, nowMillis)
  	raritySet, rankSet := parseAutoSaleRules(user.AutoSaleSettings)
@@ -53,12 +61,16 @@
  	if deck, ok := battleDeck(user, questId); ok {
  		h.grantQuestBonusDrops(user, h.QuestById[questId], deck, 1, nowMillis)
  	}
-@@ -282,10 +283,37 @@
- 	wasReplay := model.IsReplayQuestFlowType(user.MainQuest.CurrentQuestFlowType)
- 	wasMenuReplay := user.MainQuest.SavedContext.Active
+@@ -279,13 +281,40 @@
  
+ 	h.initQuestState(user, questId)
+ 
+-	wasReplay := model.IsReplayQuestFlowType(user.MainQuest.CurrentQuestFlowType)
+ 	wasMenuReplay := user.MainQuest.SavedContext.Active
++	wasReplay := !wasMenuReplay && model.IsReplayQuestFlowType(user.MainQuest.CurrentQuestFlowType)
++
 +	sceneId := user.MainQuest.ReplayFlowCurrentQuestSceneId
-+	recordReplay := wasReplay && !wasMenuReplay && !isRetired && !isAnnihilated && sceneId != 0 && user.QuestAutoOrbit.MaxAutoOrbitCount == 0
++	recordReplay := wasReplay && !isRetired && !isAnnihilated && sceneId != 0 && user.QuestAutoOrbit.MaxAutoOrbitCount == 0
 +	battle := user.Ext.Quest.Battle
 +	receipt := user.Ext.Quest.ReplayResult
 +	if recordReplay && receipt != nil && receipt.QuestId == questId && receipt.SceneId == sceneId &&
@@ -69,7 +81,7 @@
 +		return FinishOutcome{DropRewards: receipt.Drops, ReplayFlowFirstClearRewards: receipt.FirstClear}
 +	}
 +	user.Ext.Quest.ReplayResult = nil
-+
+ 
  	var outcome FinishOutcome
  	if !isRetired && !isAnnihilated {
 +		// Continue can enter the next battle without a StartMainQuest request.
@@ -91,7 +103,7 @@
  
  		// A replay-flow finish must NOT move the MainFlow scene pointer: the
  		// finished quest is a replay-variant (30000+) with no chapter, so a
-@@ -293,8 +321,16 @@
+@@ -293,8 +322,16 @@
  		// CalculatorWorldMap.GetCurrentSeasonId resolve chapter 0 and NRE. The
  		// replay's own position is tracked in ReplayFlowCurrentQuestSceneId.
  		if isMainQuestPlayable(quest) && !wasMenuReplay && !wasReplay {
@@ -110,7 +122,7 @@
  		}
  	}
  
-@@ -335,6 +371,7 @@
+@@ -335,6 +372,7 @@
  			ctx.CurrentQuestSceneId, ctx.HeadQuestSceneId, ctx.PortalCageInProgress, ctx.CurrentQuestFlowType)
  	}
  
@@ -118,7 +130,7 @@
  	return outcome
  }
  
-@@ -367,7 +404,7 @@
+@@ -367,7 +405,7 @@
  	var allDrops []RewardGrant
  	for range skipCount {
  		drops := h.computeDropRewards(user, questDef, target, nowMillis)
@@ -127,3 +139,15 @@
  		allDrops = append(allDrops, drops...)
  
  		if questDef.Gold != 0 {
+--- a/scene.go
++++ b/scene.go
+@@ -199,7 +199,8 @@
+ 		}
+ 	}
+ 
+-	isReplay := model.IsReplayQuestFlowType(user.MainQuest.CurrentQuestFlowType)
++	// A menu battle can resume from an older save with the World Map flow still selected.
++	isReplay := !user.MainQuest.SavedContext.Active && model.IsReplayQuestFlowType(user.MainQuest.CurrentQuestFlowType)
+ 
+ 	if isMainQuestPlayable(quest) {
+ 		user.MainQuest.ProgressQuestSceneId = questSceneId
