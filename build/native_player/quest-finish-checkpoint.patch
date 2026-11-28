@@ -44,6 +44,15 @@
  		user.MainQuest.ReplayFlowCurrentQuestSceneId,
  		user.MainQuest.ReplayFlowHeadQuestSceneId)
  }
+@@ -220,7 +221,7 @@
+ 	}
+ 	h.markMissionsCleared(user, questId, outcome.clearedMissionIds, nowMillis)
+ 	raritySet, rankSet := parseAutoSaleRules(user.AutoSaleSettings)
+-	h.grantDropRewards(user, outcome.DropRewards, raritySet, rankSet, nowMillis)
++	outcome.DropRewards = h.grantDropRewards(user, outcome.DropRewards, raritySet, rankSet, nowMillis)
+ 	if deck, ok := battleDeck(user, questId); ok {
+ 		h.grantQuestBonusDrops(user, h.QuestById[questId], deck, 1, nowMillis)
+ 	}
 @@ -282,10 +283,37 @@
  	wasReplay := model.IsReplayQuestFlowType(user.MainQuest.CurrentQuestFlowType)
  	wasMenuReplay := user.MainQuest.SavedContext.Active
@@ -109,3 +118,12 @@
  	return outcome
  }
  
+@@ -367,7 +404,7 @@
+ 	var allDrops []RewardGrant
+ 	for range skipCount {
+ 		drops := h.computeDropRewards(user, questDef, target, nowMillis)
+-		h.grantDropRewards(user, drops, raritySet, rankSet, nowMillis)
++		drops = h.grantDropRewards(user, drops, raritySet, rankSet, nowMillis)
+ 		allDrops = append(allDrops, drops...)
+ 
+ 		if questDef.Gold != 0 {

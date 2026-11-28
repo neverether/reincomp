@@ -7,6 +7,66 @@ import (
 	"lunar-tear/server/internal/store"
 )
 
+func TestBoostedMemoirReceiptsMatchInventoryAndGold(t *testing.T) {
+	g := &store.PossessionGranter{
+		PartsById:                  map[int32]store.PartsRef{},
+		PartsVariantsByGroupRarity: map[int32]map[int32][]int32{1: {20: {11, 12, 13, 14, 15}}},
+		GoldConsumableItemId:       1,
+		PartsSellPriceL1ByRarity:   map[int32]int32{20: 100},
+	}
+	for id := int32(11); id <= 15; id++ {
+		g.PartsById[id] = store.PartsRef{PartsGroupId: 1, RarityType: 20, PartsInitialLotteryId: id - 10}
+	}
+	h := &QuestHandler{Granter: g}
+	u := store.SeedUserState(1, "u", 0, model.DefaultPlatform)
+	material := RewardGrant{PossessionType: model.PossessionTypeMaterial, PossessionId: 19, Count: 3}
+	drops := []RewardGrant{
+		{PossessionType: model.PossessionTypeParts, PossessionId: 11, Count: 20},
+		material,
+		{PossessionType: model.PossessionTypePartsEnhanced, PossessionId: 11, Count: 0},
+	}
+	gold := u.ConsumableItems[1]
+	initialMaterial := u.Materials[19]
+	receipts := h.grantDropRewards(u, drops, map[int32]bool{20: true}, map[int32]bool{2: true, 4: true}, 1)
+	var kept, sold, parts, enhanced, materialRows int32
+	for _, r := range receipts {
+		switch r.PossessionType {
+		case model.PossessionTypeParts:
+			if materialRows != 0 {
+				t.Fatal("first drop moved after material")
+			}
+			parts += r.Count
+		case model.PossessionTypeMaterial:
+			if r != material {
+				t.Fatalf("changed material receipt: %+v", r)
+			}
+			materialRows++
+			continue
+		case model.PossessionTypePartsEnhanced:
+			if materialRows != 1 {
+				t.Fatal("last drop moved before material")
+			}
+			enhanced += r.Count
+		default:
+			t.Fatalf("unexpected receipt %+v", r)
+		}
+		if r.IsAutoSale {
+			if r.PossessionId != 12 && r.PossessionId != 14 {
+				t.Fatalf("sold unselected variant %d", r.PossessionId)
+			}
+			sold += r.Count
+		} else {
+			kept += r.Count
+		}
+	}
+	if parts != 20 || enhanced != 1 || materialRows != 1 || u.Materials[19]-initialMaterial != 3 {
+		t.Fatalf("incorrect drop counts, got %+v", receipts)
+	}
+	if int(kept) != len(u.Parts) || sold*100 != u.ConsumableItems[1]-gold {
+		t.Fatalf("receipts say kept %d, sold %d; inventory has %d and gold delta is %d", kept, sold, len(u.Parts), u.ConsumableItems[1]-gold)
+	}
+}
+
 func TestMemoirSaleMenuDrops(t *testing.T) {
 	// The quest confirmation screen sends rarity codes and zero-based Sub No. choices.
 	settings := func(rarity, sub string) map[int32]store.AutoSaleSettingState {
@@ -51,7 +111,7 @@ func TestMemoirSaleMenuDrops(t *testing.T) {
 			}
 			raritySet, rankSet := parseAutoSaleRules(tc.choices)
 			goldBefore := user.ConsumableItems[1]
-			h.grantDropRewards(user, drops, raritySet, rankSet, 1)
+			drops = h.grantDropRewards(user, drops, raritySet, rankSet, 1)
 			expectedSales := map[int32]bool{}
 			var gold int32
 			for _, id := range tc.sold {
