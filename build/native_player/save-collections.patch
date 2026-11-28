@@ -86,7 +86,7 @@
  		func(v store.DeckCharacterState) []any {
  			return []any{v.UserDeckCharacterUuid, v.UserCostumeUuid, v.MainUserWeaponUuid, v.UserCompanionUuid, v.Power, v.UserThoughtUuid, v.DressupCostumeId, v.LatestVersion}
  		}, "user_deck_character_uuid, user_costume_uuid, main_user_weapon_uuid, user_companion_uuid, power, user_thought_uuid, dressup_costume_id, latest_version")
-@@ -784,80 +805,72 @@
+@@ -784,80 +805,64 @@
  		}
  	}
  
@@ -119,6 +119,10 @@
 -	}
 -
 -	diffMapInt32(tx, uid, before.Missions, after.Missions, "user_missions", "mission_id",
+-		func(v store.UserMissionState) []any {
+-			return []any{v.MissionId, v.StartDatetime, v.ProgressValue, v.MissionProgressStatusType, v.ClearDatetime, v.LatestVersion}
+-		}, "mission_id, start_datetime, progress_value, mission_progress_status_type, clear_datetime, latest_version")
+-	diffMapInt32(tx, uid, before.Tutorials, after.Tutorials, "user_tutorials", "tutorial_type",
 +	if err := saveChildRows(tx, uid, "user_deck_sub_weapons", "user_deck_character_uuid", before.DeckSubWeapons, after.DeckSubWeapons, func(key string, i int, v string) error {
 +		return exec(`INSERT INTO user_deck_sub_weapons (user_id, user_deck_character_uuid, ordinal, user_weapon_uuid) VALUES (?,?,?,?)`, uid, key, i, v)
 +	}); err != nil {
@@ -134,17 +138,8 @@
 +		return err
 +	}
 +
-+	var rowsBeforeMissions int64
-+	if observed != nil {
-+		rowsBeforeMissions = observed.rows
-+	}
-+	diffMapInt32(counted, uid, before.Missions, after.Missions, "user_missions", "mission_id",
- 		func(v store.UserMissionState) []any {
- 			return []any{v.MissionId, v.StartDatetime, v.ProgressValue, v.MissionProgressStatusType, v.ClearDatetime, v.LatestVersion}
- 		}, "mission_id, start_datetime, progress_value, mission_progress_status_type, clear_datetime, latest_version")
--	diffMapInt32(tx, uid, before.Tutorials, after.Tutorials, "user_tutorials", "tutorial_type",
-+	if observed != nil {
-+		observed.missions = observed.rows != rowsBeforeMissions
++	if err := saveMissions(tx, uid, before.Missions, after.Missions, observed); err != nil {
++		return err
 +	}
 +	diffMapInt32(exec, uid, before.Tutorials, after.Tutorials, "user_tutorials", "tutorial_type",
  		func(v store.TutorialProgressState) []any {
@@ -208,7 +203,7 @@
  		func(v store.CostumeActiveSkillState) []any {
  			return []any{v.UserCostumeUuid, v.Level, v.AcquisitionDatetime, v.LatestVersion}
  		}, "user_costume_uuid, level, acquisition_datetime, latest_version")
-@@ -886,25 +899,25 @@
+@@ -886,25 +891,25 @@
  		}
  	}
  
@@ -239,7 +234,7 @@
  		func(v store.PartsPresetTagState) []any {
  			return []any{v.UserPartsPresetTagNumber, v.Name, v.LatestVersion}
  		}, "user_parts_preset_tag_number, name, latest_version")
-@@ -933,65 +946,92 @@
+@@ -933,65 +938,92 @@
  		}
  	}
  
@@ -374,7 +369,7 @@
  		func(v store.CharacterBoardState) []any {
  			return []any{v.CharacterBoardId, v.PanelReleaseBit1, v.PanelReleaseBit2, v.PanelReleaseBit3, v.PanelReleaseBit4, v.LatestVersion}
  		}, "character_board_id, panel_release_bit1, panel_release_bit2, panel_release_bit3, panel_release_bit4, latest_version")
-@@ -1020,22 +1060,22 @@
+@@ -1020,22 +1052,22 @@
  		}
  	}
  
@@ -401,7 +396,7 @@
  		func(v store.LabyrinthSeasonState) []any {
  			return []any{v.EventQuestChapterId, v.LastJoinSeasonNumber, v.LastSeasonRewardReceivedSeasonNumber, v.LatestVersion}
  		},
-@@ -1051,11 +1091,11 @@
+@@ -1051,11 +1083,11 @@
  			exec(`DELETE FROM user_event_quest_labyrinth_stages WHERE user_id=? AND event_quest_chapter_id=? AND stage_order=?`, uid, k.EventQuestChapterId, k.StageOrder)
  		}
  	}
@@ -415,7 +410,7 @@
  		func(v store.UserShopReplaceableLineupState) []any {
  			return []any{v.SlotNumber, v.ShopItemId, v.LatestVersion}
  		},
-@@ -1110,12 +1150,12 @@
+@@ -1110,12 +1142,12 @@
  		}
  	}
  
@@ -430,7 +425,7 @@
  		func(v store.BigHuntStatus) []any {
  			return []any{0, v.DailyChallengeCount, v.LatestChallengeDatetime, v.LastDailyRewardReceivedDayVersion, v.LatestVersion}
  		},
-@@ -1158,9 +1198,16 @@
+@@ -1158,9 +1190,16 @@
  		if err := saveExt(tx, uid, after.Ext); err != nil {
  			return err
  		}
@@ -450,7 +445,7 @@
  }
  
  func bigHuntBattleDetailEqual(a, b store.BigHuntBattleDetail) bool {
-@@ -1180,7 +1227,7 @@
+@@ -1180,7 +1219,7 @@
  	return true
  }
  
@@ -459,7 +454,7 @@
  	for k, v := range after {
  		if old, ok := before[k]; !ok || old != v {
  			allVals := vals(v)
-@@ -1190,17 +1237,17 @@
+@@ -1190,17 +1229,17 @@
  			for range allVals {
  				placeholders += ",?"
  			}
@@ -480,7 +475,7 @@
  	for k, v := range after {
  		if old, ok := before[k]; !ok || old != v {
  			allVals := vals(v)
-@@ -1209,72 +1256,65 @@
+@@ -1209,72 +1248,65 @@
  			for range allVals {
  				placeholders += ",?"
  			}

@@ -16,6 +16,60 @@ import (
 	"lunar-tear/server/migrations"
 )
 
+func TestMemoirSettingsRefreshesPersistedMissionKeys(t *testing.T) {
+	db, err := database.Open(filepath.Join(t.TempDir(), "game.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	if err := migrations.Up(context.Background(), db); err != nil {
+		t.Fatal(err)
+	}
+	s := New(db, time.Now)
+	uid, err := s.CreateUser("missions", model.ClientPlatform{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const first int32 = 8100000
+	if _, err := db.Exec(`CREATE UNIQUE INDEX imported_mission_values ON user_missions(user_id, progress_value)
+		WHERE mission_id >= 8100000`); err != nil {
+		t.Fatal(err)
+	}
+	update := func(fn func(*store.UserState)) store.UserState {
+		t.Helper()
+		u, err := s.UpdateUser(uid, fn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		disk, err := New(db, time.Now).loadStored(uid)
+		if err != nil || !maps.Equal(u.Missions, disk.Missions) {
+			t.Fatal("mission snapshot diverged from the saved rows", err)
+		}
+		return u
+	}
+	update(func(u *store.UserState) {
+		u.AutoSaleSettings[1] = store.AutoSaleSettingState{PossessionAutoSaleItemType: 1, PossessionAutoSaleItemValue: "1"}
+		for i := int32(0); i < 1001; i++ {
+			u.Missions[first+i] = store.UserMissionState{ProgressValue: i}
+		}
+	})
+	u := update(func(u *store.UserState) {
+		clear(u.AutoSaleSettings)
+		delete(u.Missions, first+1)
+		// This also evicts the previous owner of progress value zero.
+		u.Missions[first+1001] = store.UserMissionState{ProgressValue: 0}
+	})
+	for _, id := range []int32{first, first + 1} {
+		if _, found := u.Missions[id]; found {
+			t.Fatalf("deleted mission %d stayed in the snapshot", id)
+		}
+	}
+	if u.Missions[first+1001].MissionId != first+1001 {
+		t.Fatal("the replacement did not retain its persisted mission ID")
+	}
+}
+
 func TestCollectionSnapshot(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "game.db")
 	db, err := database.Open(path)

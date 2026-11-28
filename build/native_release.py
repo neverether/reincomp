@@ -265,6 +265,7 @@ def build_windows_server(go, source, work, destination, env):
         box_reader.with_name('summon_box_test.go'): NATIVE/'tests/summon_box_test.go',
         save: collections, save.with_name('save_child_rows.go'): NATIVE/'server/save_child_rows.go',
         save.with_name('save_quest_rows.go'): NATIVE/'server/save_quest_rows.go',
+        save.with_name('save_missions.go'): NATIVE/'server/save_missions.go',
         save.with_name('quest_save_test.go'): NATIVE/'tests/quest_save_test.go',
         save.with_name('save_collections_test.go'): NATIVE/'tests/save_collections_test.go',
         **collection_reads, save.with_name('save_collections.go'): NATIVE/'server/save_collections.go',

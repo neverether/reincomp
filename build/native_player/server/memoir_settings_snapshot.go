@@ -10,10 +10,10 @@ import (
 // Counts rows changed directly by settings, missions, login and the extension document.
 // SQLite counts any additional changes separately, invalidating the snapshot.
 type saleSettingsWrites struct {
-	rows      int64
-	uncertain bool
-	missions  bool
-	scalars   bool
+	rows       int64
+	uncertain  bool
+	missionIDs []int32
+	scalars    bool
 }
 
 func (w *saleSettingsWrites) record(rows int64, err error) {
@@ -80,10 +80,29 @@ func saleSettingsSnapshot(tx *sql.Tx, base *collectionSnapshot, after map[int32]
 	updated.version = version
 	updated.user.AutoSaleSettings = saved
 	// Read back mission rows in their persisted form, including imported save keys.
-	if observed.missions {
+	if len(observed.missionIDs) != 0 {
 		read := &saveRead{Tx: tx}
-		missions := make(map[int32]store.UserMissionState, len(base.user.Missions))
-		loadMissions(read, expected.userID, missions)
+		var missions map[int32]store.UserMissionState
+		// Leave one of the 999 SQLite bind parameters for the user ID.
+		if len(observed.missionIDs) > 998 {
+			missions = make(map[int32]store.UserMissionState)
+			loadMissions(read, expected.userID, missions, nil)
+		} else {
+			missions = maps.Clone(base.user.Missions)
+			if missions == nil {
+				missions = make(map[int32]store.UserMissionState)
+			}
+			for _, id := range observed.missionIDs {
+				delete(missions, id)
+			}
+			loadMissions(read, expected.userID, missions, observed.missionIDs)
+			// REPLACE can also evict an unchanged row if an imported schema
+			// has another unique index. SQLite omits that delete from total_changes.
+			var count int
+			if err := tx.QueryRow("SELECT count(*) FROM user_missions WHERE user_id=?", expected.userID).Scan(&count); err != nil || count != len(missions) {
+				return nil
+			}
+		}
 		if read.rowsFailed {
 			return nil
 		}

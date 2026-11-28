@@ -186,7 +186,7 @@
 -			&v.ClearDatetime, &v.LatestVersion)
 -		u.Missions[v.MissionId] = v
 -	})
-+	loadMissions(db, uid, u.Missions)
++	loadMissions(db, uid, u.Missions, nil)
  
  	queryRows(db, `SELECT tutorial_type, progress_phase, choice_id, latest_version
  		FROM user_tutorials WHERE user_id=?`, uid, func(rows *sql.Rows) {
@@ -577,7 +577,7 @@
  		u.BigHuntWeeklyMaxScores[k] = v
  	})
  
-@@ -785,35 +794,49 @@
+@@ -785,35 +794,43 @@
  		var ver int64
  		var ir int
  		var lv int64
@@ -588,8 +588,13 @@
  }
  
 -func queryRows(db *sql.DB, query string, uid int64, scan func(*sql.Rows)) {
+-	rows, err := db.Query(query, uid)
 +func queryRows(db *saveRead, query string, uid int64, scan func(*sql.Rows)) {
- 	rows, err := db.Query(query, uid)
++	readRows(db, scan, query, uid)
++}
++
++func readRows(db *saveRead, scan func(*sql.Rows), query string, args ...any) {
++	rows, err := db.Query(query, args...)
  	if err != nil {
 +		db.rowsFailed = true
  		return
@@ -604,16 +609,6 @@
 +	if rows.Err() != nil {
 +		db.rowsFailed = true
 +	}
-+}
-+
-+func loadMissions(db *saveRead, uid int64, missions map[int32]store.UserMissionState) {
-+	queryRows(db, `SELECT mission_id, start_datetime, progress_value, mission_progress_status_type,
-+		clear_datetime, latest_version FROM user_missions WHERE user_id=?`, uid, func(rows *sql.Rows) {
-+		var v store.UserMissionState
-+		db.scan(rows, &v.MissionId, &v.StartDatetime, &v.ProgressValue, &v.MissionProgressStatusType,
-+			&v.ClearDatetime, &v.LatestVersion)
-+		missions[v.MissionId] = v
-+	})
 +}
 +
 +func loadSimpleMap(db *saveRead, uid int64, query string, m map[int32]int32) {
