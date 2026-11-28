@@ -201,6 +201,15 @@ def build_windows_server(go, source, work, destination, env):
     box_reader = (source/'internal/store/sqlite/summon_box.go').resolve()
     save = box_reader.with_name('save.go')
     collections = patched_go_file(save, NATIVE/'save-collections.patch', work/'store-overlay')
+    collection_reads = {
+        original: patched_go_file(original, NATIVE/patch, work/'store-overlay')
+        for original, patch in (
+            (save.with_name('load.go'), 'collection-load.patch'),
+            (save.with_name('store.go'), 'collection-store.patch'),
+            (save.with_name('bunker_ext.go'), 'collection-bunker-ext.patch'),
+            (deck.with_name('clone.go'), 'collection-clone.patch'),
+        )
+    }
     octo = (source/'internal/service/octo.go').resolve()
     static_pages = patched_go_file(octo, NATIVE/'desktop-static-pages.patch', work/'web-overlay')
     mobile = (source/'mobile/server.go').resolve()
@@ -226,6 +235,8 @@ def build_windows_server(go, source, work, destination, env):
         box_reader.with_name('summon_box_test.go'): NATIVE/'tests/summon_box_test.go',
         save: collections, save.with_name('save_child_rows.go'): NATIVE/'server/save_child_rows.go',
         save.with_name('save_collections_test.go'): NATIVE/'tests/save_collections_test.go',
+        **collection_reads, save.with_name('save_collections.go'): NATIVE/'server/save_collections.go',
+        save.with_name('collection_snapshot_test.go'): NATIVE/'tests/collection_snapshot_test.go',
         octo: static_pages, octo.with_name('desktop_pages.go'): NATIVE/'server/desktop_pages.go',
         mobile: notice_delivery,
         notification: header, box_reader.with_name('header_notification.go'): NATIVE/'server/header_notification.go',

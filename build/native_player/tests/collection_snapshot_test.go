@@ -1,0 +1,146 @@
+package sqlite
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"path/filepath"
+	"reflect"
+	"testing"
+	"time"
+
+	"lunar-tear/server/internal/database"
+	"lunar-tear/server/internal/model"
+	"lunar-tear/server/internal/store"
+	"lunar-tear/server/migrations"
+)
+
+func TestCollectionSnapshot(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "game.db")
+	db, err := database.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	if err := migrations.Up(context.Background(), db); err != nil {
+		t.Fatal(err)
+	}
+	s := New(db, time.Now)
+	create := func(name string) int64 {
+		t.Helper()
+		id, err := s.CreateUser(name, model.ClientPlatform{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	load := func(id int64) store.UserState {
+		t.Helper()
+		u, err := s.loadStored(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return u
+	}
+	exec := func(db *sql.DB, query string, args ...any) {
+		t.Helper()
+		if _, err := db.Exec(query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, second := create("first"), create("second")
+	_, err = s.UpdateUser(first, func(u *store.UserState) {
+		u.Materials[1234] = 10
+		u.DeckParts["test"] = []string{"part"}
+		u.Gacha.BannerStates[9876] = store.GachaBannerState{GachaId: 9876, BoxDrewCounts: map[int32]int32{2: 3}}
+		u.Gifts.NotReceived = append(u.Gifts.NotReceived, store.NotReceivedGiftState{
+			UserGiftUuid: "snapshot-test", GiftCommon: store.GiftCommonState{EquipmentData: []byte{7, 8}},
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := load(first)
+	cached := s.collections.Load()
+	if cached == nil || cached.version.userID != first {
+		t.Fatal("read did not cache collections")
+	}
+	warm := load(first)
+	if s.collections.Load() != cached || !reflect.DeepEqual(warm, u) {
+		t.Fatal("warm read changed stored data or missed the cache")
+	}
+	warm.Materials[1234]++
+	warm.DeckParts["test"][0] = "different"
+	warm.Gacha.BannerStates[9876].BoxDrewCounts[2]++
+	for _, g := range warm.Gifts.NotReceived {
+		if g.UserGiftUuid == "snapshot-test" {
+			g.GiftCommon.EquipmentData[0]++
+		}
+	}
+	if !reflect.DeepEqual(load(first), u) {
+		t.Fatal("mutating a result changed a later read")
+	}
+	if got, err := s.loadStored(-1); !errors.Is(err, store.ErrNotFound) || !reflect.DeepEqual(got, store.UserState{}) || s.collections.Load() != cached {
+		t.Fatal("missing user changed the cached save", err)
+	}
+	if other := load(second); other.UserId != second || other.Materials[1234] == 10 || other.DeckParts["test"] != nil {
+		t.Fatal("read collections from another user")
+	}
+	changed := "UPDATE user_materials SET count=? WHERE user_id=? AND material_id=1234"
+	load(first)
+	exec(db, changed, 11, first)
+	if load(first).Materials[1234] != 11 {
+		t.Fatal("same-connection write did not invalidate the cache")
+	}
+	foreign, err := database.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer foreign.Close()
+	// A writer may commit after the reader sampled its version. The read
+	// transaction must still see data from that version, even on a cold miss.
+	tx, err := db.BeginTx(context.Background(), &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	version, ok := readCollectionVersion(tx, first)
+	if !ok {
+		t.Fatal("could not identify the read transaction")
+	}
+	exec(foreign, changed, 12, first)
+	held, err := readUserCollections(&saveRead{Tx: tx}, first)
+	if err != nil || held.Materials[1234] != 11 {
+		t.Fatalf("mixed read transaction: count=%d, error=%v", held.Materials[1234], err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if load(first).Materials[1234] != 12 || s.collections.Load().version == version {
+		t.Fatal("external commit reused stale data")
+	}
+	cached = s.collections.Load()
+	exec(db, "CREATE INDEX snapshot_material_count ON user_materials(count)")
+	if load(first).Materials[1234] != 12 || s.collections.Load() == cached {
+		t.Fatal("local DDL did not invalidate the cache")
+	}
+	cached = s.collections.Load()
+	db.SetMaxIdleConns(0)
+	db.SetMaxIdleConns(1)
+	if load(first).Materials[1234] != 12 || s.collections.Load().version.connection == cached.version.connection {
+		t.Fatal("reopened connection reused a previous connection's version")
+	}
+	// Preserve the loader's existing result for malformed rows, but force the
+	// next read to query SQLite again.
+	cached = s.collections.Load()
+	exec(db, changed, "malformed", first)
+	load(first)
+	if s.collections.Load() != cached {
+		t.Fatal("cached a failed row conversion")
+	}
+	exec(db, changed, 13, first)
+	if load(first).Materials[1234] != 13 {
+		t.Fatal("failed to read repaired data")
+	}
+}

@@ -1,0 +1,40 @@
+--- a/clone.go
++++ b/clone.go
+@@ -1,6 +1,9 @@
+ package store
+ 
+-import "maps"
++import (
++	"maps"
++	"slices"
++)
+ 
+ func CloneUserState(u UserState) UserState {
+ 	out := u
+@@ -60,7 +63,7 @@
+ 		DailyMaxCount:          u.Gacha.DailyMaxCount,
+ 		LastRewardDrawDate:     u.Gacha.LastRewardDrawDate,
+ 		ConvertedGachaMedal: ConvertedGachaMedalState{
+-			ConvertedMedalPossession: append([]ConsumableItemState(nil), u.Gacha.ConvertedGachaMedal.ConvertedMedalPossession...),
++			ConvertedMedalPossession: slices.Clone(u.Gacha.ConvertedGachaMedal.ConvertedMedalPossession),
+ 			ObtainPossession:         cloneConsumableItemPtr(u.Gacha.ConvertedGachaMedal.ObtainPossession),
+ 		},
+ 		BannerStates: cloneBannerStates(u.Gacha.BannerStates),
+@@ -121,7 +124,7 @@
+ 				Count:                 gift.GiftCommon.Count,
+ 				GrantDatetime:         gift.GiftCommon.GrantDatetime,
+ 				DescriptionGiftTextId: gift.GiftCommon.DescriptionGiftTextId,
+-				EquipmentData:         append([]byte(nil), gift.GiftCommon.EquipmentData...),
++				EquipmentData:         slices.Clone(gift.GiftCommon.EquipmentData),
+ 			},
+ 			ExpirationDatetime: gift.ExpirationDatetime,
+ 			UserGiftUuid:       gift.UserGiftUuid,
+@@ -140,7 +143,7 @@
+ 				Count:                 gift.GiftCommon.Count,
+ 				GrantDatetime:         gift.GiftCommon.GrantDatetime,
+ 				DescriptionGiftTextId: gift.GiftCommon.DescriptionGiftTextId,
+-				EquipmentData:         append([]byte(nil), gift.GiftCommon.EquipmentData...),
++				EquipmentData:         slices.Clone(gift.GiftCommon.EquipmentData),
+ 			},
+ 			ReceivedDatetime: gift.ReceivedDatetime,
+ 		}
