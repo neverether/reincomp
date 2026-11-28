@@ -1,0 +1,45 @@
+--- a/decktable.go
++++ b/decktable.go
+@@ -210,6 +210,20 @@
+ 	return c.dressFor(t, l, cpu, PlayerQuality(dataDir, u.UserId, DeckPower(p, 1), t), &u.Ext.Pvp)
+ }
+ 
++// DressRankingPage uses one snapshot of the optional Deck Builder files for the page.
++func (c *Catalog) DressRankingPage(l *Ladder, entries []RankEntry, u *store.UserState, profile Profile) {
++	table := currentTable()
++	if table == nil {
++		return
++	}
++	quality := PlayerQuality(dataDir, u.UserId, DeckPower(profile, 1), table)
++	for i := range entries {
++		if !entries[i].Player {
++			entries[i].CPU = c.dressFor(table, l, entries[i].CPU, quality, &u.Ext.Pvp)
++		}
++	}
++}
++
+ // dressFor remembers the deck of each opponent on the current matching list
+ // (or being fought), so the deck listed is the deck fought even when the
+ // player's quality changes in between; a new matching list picks again.
+--- a/bunker_pvp.go
++++ b/bunker_pvp.go
+@@ -182,7 +182,9 @@
+ 	err := s.arena(ctx, func(c *pvp.Catalog, u *store.UserState, season masterdata.EntityMPvpSeason, ladder *pvp.Ladder, now int64) {
+ 		p := &u.Ext.Pvp
+ 		profile := c.ProfileOf(u, store.DeckKey{DeckType: model.DeckTypePvp, UserDeckNumber: max(1, p.DefenseDeckNumber)})
+-		for _, e := range ladder.Ranked(int(max(1, req.RankFrom)), rankingPage, p.Point) {
++		entries := ladder.Ranked(int(max(1, req.RankFrom)), rankingPage, p.Point)
++		c.DressRankingPage(ladder, entries, u, profile)
++		for _, e := range entries {
+ 			if e.Player {
+ 				resp.RankingUser = append(resp.RankingUser, &pb.RankingUser{
+ 					Rank: e.Rank, PlayerId: u.UserId, Name: u.Profile.Name, PvpPoint: p.Point,
+@@ -190,7 +192,7 @@
+ 				})
+ 				continue
+ 			}
+-			cpu := c.Dress(ladder, e.CPU, u)
++			cpu := e.CPU
+ 			resp.RankingUser = append(resp.RankingUser, &pb.RankingUser{
+ 				Rank: e.Rank, PlayerId: cpu.PlayerId, Name: cpu.Name, PvpPoint: cpu.Point,
+ 				DeckPower: pvp.DeckPower(profile, pvp.Strength(cpu.Point, p.Point)), FavoriteCostumeId: cpu.Costumes[0],

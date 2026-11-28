@@ -237,7 +237,10 @@ def build_windows_server(go, source, work, destination, env):
     friends = web.with_name('bunker_friends.go')
     friend_menu = patched_go_file(friends, NATIVE/'friend-menu.patch', work/'friend-overlay')
     ladder = (source/'internal/pvp/ladder.go').resolve()
-    arena_ranks = patched_go_files([ladder, ladder.with_name('decktable.go')], NATIVE/'arena-rank.patch', work/'arena-overlay')
+    deck_table = ladder.with_name('decktable.go')
+    arena_ranks = patched_go_files([ladder, deck_table], NATIVE/'arena-rank.patch', work/'arena-overlay')
+    arena = web.with_name('bunker_pvp.go')
+    ranking = patched_go_files([arena_ranks[deck_table], arena], NATIVE/'arena-ranking-page.patch', work/'ranking-overlay')
     diff = (source/'internal/interceptor/diff.go').resolve()
     mission_tracker = diff.with_name('missions.go')
     rules = (source/'internal/missions/rules.go').resolve()
@@ -281,7 +284,8 @@ def build_windows_server(go, source, work, destination, env):
         notification: header, box_reader.with_name('header_notification.go'): NATIVE/'server/header_notification.go',
         box_reader.with_name('header_notification_test.go'): NATIVE/'tests/header_notification_test.go',
         friends: friend_menu, box_reader.with_name('friend_menu.go'): NATIVE/'server/friend_menu.go',
-        **arena_ranks, ladder.with_name('arena_rank_test.go'): NATIVE/'tests/arena_rank_test.go',
+        ladder: arena_ranks[ladder], deck_table: ranking[arena_ranks[deck_table]], arena: ranking[arena],
+        ladder.with_name('arena_rank_test.go'): NATIVE/'tests/arena_rank_test.go',
         box_reader.with_name('friend_menu_test.go'): NATIVE/'tests/friend_menu_test.go',
         diff: header_diff, mission_tracker: header_missions,
         rules: rule_comparison, rules.with_name('rule_comparison_test.go'): NATIVE/'tests/rule_comparison_test.go',
