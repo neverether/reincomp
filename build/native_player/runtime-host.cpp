@@ -246,7 +246,10 @@ static Memory *resetMemoirFilter(State &s, addr_t pc, Memory *memory) {
     // visible toggle so the presenter also returns to matching any selected stat.
     const auto presenter = s.gpr.x0.qword;
     const auto view = presenter ? field_metadata::read<addr_t>(presenter + 0x68) : 0;
-    const auto toggle = view ? field_metadata::read<addr_t>(view + 0x78) : 0;
+    const auto tabs = view ? field_metadata::read<addr_t>(view + 0x140) : 0;
+    // OnTapResetButton uses tab zero for filters and tab one for display order.
+    const auto toggle = tabs && field_metadata::read<int32_t>(tabs + 0x20) == 0
+                      ? field_metadata::read<addr_t>(view + 0x78) : 0;
     if (nativeUnityObjectAlive(reinterpret_cast<void *>(toggle)) &&
         field_metadata::read<uint8_t>(toggle + 0x118) &&
         threads->Run(0x84913aa4, {toggle, 0})) { // Behaviour.get_isActiveAndEnabled
