@@ -6,7 +6,7 @@ import struct
 import sys
 from tempfile import TemporaryDirectory
 
-from desktop_bundles import LINUX64, convert_bundle, converted_cache_key, use_fast_lz4
+from desktop_bundles import LINUX64, configure_worker, convert_bundle, converted_cache_key
 
 
 def serve(source, replies, cache):
@@ -37,5 +37,5 @@ def serve(source, replies, cache):
 
 
 if __name__ == '__main__':
-    use_fast_lz4()
+    configure_worker()
     serve(sys.stdin.buffer, sys.stdout.buffer, Path(sys.argv[1]).resolve())

@@ -1,0 +1,37 @@
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from desktop_bundles import WorkerTypeTreeNode
+from UnityPy.helpers.TypeTreeNode import TypeTreeNode
+from UnityPy.streams import EndianBinaryReader, EndianBinaryWriter
+
+
+class BundleTypeTreeTest(unittest.TestCase):
+    def blob(self, name, endian, version):
+        root = TypeTreeNode(0, 'int', name, 4, 1, [], m_TypeFlags=0, m_Index=0,
+                            m_MetaFlag=0, m_RefTypeHash=0)
+        writer = EndianBinaryWriter(endian=endian)
+        root.dump_blob(writer, version)
+        return writer.bytes
+
+    def test_read_adjacent_trees_and_preserve_reader_position(self):
+        a = self.blob('first', '<', 21)
+        b = self.blob('other', '<', 21)
+        reader = EndianBinaryReader(a + b + a + b'tail', endian='<')
+        first = WorkerTypeTreeNode.parse_blob(reader, 21)
+        other = WorkerTypeTreeNode.parse_blob(reader, 21)
+        self.assertEqual((first.m_Name, other.m_Name), ('first', 'other'))
+        self.assertIs(first, WorkerTypeTreeNode.parse_blob(reader, 21))
+        self.assertEqual(reader.read(4), b'tail')
+
+    def test_other_encodings_use_original_reader(self):
+        for endian, version in [('>', 21), ('<', 22)]:
+            data = self.blob('other', endian, version)
+            reader = EndianBinaryReader(2 * data, endian=endian)
+            a = WorkerTypeTreeNode.parse_blob(reader, version)
+            b = WorkerTypeTreeNode.parse_blob(reader, version)
+            self.assertIsNot(a, b)
+            self.assertEqual(a.m_Name, b.m_Name)
+            self.assertEqual(reader.Position, 2 * len(data))

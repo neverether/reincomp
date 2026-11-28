@@ -1,6 +1,8 @@
 """Prepare desktop UnityFS assets from the game's original, already-open UnityFS streams."""
 from collections import OrderedDict
+from functools import lru_cache
 import hashlib
+from importlib import import_module
 from pathlib import Path
 import os
 import sys
@@ -14,6 +16,7 @@ if extra_packages := os.environ.get('REINCOMP_ASSET_PYTHON'):
 import UnityPy
 from UnityPy.export.Texture2DConverter import parse_image_data
 from UnityPy.files import SerializedFile
+from UnityPy.helpers.TypeTreeNode import TypeTreeNode
 from UnityPy.streams import EndianBinaryReader
 from desktop_shader import convert as convert_shader
 
@@ -301,9 +304,39 @@ def use_fast_lz4():
         lambda data: lz4.block.compress(data, mode='fast', store_size=False))
 
 
+class WorkerTypeTreeNode(TypeTreeNode):
+    @staticmethod
+    @lru_cache(maxsize=32)
+    def parse_v21(data):
+        return TypeTreeNode.parse_blob(EndianBinaryReader(data, endian='<'), 21)
+
+    @classmethod
+    def parse_blob(cls, reader, version):
+        if version == 21 and reader.endian == '<':
+            start = reader.Position
+            count = reader.read_int()
+            strings = reader.read_int()
+            reader.Position = start
+            # Each v21 node occupies 32 bytes, followed by the shared string table.
+            size = 8 + 32 * count + strings
+            if 0 < count <= 2500 and strings >= 0 and size <= 128 * 1024:
+                data = reader.read(size)
+                if len(data) == size:
+                    return cls.parse_v21(data)
+                reader.Position = start
+        return TypeTreeNode.parse_blob(reader, version)
+
+
+def configure_worker():
+    use_fast_lz4()
+    # Only the standalone converter shares parsed trees. It treats source
+    # schemas as read-only, including when saving a shader with a custom writer.
+    import_module('UnityPy.files.SerializedFile').TypeTreeNode = WorkerTypeTreeNode
+
+
 if __name__ == '__main__':
     import threading
-    use_fast_lz4()
+    configure_worker()
     stop = threading.Event()
     def stop_on_parent_exit():
         sys.stdin.buffer.read()
