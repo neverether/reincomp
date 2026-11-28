@@ -240,6 +240,21 @@ static Memory *scrollContentChanged(State &s,addr_t pc,Memory *memory) {
     }
     return sub_830de5a0(s,pc,memory);
 }
+extern "C" Memory *sub_832da340(State &,addr_t,Memory *);
+static Memory *resetMemoirFilter(State &s, addr_t pc, Memory *memory) {
+    // Reset selects every secondary stat. Clear Perfect Match through the
+    // visible toggle so the presenter also returns to matching any selected stat.
+    const auto presenter = s.gpr.x0.qword;
+    const auto view = presenter ? field_metadata::read<addr_t>(presenter + 0x68) : 0;
+    const auto toggle = view ? field_metadata::read<addr_t>(view + 0x78) : 0;
+    if (nativeUnityObjectAlive(reinterpret_cast<void *>(toggle)) &&
+        field_metadata::read<uint8_t>(toggle + 0x118) &&
+        threads->Run(0x84913aa4, {toggle, 0})) { // Behaviour.get_isActiveAndEnabled
+        threads->Run(0x853c6b28, {toggle, 0, 0}); // Toggle.set_isOn(false)
+    }
+    return sub_832da340(s, pc, memory); // SortFilterDialogPresenter.OnTapResetButton
+}
+
 extern "C" Memory *sub_830e3e20(State &,addr_t,Memory *);
 extern "C" Memory *sub_830e3fc4(State &,addr_t,Memory *);
 
@@ -328,6 +343,7 @@ extern "C" void __wrap__ZN6recomp21PublishGuestOverridesEv(){
         recomp::AddGuestDirectEntry(0x8328e50c,download_menu::localizedAsset);
         recomp::AddGuestDirectEntry(0x830de5a0,scrollContentChanged);
         recomp::AddGuestDirectEntry(0x830e3e20,refreshSaleAfterRemoval);
+        recomp::AddGuestDirectEntry(0x832da340,resetMemoirFilter);
         recomp::AddGuestDirectEntry(0x830e3fc4,refreshSaleAfterRemoval);
         recomp::AddGuestDirectEntry(0x830df4e8,UpdateSnapPositionBunker);
         master_table_queries::install();
