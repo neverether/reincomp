@@ -73,6 +73,28 @@ struct Method {const char *name;uint32_t rva;Call call;};
 static const Method methods[]={
 #include "engine-calls.inc"
 };
+// RectMask2D queries every registered graphic on each canvas update. The
+// pinned Windows bindings copy the managed receiver through four temporary
+// GC-barrier slots before calling these native CanvasRenderer accessors.
+// Keep their scene synchronization, dirty flags and missing-object behavior.
+static void canvasRendererHasMoved(State &s, void *original) {
+    P renderer = nativeUnityObject(reinterpret_cast<P>(s.gpr.x0.qword));
+    if (!renderer) return invoke<uint8_t,P>(s, original);
+    const auto player = reinterpret_cast<uintptr_t>(original) - 0x3a34d0;
+    auto hasMoved = reinterpret_cast<uint8_t(*)(P)>(player + 0x289ff0);
+    s.gpr.x0.qword = hasMoved(renderer);
+}
+
+static void setCanvasRendererClippingSoftness(State &s, void *original) {
+    P renderer = nativeUnityObject(reinterpret_cast<P>(s.gpr.x0.qword));
+    if (!renderer) return invoke<void,P,P>(s, original);
+    const auto player = reinterpret_cast<uintptr_t>(original) - 0x3a3130;
+    auto setSoftness = reinterpret_cast<void(*)(P, const float*)>(player + 0x28b120);
+    float softness[2];
+    std::memcpy(softness, reinterpret_cast<const void *>(s.gpr.x1.qword), sizeof(softness));
+    setSoftness(renderer, softness);
+}
+
 static void getComponentsForList(State &s, void *original) {
     using Fill = bool(*)(P, P, P);
     static auto fill = reinterpret_cast<Fill>(GetProcAddress(GetModuleHandleW(L"GameAssembly.dll"), "FillLargeComponentList"));
@@ -324,6 +346,13 @@ extern "C" __declspec(dllexport) Call BindEngineCall(const char *key,void *fn) {
     auto base=reinterpret_cast<uintptr_t>(GetModuleHandleW(L"UnityPlayer.dll"));
     if(it==std::end(methods)||std::strcmp(key,it->name)||it->rva!=reinterpret_cast<uintptr_t>(fn)-base)return nullptr;
     if(GetEnvironmentVariableW(L"REINCOMP_NATIVE_CHECKPOINT",nullptr,0)){
+        // Confirm each binding still calls the expected native accessor.
+        if(!std::strcmp(key,"UnityEngine.CanvasRenderer::get_hasMoved") &&
+           !std::memcmp(static_cast<const char *>(fn)+0x8b,"\xe8\x90\x6a\xee\xff",5))
+            return canvasRendererHasMoved;
+        if(!std::strcmp(key,"UnityEngine.CanvasRenderer::set_clippingSoftness_Injected") &&
+           !std::memcmp(static_cast<const char *>(fn)+0xa6,"\xe8\x45\x7f\xee\xff",5))
+            return setCanvasRendererClippingSoftness;
         if(!std::strcmp(key,"UnityEngine.Component::GetComponentsForListInternal"))return getComponentsForList;
         if(auto callback=fsr_engine::bind(key))return callback;
         if(!std::strcmp(key,"UnityEngine.Texture2D::Internal_CreateImpl"))return createTexture2D;
