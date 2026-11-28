@@ -7,6 +7,7 @@ from importlib.resources import files
 import json
 from pathlib import Path
 import os
+import struct
 import sys
 import time
 import zlib
@@ -313,8 +314,55 @@ class WorkerTypeTreeNode(TypeTreeNode):
     @staticmethod
     @lru_cache(maxsize=32)
     def parse_v21(data):
-        root = TypeTreeNode.parse_blob(EndianBinaryReader(data, endian='<'), 21)
-        return WorkerTypeTreeNode(**root.to_dict())
+        count, string_size = struct.unpack_from('<ii', data)
+        nodes = struct.Struct('<hBBIIiiiQ')
+        string_start = 8 + count * nodes.size
+        strings = EndianBinaryReader(data[string_start:], endian='<')
+        common = import_module('UnityPy.helpers.TypeTreeNode').get_common_strings()
+        names = {}
+        # UnityPy writes common names by offset (except offset zero), then
+        # appends local names in their first occurrence order.
+        offsets = {name: (offset | 0x80000000 if offset else None) for offset, name in common.items()}
+        next_offset = 0
+        canonical = True
+
+        def read_name(ref):
+            nonlocal canonical, next_offset
+            if ref in names:
+                return names[ref]
+            if ref & 0x80000000:
+                offset = ref & 0x7fffffff
+                value = common.get(offset, str(offset))
+            else:
+                strings.Position = ref
+                value = strings.read_string_to_null()
+            names[ref] = value
+            if canonical:
+                expected = offsets.get(value)
+                if expected is None:
+                    offsets[value] = expected = next_offset
+                    encoded = value.encode('utf8', 'surrogateescape') + b'\0'
+                    next_offset += len(encoded)
+                    canonical = data.startswith(encoded, string_start + expected)
+                canonical = canonical and ref == expected
+            return value
+
+        path = []
+        for version, depth, flags, kind, field, size, index, meta, ref_hash in nodes.iter_unpack(
+                memoryview(data)[8:string_start]):
+            if depth > len(path) or (depth == 0 and path):
+                root = TypeTreeNode.parse_blob(EndianBinaryReader(data, endian='<'), 21)
+                return WorkerTypeTreeNode(**root.to_dict())
+            node_type = TypeTreeNode if depth else WorkerTypeTreeNode
+            node = node_type(depth, read_name(kind), read_name(field), size, version, [],
+                             m_TypeFlags=flags, m_Index=index, m_MetaFlag=meta, m_RefTypeHash=ref_hash)
+            if depth:
+                path[depth - 1].m_Children.append(node)
+            path[depth:] = [node]
+        root = path[0]
+        if canonical and next_offset == string_size:
+            root._encoded_v21 = data
+        return root
 
     def dump_blob(self, writer, version):
         if version != 21 or writer.endian != '<':

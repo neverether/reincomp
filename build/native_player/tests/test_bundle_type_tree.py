@@ -1,4 +1,5 @@
 import json
+import struct
 import subprocess
 import sys
 import unittest
@@ -68,3 +69,38 @@ class BundleTypeTreeTest(unittest.TestCase):
             root.dump_blob(writer, version)
             writer.write(b'tail')
             self.assertEqual(writer.bytes, b'prefix' + self.blob('custom-name', endian, version) + b'tail')
+
+    def test_noncanonical_string_tables_still_write_the_stock_encoding(self):
+        original = self.blob('custom-name', '<', 21)
+        root = WorkerTypeTreeNode.parse_v21(original)
+        self.assertEqual(root._encoded_v21, original)
+        # Insert an unused byte before the local name and adjust its reference.
+        padded = bytearray(original)
+        name_ref = struct.unpack_from('<I', padded, 16)[0]
+        string_size = struct.unpack_from('<I', padded, 4)[0]
+        struct.pack_into('<I', padded, 4, string_size + 1)
+        struct.pack_into('<I', padded, 16, name_ref + 1)
+        padded[40 + name_ref:40 + name_ref] = b'x'
+        root = WorkerTypeTreeNode.parse_v21(bytes(padded))
+        self.assertEqual(root.m_Name, 'custom-name')
+        self.assertIsNone(root._encoded_v21)
+        writer = EndianBinaryWriter(endian='<')
+        root.dump_blob(writer, 21)
+        self.assertEqual(writer.bytes, original)
+
+    def test_nested_schema_preserves_siblings_shared_names_and_field_metadata(self):
+        def node(level, kind, name, index, children):
+            return TypeTreeNode(level, kind, name, -1, 3, children, m_TypeFlags=1,
+                                m_Index=index, m_MetaFlag=0x4000, m_RefTypeHash=2**38 + index)
+
+        branch = node(1, 'Custom', 'shared', 1, [node(2, 'int', '値', 2, [])])
+        tree = node(0, 'Example', 'Base', 0, [branch, node(1, 'float', 'shared', 3, [])])
+        writer = EndianBinaryWriter(endian='<')
+        tree.dump_blob(writer, 21)
+        parsed = WorkerTypeTreeNode.parse_v21(writer.bytes)
+        for version, endian in [(21, '<'), (21, '>'), (19, '<')]:
+            stock = EndianBinaryWriter(endian=endian)
+            actual = EndianBinaryWriter(endian=endian)
+            tree.dump_blob(stock, version)
+            parsed.dump_blob(actual, version)
+            self.assertEqual(stock.bytes, actual.bytes)
