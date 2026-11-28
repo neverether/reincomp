@@ -119,6 +119,8 @@ def prepare_windows_pod_files(pods, bunker):
     app = pods/'app'
     shutil.copytree(bunker/'android/app/src/main/python', app, dirs_exist_ok=True,
                     ignore=shutil.ignore_patterns('__pycache__', '*.py[co]'))
+    run('git', 'apply', '--no-index', '--ignore-space-change', NATIVE/'consumable-text-revisions.patch',
+        cwd=app, env={**os.environ, 'GIT_CEILING_DIRECTORIES': str(app.resolve().parent)})
     version = pods/'VERSION'
     with version.open('rb') as stream:
         previous = stream.readline()
