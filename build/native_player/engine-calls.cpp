@@ -371,7 +371,10 @@ extern "C" __declspec(dllexport) Call BindEngineCall(const char *key,void *fn) {
             const bool cancelTutorial=caller==0x82892fd4 || caller==0x82892fe8;
             const bool updateRoulette=caller==0x82cf8d78 || caller==0x82cf8dd8;
             const bool finishSkillIcon=caller==0x82e2ba10;
-            if((cancelTutorial || updateRoulette || finishSkillIcon) &&
+            // ShopMissionPassContent.LoadImageAsync enables its image after
+            // the icon load completes, even if the shop has replaced the view.
+            const bool finishPassImage=caller==0x832d6850;
+            if((cancelTutorial || updateRoulette || finishSkillIcon || finishPassImage) &&
                !nativeUnityObjectAlive(reinterpret_cast<P>(s.gpr.x0.qword)))return;
             invoke<void,P,uint8_t>(s,original);
         };

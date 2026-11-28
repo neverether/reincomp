@@ -100,7 +100,7 @@ int main(int argc, char **argv) {
             assert(calls == unsigned(forward) && s.gpr.x0.qword == unsigned(forward));
             if (calls) assert(seenObject == receiver);
         }
-        for (auto caller : {0x82e2ba10u, 0x82e2ba14u}) {
+        for (auto caller : {0x82e2ba10u, 0x82e2ba14u, 0x832d6850u, 0x832d6854u}) {
             for (uint8_t value : {0, 1}) {
                 State s{};
                 s.gpr.x0.qword = reinterpret_cast<uintptr_t>(receiver);
@@ -108,7 +108,8 @@ int main(int argc, char **argv) {
                 s.gpr.x30.qword = caller;
                 calls = 0;
                 enable(s, reinterpret_cast<void *>(setEnabled));
-                bool forward = receiver == &live || caller == 0x82e2ba14;
+                bool lateIcon = caller == 0x82e2ba10 || caller == 0x832d6850;
+                bool forward = receiver == &live || !lateIcon;
                 assert(calls == unsigned(forward));
                 if (calls) assert(seenObject == receiver && seenEnabled == value);
             }
