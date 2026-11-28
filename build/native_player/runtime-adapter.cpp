@@ -61,6 +61,20 @@ template<class... Args> static uint64_t bound(const char *name,std::atomic<uint6
 #define R4(name,result,t1,t2,t3,t4) extern "C" __declspec(dllexport) result name(t1 a,t2 b,t3 c,t4 d) {static std::atomic<uint64_t> entry{};return (result)bound(#name,entry,a,b,c,d);}
 #define R5(name,result,t1,t2,t3,t4,t5) extern "C" __declspec(dllexport) result name(t1 a,t2 b,t3 c,t4 d,t5 e) {static std::atomic<uint64_t> entry{};return (result)bound(#name,entry,a,b,c,d,e);}
 using P=void *;
+// Class hierarchies and implemented interfaces are fixed for the life of the
+// IL2CPP domain. Unity repeatedly asks about the same pairs during UI layout.
+struct SubclassCheck {
+    P type{}, parent{};
+    bool checkInterfaces{}, result{};
+};
+static std::atomic<DWORD> subclassCacheOwner{};
+static thread_local std::array<SubclassCheck,512> subclassChecks{};
+
+static void beginSubclassCache() {
+    subclassChecks.fill({});
+    subclassCacheOwner.store(GetCurrentThreadId());
+}
+
 // The build verifies each original getter is exactly one load (or ADD) and RET.
 // Each thread also checks its first result through the unmodified game API.
 template<unsigned width, unsigned offset> static uintptr_t readField(P object) {
@@ -109,6 +123,7 @@ R1(il2cpp_unity_liveness_calculation_from_statics,void,P)
 R0(il2cpp_class_get_userdata_offset,int32_t)
 R0(il2cpp_domain_get,P)
 extern "C" __declspec(dllexport) void il2cpp_shutdown(){
+    subclassCacheOwner.store(0);
     frame_memory::shutdown();
     if(auto flush=reinterpret_cast<void(*)()>(GetProcAddress(GetModuleHandleW(L"EngineCalls.dll"),"FlushCheckpointPreferences")))flush();
     if(auto stop=reinterpret_cast<void(*)()>(GetProcAddress(GetModuleHandleW(L"EngineCalls.dll"),"ShutdownDesktopGamepads")))stop();
@@ -184,7 +199,23 @@ R1(il2cpp_class_from_type,P,P)
 R1(il2cpp_class_from_system_type,P,P)
 R2(il2cpp_class_value_size,int32_t,P,uint32_t *)
 R2(il2cpp_class_has_attribute,bool,P,P)
-R3(il2cpp_class_is_subclass_of,bool,P,P,bool)
+extern "C" __declspec(dllexport) bool il2cpp_class_is_subclass_of(P type,P parent,bool checkInterfaces) {
+    static std::atomic<uint64_t> entry{};
+    auto original = [&] { return bool(bound("il2cpp_class_is_subclass_of",entry,type,parent,checkInterfaces)); };
+    if (!type || !parent || GetCurrentThreadId() != subclassCacheOwner.load(std::memory_order_relaxed))
+        return original();
+
+    const auto typeKey = reinterpret_cast<uintptr_t>(type) >> 3;
+    const auto parentKey = reinterpret_cast<uintptr_t>(parent) >> 3;
+    const auto hash = typeKey ^ (typeKey >> 9) ^ (parentKey * 31) ^ (parentKey >> 7) ^ checkInterfaces;
+    auto &slot = subclassChecks[hash % subclassChecks.size()];
+    if (slot.type == type && slot.parent == parent && slot.checkInterfaces == checkInterfaces)
+        return slot.result;
+
+    const bool result = original();
+    slot = {type,parent,checkInterfaces,result};
+    return result;
+}
 R1(il2cpp_method_is_generic,bool,P)
 R1(il2cpp_method_is_inflated,bool,P)
 R1(il2cpp_method_is_instance,bool,P)
@@ -436,7 +467,11 @@ R1(il2cpp_type_is_static,bool,P)
 R1(il2cpp_type_get_assembly_qualified_name,char *,P)
 R1(il2cpp_is_vm_thread,bool,P)
 R0(il2cpp_is_debugger_attached,bool)
-FORWARD1(il2cpp_thread_detach,P)
+extern "C" __declspec(dllexport) void il2cpp_thread_detach(P thread) {
+    DWORD owner = GetCurrentThreadId();
+    subclassCacheOwner.compare_exchange_strong(owner,0);
+    invoke("il2cpp_thread_detach",thread);
+}
 R1(il2cpp_thread_get_all_attached_threads,P,size_t *)
 R1(il2cpp_get_exception_argument_null,P,const char *)
 R3(il2cpp_format_exception,void,P,char *,int)
@@ -573,6 +608,7 @@ static void verifyLiveness(){
 }
 extern "C" __declspec(dllexport) uintptr_t il2cpp_init(const char *domain) {
     auto initialized=invoke("il2cpp_init",domain);
+    if(initialized)beginSubclassCache();
     if(initialized&&GetEnvironmentVariableW(L"REINCOMP_VERIFY_NATIVE_ROOTS",nullptr,0)){checkStoreCost();verifyWindowsRoots();}
     if(initialized&&GetEnvironmentVariableW(L"REINCOMP_CHECK_LIVENESS",nullptr,0))verifyLiveness();
     if(initialized&&GetEnvironmentVariableW(L"REINCOMP_INSPECT_ENUMS",nullptr,0))inspectEnumLayouts();
@@ -580,5 +616,7 @@ extern "C" __declspec(dllexport) uintptr_t il2cpp_init(const char *domain) {
     return initialized;
 }
 extern "C" __declspec(dllexport) uintptr_t il2cpp_init_utf16(const uint16_t *domain) {
-    return invoke("il2cpp_init_utf16",domain);
+    auto initialized=invoke("il2cpp_init_utf16",domain);
+    if(initialized)beginSubclassCache();
+    return initialized;
 }
