@@ -19,6 +19,14 @@ func (failedQuestSave) UpdateUser(int64, func(*store.UserState)) (store.UserStat
 	return store.UserState{}, errors.New("quest transaction failed")
 }
 
+func TestMemoirSaleSettingsRequireSavedChoices(t *testing.T) {
+	quests := &QuestServiceServer{users: failedQuestSave{}}
+	got, err := quests.SetAutoSaleSetting(context.Background(), &pb.SetAutoSaleSettingRequest{})
+	if got != nil || status.Code(err) != codes.Internal {
+		t.Fatalf("disabling memoir auto-sale after a failed save returned %v, %v", got, err)
+	}
+}
+
 func TestFinishQuestRequiresSavedResult(t *testing.T) {
 	holder := loadMaster(t)
 	quests := NewQuestServiceServer(failedQuestSave{}, nil, holder)

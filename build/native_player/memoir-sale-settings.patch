@@ -1,0 +1,57 @@
+--- a/rewards.go
++++ b/rewards.go
+@@ -90,33 +90,32 @@
+ 
+ var autoSaleRarityTiers = map[int32]bool{10: true, 20: true, 30: true, 40: true, 50: true}
+ 
+-// Rarity tiers (10..50) and ranks (1..5) are disjoint, so the delimited values
+-// are classified by range — independent of the client's map key or delimiter.
++// The quest confirmation menu saves rarity codes under key 1 and zero-based
++// Sub No. choices under key 2. The rolled memoir's rank ranges from 1 to 5.
+ func parseAutoSaleRules(settings map[int32]store.AutoSaleSettingState) (raritySet, rankSet map[int32]bool) {
+-	raritySet = map[int32]bool{}
+-	rankSet = map[int32]bool{}
+-	for _, s := range settings {
+-		for _, n := range extractInts(s.PossessionAutoSaleItemValue) {
+-			switch {
+-			case autoSaleRarityTiers[n]:
+-				raritySet[n] = true
+-			case n >= 1 && n <= 5:
+-				rankSet[n] = true
++	const raritySetting, subNumberSetting = 1, 2
++	raritySet = make(map[int32]bool)
++	rankSet = make(map[int32]bool)
++	for _, key := range []int32{raritySetting, subNumberSetting} {
++		for field := range strings.SplitSeq(settings[key].PossessionAutoSaleItemValue, ",") {
++			n, err := strconv.ParseInt(strings.TrimSpace(field), 10, 32)
++			if err != nil {
++				continue
++			}
++			value := int32(n)
++			switch key {
++			case raritySetting:
++				if autoSaleRarityTiers[value] {
++					raritySet[value] = true
++				}
++			case subNumberSetting:
++				if value >= 0 && value < 5 {
++					rankSet[value+1] = true
++				}
+ 			}
+ 		}
+ 	}
+ 	return raritySet, rankSet
+-}
+-
+-func extractInts(s string) []int32 {
+-	fields := strings.FieldsFunc(s, func(r rune) bool { return r < '0' || r > '9' })
+-	out := make([]int32, 0, len(fields))
+-	for _, f := range fields {
+-		if v, err := strconv.Atoi(f); err == nil {
+-			out = append(out, int32(v))
+-		}
+-	}
+-	return out
+ }
+ 
+ func (h *QuestHandler) grantDropRewards(user *store.UserState, drops []RewardGrant, raritySet, rankSet map[int32]bool, nowMillis int64) {

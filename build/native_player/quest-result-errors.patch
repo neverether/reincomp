@@ -15,6 +15,24 @@
  
  	autoOrbitReward := emptyAutoOrbitReward()
  	if loopEnded {
+@@ -361,7 +364,7 @@
+ 	log.Printf("[QuestService] SetAutoSaleSetting: items=%d", len(req.AutoSaleSettingItem))
+ 
+ 	userId := CurrentUserId(ctx, s.users, s.sessions)
+-	s.users.UpdateUser(userId, func(user *store.UserState) {
++	_, err := s.users.UpdateUser(userId, func(user *store.UserState) {
+ 		user.AutoSaleSettings = make(map[int32]store.AutoSaleSettingState, len(req.AutoSaleSettingItem))
+ 		for itemType, itemValue := range req.AutoSaleSettingItem {
+ 			user.AutoSaleSettings[itemType] = store.AutoSaleSettingState{
+@@ -371,5 +374,8 @@
+ 		}
+ 	})
+ 
++	if err != nil {
++		return nil, status.Errorf(codes.Internal, "save memoir sale settings: %v", err)
++	}
+ 	return &pb.SetAutoSaleSettingResponse{}, nil
+ }
 --- a/quest_event.go
 +++ b/quest_event.go
 @@ -60,10 +60,13 @@
