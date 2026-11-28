@@ -241,6 +241,10 @@ def build_windows_server(go, source, work, destination, env):
     arena_ranks = patched_go_files([ladder, deck_table], NATIVE/'arena-rank.patch', work/'arena-overlay')
     arena = web.with_name('bunker_pvp.go')
     ranking = patched_go_files([arena_ranks[deck_table], arena], NATIVE/'arena-ranking-page.patch', work/'ranking-overlay')
+    arena_state, arena_store = ladder.with_name('arena.go'), deck.with_name('bunker_ext.go')
+    ranked_decks = ranking[arena_ranks[deck_table]]
+    history = patched_go_files([ranking[arena], arena_state, arena_store, ranked_decks],
+                               NATIVE/'arena-history.patch', work/'arena-history-overlay')
     diff = (source/'internal/interceptor/diff.go').resolve()
     mission_tracker = diff.with_name('missions.go')
     rules = (source/'internal/missions/rules.go').resolve()
@@ -284,7 +288,9 @@ def build_windows_server(go, source, work, destination, env):
         notification: header, box_reader.with_name('header_notification.go'): NATIVE/'server/header_notification.go',
         box_reader.with_name('header_notification_test.go'): NATIVE/'tests/header_notification_test.go',
         friends: friend_menu, box_reader.with_name('friend_menu.go'): NATIVE/'server/friend_menu.go',
-        ladder: arena_ranks[ladder], deck_table: ranking[arena_ranks[deck_table]], arena: ranking[arena],
+        ladder: arena_ranks[ladder], deck_table: history[ranked_decks], arena: history[ranking[arena]],
+        arena_state: history[arena_state], arena_store: history[arena_store],
+        ladder.with_name('arena_history_test.go'): NATIVE/'tests/arena_history_test.go',
         ladder.with_name('arena_rank_test.go'): NATIVE/'tests/arena_rank_test.go',
         box_reader.with_name('friend_menu_test.go'): NATIVE/'tests/friend_menu_test.go',
         diff: header_diff, mission_tracker: header_missions,
