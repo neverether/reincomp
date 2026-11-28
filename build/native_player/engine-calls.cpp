@@ -130,6 +130,32 @@ static auto privateClient(){
 #include "native-pacing.h"
 #include "desktop-input.h"
 #include "fsr31-engine.h"
+static void picturebookMousePosition(State &s,void *original){
+    // In Global 3.7.1, Input.get_mousePosition passes its own stack buffer to
+    // the native getter. Only the spell's homing effect needs event coordinates.
+    auto *position=reinterpret_cast<float *>(s.gpr.x0.qword);
+    if(s.gpr.x30.qword==0x853f652c && s.gpr.x0.qword==s.gpr.sp.qword && position){
+        auto *stack=reinterpret_cast<const uint8_t *>(position);
+        uintptr_t caller;
+        std::memcpy(&caller,stack+0x28,sizeof(caller));
+        if(caller==0x82d758d8){ // TraceInteract.UpdateHomingPosition
+            // This frame preserves its caller's X20. OnPointerDown and OnDrag
+            // both keep the PointerEventData for this specific finger there.
+            uintptr_t handler,event;
+            std::memcpy(&handler,stack+0x68,sizeof(handler));
+            if(handler==0x82d75fdc || handler==0x82d75de0){
+                std::memcpy(&event,stack+0x50,sizeof(event));
+                if(event){
+                    // PointerEventData.get_position reads two floats at 0xe8.
+                    std::memcpy(position,reinterpret_cast<const void *>(event+0xe8),2*sizeof(float));
+                    position[2]=0.f;
+                    return;
+                }
+            }
+        }
+    }
+    invoke<void,P>(s,original);
+}
 static void picturebookSafeArea(State &s,void *original){
     struct Rect {float x,y,width,height;};
     auto area=reinterpret_cast<Rect *>(s.gpr.x0.qword);
@@ -299,6 +325,7 @@ extern "C" __declspec(dllexport) Call BindEngineCall(const char *key,void *fn) {
         if(!std::strcmp(key,"UnityEngine.Screen::SetResolution") &&
            GetEnvironmentVariableW(L"REINCOMP_INTERACTIVE_WINDOW",nullptr,0))return [](State &,void *){};
         if(auto callback=desktop_input::bind(key,fn))return callback;
+        if(!std::strcmp(key,"UnityEngine.Input::get_mousePosition_Injected"))return picturebookMousePosition;
         if(!std::strcmp(key,"UnityEngine.Screen::get_safeArea_Injected"))return picturebookSafeArea;
         if(!std::strcmp(key,"UnityEngine.Playables.PlayableDirector::get_time"))return [](State &s,void *original){
             // PicturebookTimelinePlayer.ObserveTimelineStop can resume after scene
