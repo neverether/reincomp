@@ -1,0 +1,40 @@
+--- a/android_deckbuilder.py
++++ b/android_deckbuilder.py
+@@ -643,13 +643,31 @@
+     return Path(config.GAME_DB_PATH).parent / "deckbuilder" / "portraits"
+ 
+ 
++_costume_art_lock = threading.Lock()
++_costume_art_version = None
++_costume_art = {}
++
++
+ def _costume_asset(costume_id):
+-    """The costume's art folder name (ch013012), from the game's names."""
+-    r = runtime.read_json(Path(config.NAMES_DIR) / "costumes.json") or {}
+-    for rec in r.get("records", []) if isinstance(r, dict) else []:
+-        if rec.get("id") == costume_id:
+-            return rec.get("costume_actor_asset_id")
+-    return None
++    """Index the portrait folders once per edition of the game's costume catalog."""
++    global _costume_art_version, _costume_art
++    path = Path(config.NAMES_DIR) / "costumes.json"
++    with _costume_art_lock:
++        try:
++            stamp = path.stat()
++        except OSError:
++            return None
++        version = (path, stamp.st_ino, stamp.st_mtime_ns, stamp.st_size)
++        if version != _costume_art_version:
++            catalog = runtime.read_json(path)
++            if not isinstance(catalog, dict):
++                return None
++            assets = {}
++            for rec in catalog.get("records", []):
++                assets.setdefault(rec.get("id"), rec.get("costume_actor_asset_id"))
++            _costume_art = assets
++            _costume_art_version = version
++        return _costume_art.get(costume_id)
+ 
+ 
+ _portraits = {}
