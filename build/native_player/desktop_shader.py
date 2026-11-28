@@ -12,10 +12,26 @@ import lz4.block
 from UnityPy.export.ShaderConverter import ShaderSubProgram
 from UnityPy.helpers.TypeTreeHelper import metaflag_is_aligned
 from UnityPy.helpers.TypeTreeNode import TypeTreeNode
-from UnityPy.streams import EndianBinaryReader
+from UnityPy.streams import EndianBinaryReader, EndianBinaryWriter
 
 stats=Counter()
 gpu_types=Counter()
+
+class ShaderWriter(EndianBinaryWriter):
+    # Shader fields are written sequentially. Use the buffer's cursor for
+    # seeking and alignment instead of synchronizing two cursors for every field.
+    @property
+    def Position(self):
+        return self.stream.tell()
+
+    @Position.setter
+    def Position(self, offset):
+        self.stream.seek(offset)
+
+    def write(self, data):
+        return self.stream.write(data)
+
+
 def save_shader(shader):
     reader = shader.object_reader
     root = reader.serialized_type.node if reader.serialized_type else None
@@ -35,7 +51,8 @@ def save_shader(shader):
                 'm_Type': 'TypelessData', 'm_Children': [],
                 'm_MetaFlag': (field.m_MetaFlag or 0) | (array.m_MetaFlag or 0),
             }))
-            reader.save_typetree(shader, nodes=TypeTreeNode(**(root.to_dict() | {'m_Children': fields})))
+            tree = TypeTreeNode(**(root.to_dict() | {'m_Children': fields}))
+            reader.save_typetree(shader, nodes=tree, writer=ShaderWriter(endian=reader.reader.endian))
             return
     shader.save()
 

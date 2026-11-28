@@ -7,7 +7,7 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from desktop_bundles import convert_shader_object
-from desktop_shader import save_shader
+from desktop_shader import ShaderWriter, save_shader
 from UnityPy.helpers.TypeTreeHelper import write_typetree
 from UnityPy.helpers.TypeTreeNode import TypeTreeNode
 from UnityPy.streams import EndianBinaryWriter
@@ -40,6 +40,21 @@ class ShaderBlobTest(unittest.TestCase):
                     actual_tree = reader.save_typetree.call_args.kwargs['nodes']
                     self.assertEqual(encoded(shader, actual_tree), expected)
                     self.assertEqual(root.m_Children[0].m_Type, 'vector')
+
+    def test_shader_writer_preserves_seeks_alignment_and_endian(self):
+        for endian in ('<', '>'):
+            stock = EndianBinaryWriter(endian=endian)
+            shader = ShaderWriter(endian=endian)
+            for writer in (stock, shader):
+                writer.write_int(42)
+                writer.write_aligned_string('ab')
+                writer.Position = 0
+                writer.write_int(57)
+                writer.Position = writer.Length
+                writer.write_short(19)
+                writer.align_stream(8)
+            self.assertEqual(shader.Position, stock.Position)
+            self.assertEqual(shader.bytes, stock.bytes)
 
     def test_unrecognized_array_keeps_stock_serializer(self):
         root = shader_tree(0x4000, 'UInt16')
