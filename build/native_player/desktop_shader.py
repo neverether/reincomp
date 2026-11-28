@@ -10,10 +10,35 @@ if extra_packages := os.environ.get('REINCOMP_ASSET_PYTHON'):
 import UnityPy
 import lz4.block
 from UnityPy.export.ShaderConverter import ShaderSubProgram
+from UnityPy.helpers.TypeTreeHelper import metaflag_is_aligned
+from UnityPy.helpers.TypeTreeNode import TypeTreeNode
 from UnityPy.streams import EndianBinaryReader
 
 stats=Counter()
 gpu_types=Counter()
+def save_shader(shader):
+    reader = shader.object_reader
+    root = reader.serialized_type.node if reader.serialized_type else None
+    if root:
+        for index, field in enumerate(root.m_Children):
+            if field.m_Name != 'compressedBlob' or field.m_Type != 'vector' or len(field.m_Children) != 1:
+                continue
+            array = field.m_Children[0]
+            if array.m_Type != 'Array' or [child.m_Type for child in array.m_Children] != ['int', 'UInt8']:
+                break
+            if any(child.m_Children or metaflag_is_aligned(child.m_MetaFlag) for child in array.m_Children):
+                break
+            # TypelessData writes the same length and bytes in one operation. Keep
+            # the vector's trailing alignment and the bundle's original type tree.
+            fields = list(root.m_Children)
+            fields[index] = TypeTreeNode(**(field.to_dict() | {
+                'm_Type': 'TypelessData', 'm_Children': [],
+                'm_MetaFlag': (field.m_MetaFlag or 0) | (array.m_MetaFlag or 0),
+            }))
+            reader.save_typetree(shader, nodes=TypeTreeNode(**(root.to_dict() | {'m_Children': fields})))
+            return
+    shader.save()
+
 def convert(shader):
     if shader.platforms!=[9]: raise ValueError((shader.m_ParsedForm.m_Name,shader.platforms))
     chunks=[]
@@ -63,6 +88,6 @@ def convert(shader):
                 for subprog in prog.m_SubPrograms:
                     if subprog.m_GpuProgramType not in (2,3,4,5):raise ValueError(subprog.m_GpuProgramType)
                     subprog.m_GpuProgramType=8
-    shader.save()
+    save_shader(shader)
     stats['shaders']+=1
 
