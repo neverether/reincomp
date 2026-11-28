@@ -6,5 +6,11 @@
  {"address": "0x82831cac", "bytes": "19000014",
   "why": "Purchases: skip the purchasing alert and its dialog."},
  {"address": "0x82830834", "bytes": "1f2003d5",
-  "why": "Purchases: store initialization answers at once instead of waiting about 8 s for Google Play."}
+  "why": "Purchases: store initialization answers at once instead of waiting about 8 s for Google Play."},
+ {"address": "0x82e2f06c", "bytes": "b802140b",
+  "why": "UserDataBasicView.UpdateExp: keep current plus selected EXP in w24 as the baseline at the level cap."},
+ {"address": "0x82e2f078", "bytes": "38c3981a",
+  "why": "Below the cap, use the projected level's starting EXP in w25 for the numerator. At the cap the preview has zero EXP remaining in the level."},
+ {"address": "0x82e2f0a8", "bytes": "4403194b",
+  "why": "Pass the difference between the next and projected level thresholds as the denominator now that w25 retains the projected threshold."}
 ]
