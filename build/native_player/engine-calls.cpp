@@ -105,6 +105,19 @@ static void rectTransformRect(State &s, void *original) {
     std::memmove(reinterpret_cast<void *>(s.gpr.x1.qword), rect(transform), 4 * sizeof(float));
 }
 
+// The desktop hit-test binding unwraps the rectangle and optional camera through
+// temporary GC slots. The native method handles the point, padding and projection.
+static void pointInRectangle(State &s, void *original) {
+    P rect = nativeUnityObject(reinterpret_cast<P>(s.gpr.x1.qword));
+    P cameraObject = reinterpret_cast<P>(s.gpr.x2.qword);
+    P camera = nativeUnityObject(cameraObject);
+    if (!rect || (cameraObject && !camera)) return invoke<uint8_t,P,P,P,P>(s, original);
+    const auto player = reinterpret_cast<uintptr_t>(original) - 0x3a68b0;
+    auto contains = reinterpret_cast<uint8_t(*)(P, P, P, P)>(player + 0x283360);
+    s.gpr.x0.qword = contains(reinterpret_cast<P>(s.gpr.x0.qword), rect, camera,
+                              reinterpret_cast<P>(s.gpr.x3.qword));
+}
+
 // The world-space getters synchronize the hierarchy and return the populated
 // vector or quaternion buffer. The injected binding then copies it to the caller.
 template<uint32_t Wrapper, uint32_t Method, size_t Components>
@@ -391,6 +404,9 @@ extern "C" __declspec(dllexport) Call BindEngineCall(const char *key,void *fn) {
         if(!std::strcmp(key,"UnityEngine.RectTransform::get_rect_Injected") &&
            !std::memcmp(static_cast<const char *>(fn)+0x8c,"\xe8\xcf\xab\xe9\xff",5))
             return rectTransformRect;
+        if(!std::strcmp(key,"UnityEngine.RectTransformUtility::PointInRectangle_Injected") &&
+           !std::memcmp(static_cast<const char *>(fn)+0xf0,"\xe8\xbb\xc9\xed\xff",5))
+            return pointInRectangle;
         if(!std::strcmp(key,"UnityEngine.Transform::get_position_Injected") &&
            !std::memcmp(static_cast<const char *>(fn)+0x91,"\xe8\x2a\xce\x45\x00",5))
             return getWorldTransform<0x9919e0, 0xdee8a0, 3>;
