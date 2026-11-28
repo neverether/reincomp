@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"maps"
 	"testing"
 
 	pb "lunar-tear/server/gen/proto"
@@ -41,6 +42,59 @@ func TestCostumeSkillPurchase(t *testing.T) {
 			}
 			if m, g, l := u.Materials[refiningAgent], u.ConsumableItems[gold], u.CostumeActiveSkills[costume].Level; m != test.wantAgents || g != test.wantCoins || l != test.wantLevel {
 				t.Errorf("saved %d materials, %d gold and level %d, want %d, %d, %d", m, g, l, test.wantAgents, test.wantCoins, test.wantLevel)
+			}
+		})
+	}
+}
+
+func TestCostumeAwakeningPurchase(t *testing.T) {
+	holder := loadMaster(t)
+	const uuid = "awakening-test"
+	const rion, stone, generalStone int32 = 55001, 313165, 313202
+	gold := holder.Get().GameConfig.ConsumableItemIdForGold
+	for _, test := range []struct {
+		name                   string
+		costume, step, balance int32
+		offer                  map[int32]int32
+		valid                  bool
+	}{
+		{"first Rion awakening", rion, 0, 100000, map[int32]int32{stone: 1}, true},
+		{"short on gold", rion, 0, 99999, map[int32]int32{stone: 1}, false},
+		{"last step already complete", rion, 5, 100000, map[int32]int32{stone: 1}, false},
+		{"no stone selected", rion, 0, 100000, nil, false},
+		{"unavailable alternative", rion, 0, 100000, map[int32]int32{generalStone: 1}, false},
+		{"wrong quantity", rion, 0, 100000, map[int32]int32{stone: 2}, false},
+		{"two selections", 31001, 0, 100000, map[int32]int32{313048: 1, generalStone: 1}, false},
+		{"eligible alternative stone", 31001, 0, 100000, map[int32]int32{generalStone: 1}, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			users := newMemUsers()
+			u := &users.user
+			u.Costumes[uuid] = store.CostumeState{UserCostumeUuid: uuid, CostumeId: test.costume, AwakenCount: test.step}
+			u.Materials[stone], u.Materials[generalStone], u.Materials[313048] = 1, 1, 1
+			u.ConsumableItems[gold] = test.balance
+			s := NewCostumeServiceServer(users, users, holder)
+			req := &pb.AwakenRequest{UserCostumeUuid: uuid, Materials: test.offer}
+			want := maps.Clone(u.Materials)
+			if test.valid {
+				if _, err := s.Awaken(context.Background(), req); err != nil {
+					t.Fatal(err)
+				}
+				for id, count := range test.offer {
+					want[id] -= count
+				}
+				if u.Costumes[uuid].AwakenCount != 1 || u.ConsumableItems[gold] != 0 || !maps.Equal(u.Materials, want) || len(u.CostumeAwakenStatusUps) == 0 {
+					t.Fatal("first awakening did not save the quoted price and effect")
+				}
+				// Retry the same menu confirmation after the last stone was spent.
+				u.ConsumableItems[gold] = test.balance
+			}
+			before := store.CloneUserState(*u)
+			_, err := s.Awaken(context.Background(), req)
+			if status.Code(err) != codes.FailedPrecondition || u.Costumes[uuid] != before.Costumes[uuid] ||
+				u.ConsumableItems[gold] != before.ConsumableItems[gold] || !maps.Equal(u.Materials, before.Materials) ||
+				!maps.Equal(u.CostumeAwakenStatusUps, before.CostumeAwakenStatusUps) {
+				t.Fatalf("refused confirmation changed the save or returned %v", err)
 			}
 		})
 	}

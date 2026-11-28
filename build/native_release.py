@@ -200,6 +200,9 @@ def build_windows_server(go, source, work, destination, env):
     shop_catalog = patched_go_file(shop, NATIVE/'shop-recovery.patch', work/'shop-overlay')
     costume = web.with_name('costume.go')
     costume_skill = patched_go_file(costume, NATIVE/'costume-skill-purchase.patch', work/'costume-overlay')
+    costume_purchases = patched_go_file(costume_skill, NATIVE/'costume-awakening-purchase.patch', work/'awakening-service-overlay')
+    costume_master = shop.with_name('costume.go')
+    awakening_cost = patched_go_file(costume_master, NATIVE/'costume-awakening-cost.patch', work/'awakening-master-overlay')
     details = web.with_name('bunker_gacha_details.go')
     summon_details = patched_go_file(details, NATIVE/'desktop-consumables.patch', work/'summons-overlay')
     missions = web.with_name('bunker_panel_missions.go')
@@ -250,7 +253,8 @@ def build_windows_server(go, source, work, destination, env):
         deck: deck_placement, deck.with_name('deck_placement_test.go'): NATIVE/'tests/deck_placement_test.go',
         quest_links: linked_missions, deck.with_name('rerun_missions_test.go'): NATIVE/'tests/rerun_missions_test.go',
         shop: shop_catalog, web.with_name('shop_recovery_test.go'): NATIVE/'tests/shop_recovery_test.go',
-        costume: costume_skill, web.with_name('costume_skill_purchase_test.go'): NATIVE/'tests/costume_skill_purchase_test.go',
+        costume: costume_purchases, costume_master: awakening_cost,
+        web.with_name('costume_skill_purchase_test.go'): NATIVE/'tests/costume_skill_purchase_test.go',
         details: summon_details, web.with_name('desktop_consumables.go'): NATIVE/'server/desktop_consumables.go',
         web.with_name('desktop_consumables_test.go'): NATIVE/'tests/desktop_consumables_test.go',
         missions: mission_names,
