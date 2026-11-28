@@ -118,10 +118,10 @@ static void pointInRectangle(State &s, void *original) {
                               reinterpret_cast<P>(s.gpr.x3.qword));
 }
 
-// The world-space getters synchronize the hierarchy and return the populated
-// vector or quaternion buffer. The injected binding then copies it to the caller.
+// Each Transform getter handles its own synchronization and returns the vector
+// or quaternion buffer that its injected binding copies to the caller.
 template<uint32_t Wrapper, uint32_t Method, size_t Components>
-static void getWorldTransform(State &s, void *original) {
+static void getTransform(State &s, void *original) {
     P transform = nativeUnityObject(reinterpret_cast<P>(s.gpr.x0.qword));
     if (!transform) return invoke<void,P,P>(s, original);
     const auto player = reinterpret_cast<uintptr_t>(original) - Wrapper;
@@ -409,10 +409,19 @@ extern "C" __declspec(dllexport) Call BindEngineCall(const char *key,void *fn) {
             return pointInRectangle;
         if(!std::strcmp(key,"UnityEngine.Transform::get_position_Injected") &&
            !std::memcmp(static_cast<const char *>(fn)+0x91,"\xe8\x2a\xce\x45\x00",5))
-            return getWorldTransform<0x9919e0, 0xdee8a0, 3>;
+            return getTransform<0x9919e0, 0xdee8a0, 3>;
         if(!std::strcmp(key,"UnityEngine.Transform::get_rotation_Injected") &&
            !std::memcmp(static_cast<const char *>(fn)+0x91,"\xe8\x7a\xce\x45\x00",5))
-            return getWorldTransform<0x991ad0, 0xdee9e0, 4>;
+            return getTransform<0x991ad0, 0xdee9e0, 4>;
+        if(!std::strcmp(key,"UnityEngine.Transform::get_localPosition_Injected") &&
+           !std::memcmp(static_cast<const char *>(fn)+0x91,"\xe8\x5a\xcf\x45\x00",5))
+            return getTransform<0x991500, 0xdee4f0, 3>;
+        if(!std::strcmp(key,"UnityEngine.Transform::get_localRotation_Injected") &&
+           !std::memcmp(static_cast<const char *>(fn)+0x91,"\xe8\xea\xce\x45\x00",5))
+            return getTransform<0x9915f0, 0xdee570, 4>;
+        if(!std::strcmp(key,"UnityEngine.Transform::get_localScale_Injected") &&
+           !std::memcmp(static_cast<const char *>(fn)+0x91,"\xe8\x6a\xce\x45\x00",5))
+            return getTransform<0x9916e0, 0xdee5e0, 3>;
         if(!std::strcmp(key,"UnityEngine.Transform::InverseTransformPoint_Injected") &&
            !std::memcmp(static_cast<const char *>(fn)+0x9b,"\xe8\x90\xeb\x45\x00",5))
             return transformVector<0x9906d0, 0xdef300>;
