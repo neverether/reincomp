@@ -203,6 +203,8 @@ def build_windows_server(go, source, work, destination, env):
     offers = shop.with_name('bunker_limited_open.go')
     shop_tables = patched_go_files([shop_catalog, offers], NATIVE/'limited-offer-tables.patch', work/'limited-offer-overlay')
     costume = web.with_name('costume.go')
+    character = web.with_name('character.go')
+    character_exaltation = patched_go_file(character, NATIVE/'character-exaltation.patch', work/'character-overlay')
     costume_skill = patched_go_file(costume, NATIVE/'costume-skill-purchase.patch', work/'costume-overlay')
     costume_purchases = patched_go_file(costume_skill, NATIVE/'costume-awakening-purchase.patch', work/'awakening-service-overlay')
     costume_master = shop.with_name('costume.go')
@@ -270,6 +272,8 @@ def build_windows_server(go, source, work, destination, env):
         web.with_name('shop_recovery_test.go'): NATIVE/'tests/shop_recovery_test.go',
         costume: costume_purchases, costume_master: awakening_cost,
         web.with_name('costume_skill_purchase_test.go'): NATIVE/'tests/costume_skill_purchase_test.go',
+        character: character_exaltation,
+        character.with_name('character_exaltation_test.go'): NATIVE/'tests/character_exaltation_test.go',
         details: summon_details, web.with_name('desktop_consumables.go'): NATIVE/'server/desktop_consumables.go',
         web.with_name('desktop_consumables_test.go'): NATIVE/'tests/desktop_consumables_test.go',
         missions: mission_names,
