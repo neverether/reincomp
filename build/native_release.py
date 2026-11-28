@@ -187,6 +187,8 @@ def build_windows_server(go, source, work, destination, env):
                                   NATIVE/'quest-finish-checkpoint.patch', work/'quest-overlay')
     rewards = quest.with_name('rewards.go')
     memoir_sale = patched_go_file(rewards, NATIVE/'memoir-sale-settings.patch', work/'quest-overlay')
+    parts = web.with_name('parts.go')
+    memoir_growth = patched_go_file(parts, NATIVE/'memoir-secondary-growth.patch', work/'parts-overlay')
     replay_results = patched_go_files(
         [quest.with_name('handler.go'), (source/'internal/store/bunker_quest_ext.go').resolve()],
         NATIVE/'replay-result-receipt.patch', work/'quest-overlay')
@@ -265,6 +267,7 @@ def build_windows_server(go, source, work, destination, env):
     overlay = windows_archive_overlay(source, work, {
         original: patched, web: portraits, **quest_flow, **quest_results, **replay_results,
         rewards: memoir_sale, rewards.with_name('memoir_sale_settings_test.go'): NATIVE/'tests/memoir_sale_settings_test.go',
+        parts: memoir_growth, parts.with_name('memoir_growth_test.go'): NATIVE/'tests/memoir_growth_test.go',
         web.with_name('quest_finish_service_test.go'): NATIVE/'tests/quest_finish_service_test.go',
         deck: deck_placement, deck.with_name('deck_placement_test.go'): NATIVE/'tests/deck_placement_test.go',
         deck_service: deck_copy, deck_service.with_name('deck_copy_test.go'): NATIVE/'tests/deck_copy_test.go',
