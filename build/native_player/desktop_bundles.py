@@ -19,11 +19,16 @@ from desktop_shader import convert as convert_shader
 CACHE_DIRECTORY = 'desktop-bundles-v2'
 WINDOWS64, LINUX64 = 19, 24
 MOON_CLUE_DIGEST = '385ce9591e9b8414b86679689bd05c2474a532964f1a373486067fa5dcb953b1'
+MOON_CLUE_FILE = 'CAB-52ca3076e1cf5033943e310a5f869f33'
+GUARDIAN_SOLDIER_DIGEST = '3f6acbdb0d2932cee23909f78d5f123526963323fcd7af9f1f78ee601bf760b9'
 
 
 def converted_cache_key(key):
-    # Keep other converted bundles reusable when installing the scene 1532 fix.
-    return key + '.waypoint1' if key.startswith(MOON_CLUE_DIGEST + '-') else key
+    if key.startswith(MOON_CLUE_DIGEST + '-'):
+        return key + '.waypoint1'
+    if key.startswith(GUARDIAN_SOLDIER_DIGEST + '-'):
+        return key + '.layout1'
+    return key
 
 
 def repair_moon_clue_waypoint(asset):
@@ -97,15 +102,16 @@ def unityfs_blocks(bundle, raw):
     return bundle.read_fs(reader)
 
 
-def convert_text_bundle(bundle, target=WINDOWS64):
-    # A standalone TextAsset needs only a new build target. Keep its type
-    # trees, object table and data byte-for-byte instead of rebuilding them.
+def convert_platform_only_bundle(bundle, target=WINDOWS64):
+    # Rebuilding a prefab's object table can change the order in which Unity
+    # loads its transforms. Preserve the serialized member when only its build
+    # target changes, including for models whose hierarchy is cloned in battle.
     if len(bundle.files) != 1:
         return None
     name, asset = next(iter(bundle.files.items()))
-    if (not isinstance(asset, SerializedFile) or asset.header.version != 21
+    if (name == MOON_CLUE_FILE or not isinstance(asset, SerializedFile) or asset.header.version != 21
             or asset.header.endian != '<' or asset._m_target_platform not in (13, WINDOWS64, LINUX64)
-            or {obj.type.name for obj in asset.objects.values()} != {'AssetBundle', 'TextAsset'}):
+            or any(obj.type.name in ('Texture2D', 'Cubemap', 'Shader') for obj in asset.objects.values())):
         return None
     source = asset.reader.bytes
     version = asset.unity_version.encode('ascii') + b'\0'
@@ -120,10 +126,10 @@ def convert_text_bundle(bundle, target=WINDOWS64):
     out = bundle.save(packer='lz4')
     nodes, blocks = unityfs_blocks(bundle, out)
     if len(nodes) != 1 or nodes[0].path != name or nodes[0].flags != member.flags:
-        raise ValueError('Converted text bundle member differs')
+        raise ValueError('Converted bundle member differs')
     blocks.Position = nodes[0].offset
     if blocks.read(nodes[0].size) != expected:
-        raise ValueError('Converted text bundle contents differ')
+        raise ValueError('Converted serialized contents differ')
     return out
 
 
@@ -137,15 +143,15 @@ def convert_bundle(raw, crc=0, *, target=WINDOWS64):
         _, blocks = unityfs_blocks(bundle, raw)
         if zlib.crc32(blocks.bytes) != crc:
             raise ValueError('Game-supplied bundle CRC does not match the original stream')
-    text = convert_text_bundle(bundle, target)
-    if text is not None:
-        return text
+    preserved = convert_platform_only_bundle(bundle, target)
+    if preserved is not None:
+        return preserved
     files = {}
     for name, asset in bundle.files.items():
         if not isinstance(asset, SerializedFile):
             continue
         files[name] = set(asset.objects)
-        if name == 'CAB-52ca3076e1cf5033943e310a5f869f33':
+        if name == MOON_CLUE_FILE:
             repair_moon_clue_waypoint(asset)
         if asset._m_target_platform in (WINDOWS64, LINUX64):
             # Both players use the same converted desktop GL shader and texture data.

@@ -6,7 +6,10 @@ static constexpr char desktopBundleDirectory[] = "desktop-bundles-v2";
 static std::string convertedBundleKey(const std::string &key){
     // Match converted_cache_key in desktop_bundles.py for existing save caches.
     constexpr char moonClue[]="385ce9591e9b8414b86679689bd05c2474a532964f1a373486067fa5dcb953b1-";
-    return key.compare(0,sizeof(moonClue)-1,moonClue)==0?key+".waypoint1":key;
+    constexpr char guardianSoldier[]="3f6acbdb0d2932cee23909f78d5f123526963323fcd7af9f1f78ee601bf760b9-";
+    if(key.compare(0,sizeof(moonClue)-1,moonClue)==0)return key+".waypoint1";
+    if(key.compare(0,sizeof(guardianSoldier)-1,guardianSoldier)==0)return key+".layout1";
+    return key;
 }
 struct VerifiedBundle {
     std::filesystem::path destination;
