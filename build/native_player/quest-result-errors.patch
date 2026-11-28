@@ -1,0 +1,91 @@
+--- a/quest_main.go
++++ b/quest_main.go
+@@ -145,10 +145,13 @@
+ 	var outcome questflow.FinishOutcome
+ 	var endedDrops []store.AutoOrbitDropEntry
+ 	var loopEnded bool
+-	s.users.UpdateUser(userId, func(user *store.UserState) {
++	_, err := s.users.UpdateUser(userId, func(user *store.UserState) {
+ 		outcome = engine.HandleQuestFinish(user, req.QuestId, req.IsRetired, req.IsAnnihilated, nowMillis)
+ 		endedDrops, loopEnded = finishAutoOrbit(user, req.IsAutoOrbit, req.IsRetired, req.IsAnnihilated, model.QuestTypeMain, 0, req.QuestId, nowMillis, outcome.DropRewards)
+ 	})
++	if err != nil {
++		return nil, status.Errorf(codes.Internal, "save quest result: %v", err)
++	}
+ 
+ 	autoOrbitReward := emptyAutoOrbitReward()
+ 	if loopEnded {
+--- a/quest_event.go
++++ b/quest_event.go
+@@ -60,10 +60,13 @@
+ 	var outcome questflow.FinishOutcome
+ 	var endedDrops []store.AutoOrbitDropEntry
+ 	var loopEnded bool
+-	s.users.UpdateUser(userId, func(user *store.UserState) {
++	_, err := s.users.UpdateUser(userId, func(user *store.UserState) {
+ 		outcome = engine.HandleEventQuestFinish(user, req.EventQuestChapterId, req.QuestId, req.IsRetired, req.IsAnnihilated, nowMillis)
+ 		endedDrops, loopEnded = finishAutoOrbit(user, req.IsAutoOrbit, req.IsRetired, req.IsAnnihilated, model.QuestTypeEvent, req.EventQuestChapterId, req.QuestId, nowMillis, outcome.DropRewards)
+ 	})
++	if err != nil {
++		return nil, status.Errorf(codes.Internal, "save quest result: %v", err)
++	}
+ 
+ 	autoOrbitReward := emptyAutoOrbitReward()
+ 	if loopEnded {
+--- a/quest_extra.go
++++ b/quest_extra.go
+@@ -8,6 +8,9 @@
+ 	"lunar-tear/server/internal/gametime"
+ 	"lunar-tear/server/internal/questflow"
+ 	"lunar-tear/server/internal/store"
++
++	"google.golang.org/grpc/codes"
++	"google.golang.org/grpc/status"
+ )
+ 
+ func (s *QuestServiceServer) StartExtraQuest(ctx context.Context, req *pb.StartExtraQuestRequest) (*pb.StartExtraQuestResponse, error) {
+@@ -42,9 +45,12 @@
+ 	engine := s.holder.Get().QuestHandler
+ 	userId := CurrentUserId(ctx, s.users, s.sessions)
+ 	var outcome questflow.FinishOutcome
+-	s.users.UpdateUser(userId, func(user *store.UserState) {
++	_, err := s.users.UpdateUser(userId, func(user *store.UserState) {
+ 		outcome = engine.HandleExtraQuestFinish(user, req.QuestId, req.IsRetired, req.IsAnnihilated, nowMillis)
+ 	})
++	if err != nil {
++		return nil, status.Errorf(codes.Internal, "save quest result: %v", err)
++	}
+ 
+ 	return &pb.FinishExtraQuestResponse{
+ 		DropReward:                      toProtoRewards(outcome.DropRewards),
+--- a/quest_bighunt.go
++++ b/quest_bighunt.go
+@@ -13,6 +13,9 @@
+ 	"lunar-tear/server/internal/runtime"
+ 	"lunar-tear/server/internal/store"
+ 
++	"google.golang.org/grpc/codes"
++	"google.golang.org/grpc/status"
++
+ 	emptypb "google.golang.org/protobuf/types/known/emptypb"
+ )
+ 
+@@ -111,7 +114,7 @@
+ 	var scoreRewards []*pb.BigHuntReward
+ 	var battleReportWaves []*pb.BigHuntBattleReportWave
+ 
+-	s.users.UpdateUser(userId, func(user *store.UserState) {
++	_, err := s.users.UpdateUser(userId, func(user *store.UserState) {
+ 		engine.HandleBigHuntQuestFinish(user, bhQuest.QuestId, req.IsRetired, false, nowMillis)
+ 
+ 		if req.IsRetired || user.BigHuntProgress.IsDryRun {
+@@ -229,6 +232,9 @@
+ 		user.BigHuntBattleBinary = nil
+ 		user.BigHuntBattleDetail = store.BigHuntBattleDetail{}
+ 	})
++	if err != nil {
++		return nil, status.Errorf(codes.Internal, "save quest result: %v", err)
++	}
+ 
+ 	if scoreInfo == nil {
+ 		scoreInfo = &pb.BigHuntScoreInfo{}

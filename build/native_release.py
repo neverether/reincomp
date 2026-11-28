@@ -184,6 +184,9 @@ def build_windows_server(go, source, work, destination, env):
     portraits.write_text(pages.replace(category, category+'|companion'), encoding='utf-8')
     quest = (source/'internal/questflow/quest.go').resolve()
     quest_finish = patched_go_file(quest, NATIVE/'quest-finish-checkpoint.patch', work/'quest-overlay')
+    quest_results = patched_go_files(
+        [web.with_name(name) for name in ('quest_main.go', 'quest_event.go', 'quest_extra.go', 'quest_bighunt.go')],
+        NATIVE/'quest-result-errors.patch', work/'quest-service-overlay')
     deck = (source/'internal/store/helpers.go').resolve()
     deck_placement = patched_go_file(deck, NATIVE/'deck-placement.patch', work/'deck-overlay')
     quest_links = deck.with_name('bunker_quest_links.go')
@@ -223,7 +226,8 @@ def build_windows_server(go, source, work, destination, env):
     header_diff = patched_go_file(diff, NATIVE/'header-diff.patch', work/'interceptor-overlay')
     header_missions = patched_go_file(mission_tracker, NATIVE/'header-missions.patch', work/'interceptor-overlay')
     overlay = windows_archive_overlay(source, work, {
-        original: patched, web: portraits, quest: quest_finish,
+        original: patched, web: portraits, quest: quest_finish, **quest_results,
+        web.with_name('quest_finish_service_test.go'): NATIVE/'tests/quest_finish_service_test.go',
         deck: deck_placement, deck.with_name('deck_placement_test.go'): NATIVE/'tests/deck_placement_test.go',
         quest_links: linked_missions, deck.with_name('rerun_missions_test.go'): NATIVE/'tests/rerun_missions_test.go',
         shop: shop_catalog, web.with_name('shop_recovery_test.go'): NATIVE/'tests/shop_recovery_test.go',
@@ -234,6 +238,8 @@ def build_windows_server(go, source, work, destination, env):
         prizes: prize_details, box_reader: NATIVE/'server/summon_box.go',
         box_reader.with_name('summon_box_test.go'): NATIVE/'tests/summon_box_test.go',
         save: collections, save.with_name('save_child_rows.go'): NATIVE/'server/save_child_rows.go',
+        save.with_name('save_quest_rows.go'): NATIVE/'server/save_quest_rows.go',
+        save.with_name('quest_save_test.go'): NATIVE/'tests/quest_save_test.go',
         save.with_name('save_collections_test.go'): NATIVE/'tests/save_collections_test.go',
         **collection_reads, save.with_name('save_collections.go'): NATIVE/'server/save_collections.go',
         save.with_name('collection_snapshot_test.go'): NATIVE/'tests/collection_snapshot_test.go',
@@ -255,10 +261,15 @@ def build_windows_server(go, source, work, destination, env):
 
 
 def patched_go_file(original, patch, scratch):
+    return patched_go_files([original], patch, scratch)[original]
+
+
+def patched_go_files(originals, patch, scratch):
     scratch = scratch.resolve()
     scratch.mkdir(parents=True, exist_ok=True)
-    patched = scratch/original.name
-    patched.write_text(original.read_text(encoding='utf-8'), encoding='utf-8', newline='\n')
+    patched = {original: scratch/original.name for original in originals}
+    for original, target in patched.items():
+        target.write_text(original.read_text(encoding='utf-8'), encoding='utf-8', newline='\n')
     run('git', '-c', 'core.autocrlf=false', 'apply', '--no-index', patch, cwd=scratch,
         env={**os.environ, 'GIT_CEILING_DIRECTORIES': str(scratch.parent)})
     return patched
