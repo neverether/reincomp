@@ -124,6 +124,7 @@ def prepare_windows_pod_files(pods, bunker):
         NATIVE/'item-editor-row-layout.patch', NATIVE/'deck-builder-stage-check.patch',
         NATIVE/'deck-builder-costume-filter.patch', NATIVE/'deck-builder-portrait-index.patch',
         NATIVE/'gear-editor-grant-counts.patch', NATIVE/'gear-editor-search.patch',
+        NATIVE/'memoir-editor-inventory.patch',
         cwd=app, env={**os.environ, 'GIT_CEILING_DIRECTORIES': str(app.resolve().parent)})
     version = pods/'VERSION'
     with version.open('rb') as stream:
