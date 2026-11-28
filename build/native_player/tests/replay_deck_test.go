@@ -3,6 +3,7 @@ package questflow
 import (
 	"testing"
 
+	pb "lunar-tear/server/gen/proto"
 	"lunar-tear/server/internal/masterdata"
 	"lunar-tear/server/internal/model"
 	"lunar-tear/server/internal/store"
@@ -36,6 +37,78 @@ func TestReplayUsesSelectedDeckForRewards(t *testing.T) {
 			}
 			if got := user.Quests[testQuest].ClearCount; got != tc.previous.ClearCount+1 {
 				t.Errorf("clear count = %d, want %d", got, tc.previous.ClearCount+1)
+			}
+		})
+	}
+}
+
+func TestContinueUsesThisBattlesPartyAndMissionStats(t *testing.T) {
+	const first = testQuest + 1
+	const noDeaths = 1
+	h := testHandler(mission(noDeaths, int32(model.QuestMissionConditionTypeLessThanOrEqualXPeopleNotAlive), 0))
+	h.QuestById[first] = masterdata.EntityMQuest{QuestId: first, IsCountedAsQuest: true}
+	h.QuestById[testQuest] = masterdata.EntityMQuest{QuestId: testQuest, IsCountedAsQuest: true, CostumeExp: 75}
+	h.SceneIdsByQuestId = map[int32][]int32{first: {100}, testQuest: {101}}
+	for _, end := range []struct {
+		name                  string
+		retired, lost, replay bool
+	}{{"victory", false, false, false}, {"retire", true, false, false}, {"defeat", false, true, false}, {"World Map", false, false, true}} {
+		t.Run(end.name, func(t *testing.T) {
+			user := testUser()
+			if end.replay {
+				h.HandleQuestStartReplay(user, first, false, 1, 1000)
+			} else {
+				h.HandleQuestStart(user, first, false, true, 1, 1000)
+			}
+			party := []*pb.UserPartyInitialInfo{{DeckType: int32(model.DeckTypeQuest), UserDeckNumber: 1}}
+			RecordStartWave(user, party)
+			RecordFinishWave(user, &pb.BattleDetail{CharacterDeathCount: 1})
+			h.HandleQuestFinish(user, first, end.retired, end.lost, 2000)
+
+			// The Continue button starts these waves without another quest-start RPC.
+			RecordStartWave(user, party)
+			RecordFinishWave(user, &pb.BattleDetail{})
+			RecordStartWave(user, party)
+			RecordFinishWave(user, &pb.BattleDetail{})
+			if got := user.Ext.Quest.Battle.Waves; got != 2 {
+				t.Errorf("second battle has %d waves, want 2", got)
+			}
+			h.HandleQuestFinish(user, testQuest, false, false, 3000)
+			if got := user.Quests[testQuest]; got.UserDeckNumber != 1 || got.ClearCount != 1 {
+				t.Errorf("second clear saved deck %d and clear count %d", got.UserDeckNumber, got.ClearCount)
+			}
+			if got := user.Costumes["c1"].Exp; got != 75 {
+				t.Errorf("second battle awarded %d costume experience, want 75", got)
+			}
+			key := store.QuestMissionKey{QuestId: testQuest, QuestMissionId: noDeaths}
+			if !end.replay && !user.QuestMissions[key].IsClear {
+				t.Error("death in the previous battle prevented the no-deaths mission")
+			}
+		})
+	}
+}
+
+func TestContinueKeepsSelectedDeckWhenWavePartyIsIneligible(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		deckType int32
+		number   int64
+		rental   bool
+	}{
+		{"missing deck", int32(model.DeckTypeQuest), 99, false},
+		{"another deck type", 6, 1, false},
+		{"rental quest", int32(model.DeckTypeQuest), 1, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := testHandler()
+			h.QuestById[testQuest] = masterdata.EntityMQuest{QuestId: testQuest, IsCountedAsQuest: true}
+			h.RentalQuestIds = map[int32]bool{testQuest: tc.rental}
+			user := testUser()
+			h.HandleQuestStartReplay(user, testQuest, false, 7, 1000)
+			RecordStartWave(user, []*pb.UserPartyInitialInfo{{DeckType: tc.deckType, UserDeckNumber: tc.number}})
+			h.HandleQuestFinish(user, testQuest, false, false, 2000)
+			if got := user.Quests[testQuest].UserDeckNumber; got != 7 {
+				t.Fatalf("saved deck %d, want original selection 7", got)
 			}
 		})
 	}
