@@ -28,16 +28,20 @@ static void prepare() {
     lateUpdate.store(il2cpp_class_get_method_from_name(scroll, "LateUpdate", 0), std::memory_order_release);
 }
 
-static bool isEventPicker(P scroll) {
+static bool hasScrollPath(P scroll, std::initializer_list<const wchar_t *> path) {
     static auto transform = reinterpret_cast<P(*)(P)>(registry.at("UnityEngine.Component::get_transform"));
     static auto parent = reinterpret_cast<P(*)(P)>(registry.at("UnityEngine.Transform::GetParent"));
     static auto name = reinterpret_cast<P(*)(P)>(registry.at("UnityEngine.Object::GetName"));
     P node = transform(scroll);
-    for (auto expected : {L"vertical_tab", L"left_parts", L"all", L"event_quest_top"}) {
+    for (auto expected : path) {
         if (!node || playerString(name(node)) != expected) return false;
         node = parent(node);
     }
     return true;
+}
+
+static bool isEventPicker(P scroll) {
+    return hasScrollPath(scroll, {L"vertical_tab", L"left_parts", L"all", L"event_quest_top"});
 }
 
 struct HiddenVisual {
@@ -47,6 +51,7 @@ struct HiddenVisual {
 };
 struct List {
     bool eventPicker = false;
+    bool weaponRoster = false;
     bool buildingDormantRows = false;
     std::vector<P> rows;
     float warmup = 0;
@@ -67,6 +72,16 @@ static P rowArtwork(P row) {
     static auto object = reinterpret_cast<P(*)(P)>(registry.at("UnityEngine.Component::get_gameObject"));
     auto root = transform(row);
     return count(root) == 1 ? object(child(root, 0)) : nullptr;
+}
+
+// The weapon list recycles its buttons. Leave each button, layout transform
+// and empty slot in place while its artwork is outside the viewport.
+static P weaponArtwork(P row) {
+    static auto find = reinterpret_cast<P(*)(P, P, uint8_t)>(registry.at("UnityEngine.Transform::FindRelativeTransformWithPath"));
+    static auto object = reinterpret_cast<P(*)(P)>(registry.at("UnityEngine.Component::get_gameObject"));
+    static auto path = reinterpret_cast<P>(invoke("il2cpp_string_intern", invoke("il2cpp_string_new", "thumbnail_button/content")));
+    P visual = find(row, path, false);
+    return visual ? object(visual) : nullptr;
 }
 
 static P eventScroll(P parent) {
@@ -175,8 +190,11 @@ static void update(P scroll) {
     if (!nativeUnityObjectAlive(scroll)) return;
     auto [it, added] = lists.try_emplace(scroll);
     List &list = it->second;
-    if (added) list.eventPicker = isEventPicker(scroll);
-    if (!list.eventPicker) return;
+    if (added) {
+        list.eventPicker = isEventPicker(scroll);
+        list.weaponRoster = hasScrollPath(scroll, {L"scrollview", L"contents", L"center_parts", L"all", L"enhance_weapon_list"});
+    }
+    if (!list.eventPicker && !list.weaponRoster) return;
 
     static auto count = reinterpret_cast<int(*)(P)>(registry.at("UnityEngine.Transform::GetChildCount"));
     static auto child = reinterpret_cast<P(*)(P, int)>(registry.at("UnityEngine.Transform::GetChild"));
@@ -201,14 +219,15 @@ static void update(P scroll) {
         restore(list, true);
         list.warmup = 0;
     }
-    if (!rows || !nativeUnityObjectAlive(viewport)) {
+    if (!rows || (list.weaponRoster && rows < 40) || !nativeUnityObjectAlive(viewport)) {
         restore(list, true);
         return;
     }
     // Badge entry animations bind their artwork after the buttons are created.
     // Give the populated list time to play them, including on slow frames.
     uint8_t ready = 0;
-    if (P tab = component(object(scroll), tabType))
+    if (list.weaponRoster) ready = 1;
+    else if (P tab = component(object(scroll), tabType))
         invoke("il2cpp_field_get_value", tab, setupField, &ready);
     if (!ready) {
         if (!list.buildingDormantRows) restore(list, true);
@@ -234,15 +253,18 @@ static void update(P scroll) {
     unsigned newlyHidden = 0;
     for (P row : list.rows) {
         if (view[3] <= 0) break;
-        if (count(row) != 1) continue;
+        if (!list.weaponRoster && count(row) != 1) continue;
         float box[4], world[3], local[3];
         rect(row, box);
         position(row, world);
         toLocal(viewport, world, local);
-        // Leave one extra row active at either edge for overhanging artwork.
+        // Event badges overhang by up to a row. Weapon thumbnails fit their
+        // cells with a small allowance for selection and entry effects.
         float height = box[3], bottom = local[1] + box[1];
-        if (bottom + 2 * height >= view[1] && bottom - height <= view[1] + view[3]) continue;
-        P visual = object(child(row, 0));
+        float margin = list.weaponRoster ? .12f * height : height;
+        if (height <= 0 || (bottom + height + margin >= view[1] && bottom - margin <= view[1] + view[3])) continue;
+        P visual = list.weaponRoster ? weaponArtwork(row) : object(child(row, 0));
+        if (!visual) continue;
         auto hidden = list.hidden.find(visual);
         if (hidden != list.hidden.end()) {
             hidden->second.outside = true;
