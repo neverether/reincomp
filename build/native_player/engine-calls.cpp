@@ -95,6 +95,19 @@ static void setCanvasRendererClippingSoftness(State &s, void *original) {
     setSoftness(renderer, softness);
 }
 
+// Unity's Transform bindings return their Vector3 in a separate buffer before
+// copying it to the injected output. Keep that ordering when input aliases output.
+template<uint32_t Wrapper, uint32_t Method>
+static void transformVector(State &s, void *original) {
+    P transform = nativeUnityObject(reinterpret_cast<P>(s.gpr.x0.qword));
+    if (!transform) return invoke<void,P,P,P>(s, original);
+    const auto player = reinterpret_cast<uintptr_t>(original) - Wrapper;
+    auto apply = reinterpret_cast<const void *(*)(P, void *, const void *)>(player + Method);
+    float result[3];
+    const void *value = apply(transform, result, reinterpret_cast<const void *>(s.gpr.x1.qword));
+    std::memcpy(reinterpret_cast<void *>(s.gpr.x2.qword), value, sizeof(result));
+}
+
 static void getComponentsForList(State &s, void *original) {
     using Fill = bool(*)(P, P, P);
     static auto fill = reinterpret_cast<Fill>(GetProcAddress(GetModuleHandleW(L"GameAssembly.dll"), "FillLargeComponentList"));
@@ -353,6 +366,15 @@ extern "C" __declspec(dllexport) Call BindEngineCall(const char *key,void *fn) {
         if(!std::strcmp(key,"UnityEngine.CanvasRenderer::set_clippingSoftness_Injected") &&
            !std::memcmp(static_cast<const char *>(fn)+0xa6,"\xe8\x45\x7f\xee\xff",5))
             return setCanvasRendererClippingSoftness;
+        if(!std::strcmp(key,"UnityEngine.Transform::InverseTransformPoint_Injected") &&
+           !std::memcmp(static_cast<const char *>(fn)+0x9b,"\xe8\x90\xeb\x45\x00",5))
+            return transformVector<0x9906d0, 0xdef300>;
+        if(!std::strcmp(key,"UnityEngine.Transform::TransformPoint_Injected") &&
+           !std::memcmp(static_cast<const char *>(fn)+0x9b,"\xe8\x90\x08\x46\x00",5))
+            return transformVector<0x991300, 0xdf1c30>;
+        if(!std::strcmp(key,"UnityEngine.Transform::InverseTransformDirection_Injected") &&
+           !std::memcmp(static_cast<const char *>(fn)+0x9b,"\xe8\xf0\xeb\x45\x00",5))
+            return transformVector<0x9905d0, 0xdef260>;
         if(!std::strcmp(key,"UnityEngine.Component::GetComponentsForListInternal"))return getComponentsForList;
         if(auto callback=fsr_engine::bind(key))return callback;
         if(!std::strcmp(key,"UnityEngine.Texture2D::Internal_CreateImpl"))return createTexture2D;
