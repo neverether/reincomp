@@ -240,6 +240,37 @@ static Memory *scrollContentChanged(State &s,addr_t pc,Memory *memory) {
     }
     return sub_830de5a0(s,pc,memory);
 }
+extern "C" Memory *sub_830e3e20(State &,addr_t,Memory *);
+extern "C" Memory *sub_830e3fc4(State &,addr_t,Memory *);
+
+// SelectCancel removes the locked item from both lists and closes an empty
+// confirmation. When items remain, use the same SetData overload that opened
+// the dialog so its gold, medals and rarity warning follow the selection.
+static Memory *refreshSaleAfterRemoval(State &s, addr_t pc, Memory *memory) {
+    const bool weapon = pc == 0x830e3e20;
+    const auto dialog = s.gpr.x0.qword;
+    const auto caller = s.gpr.x30.qword;
+    const auto stack = s.gpr.sp.qword;
+    auto remove = weapon ? sub_830e3e20 : sub_830e3fc4;
+    memory = remove(s, pc, memory);
+    if (s.gpr.pc.qword != caller || s.gpr.sp.qword != stack) return memory;
+
+    const auto remaining = field_metadata::read<addr_t>(dialog + (weapon ? 0xd0 : 0xd8));
+    if (!remaining || !field_metadata::read<int32_t>(remaining + 0x18)) return memory;
+    const auto callback = field_metadata::read<addr_t>(dialog + (weapon ? 0xf8 : 0x100));
+    // Only the List/Sell screen's own deselection delegate has this target.
+    if (!callback || field_metadata::read<addr_t>(callback + 0x10) !=
+                     (weapon ? 0x82f3b978 : 0x82f3bd00)) return memory;
+    const auto screen = field_metadata::read<addr_t>(callback + 0x20);
+    const auto rows = field_metadata::read<addr_t>(screen + (weapon ? 0x138 : 0x140));
+    s.gpr.x0.qword = dialog;
+    s.gpr.x1.qword = rows;
+    s.gpr.x2.qword = callback;
+    s.gpr.x3.qword = 0;
+    s.gpr.pc.qword = weapon ? 0x830e1cfc : 0x830e27e0;
+    return guestRuntime->Dispatch(s, s.gpr.pc.qword, memory);
+}
+
 extern "C" Memory *sub_84d7fd7c(State &,addr_t,Memory *);
 static Memory *summonCameraEulerAngles(State &s,addr_t pc,Memory *memory) {
     // GachaCameraProperty.RotateCamera waits for exact equality after converting
@@ -296,6 +327,8 @@ extern "C" void __wrap__ZN6recomp21PublishGuestOverridesEv(){
         recomp::AddGuestDirectEntry(0x8328d8f8,download_menu::bundleNames);
         recomp::AddGuestDirectEntry(0x8328e50c,download_menu::localizedAsset);
         recomp::AddGuestDirectEntry(0x830de5a0,scrollContentChanged);
+        recomp::AddGuestDirectEntry(0x830e3e20,refreshSaleAfterRemoval);
+        recomp::AddGuestDirectEntry(0x830e3fc4,refreshSaleAfterRemoval);
         recomp::AddGuestDirectEntry(0x830df4e8,UpdateSnapPositionBunker);
         master_table_queries::install();
         recomp::AddGuestDirectEntry(0x82b03d98,setupEventTabContent);
