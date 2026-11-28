@@ -14,6 +14,7 @@ extern "C" Memory *sub_827c5d6c(State &,addr_t,Memory *);
 extern "C" Memory *sub_82b229ec(State &,addr_t,Memory *);
 extern "C" Memory *sub_8281ef90(State &,addr_t,Memory *);
 extern "C" Memory *sub_8281efb4(State &,addr_t,Memory *);
+extern "C" Memory *sub_82788d88(State &,addr_t,Memory *);
 extern "C" Memory *sub_840fce24(State &,addr_t,Memory *);
 extern "C" Memory *sub_8532e408(State &,addr_t,Memory *);
 extern "C" Memory *sub_835bc388(State &,addr_t,Memory *);
@@ -147,6 +148,25 @@ static Memory *resumeRandomAnimationWait(State &s,addr_t pc,Memory *memory){
     if(task && field_metadata::read<int32_t>(task)==0 && randomAnimatorUnloaded(task))
         return completeQueuedTask(s,memory,task,task+0x28);
     return sub_8281efb4(s,pc,memory);
+}
+
+static Memory *resumeHudAnimation(State &s,addr_t pc,Memory *memory){
+    using field_metadata::read;
+    const auto runner=s.gpr.x0.qword;
+    const auto task=runner?runner+0x10:0;
+    if(task && read<int32_t>(task)==1){
+        // AnimationData.PlayAsync waits for HeadUpDisplayAnimationPlayer.Update
+        // to clear IsPlayingFirstLoop. Unity stops updating a destroyed player.
+        const auto data=read<addr_t>(task+0x18);
+        const auto player=data?read<addr_t>(data+0x10):0;
+        if(player && !nativeUnityObjectAlive(reinterpret_cast<const void *>(player))){
+            const uint8_t stopped=0;
+            recomp::WriteGuestMemory(player+0x40,&stopped,sizeof(stopped));
+        }
+    }
+    // MoveNext handles cancellation, invokes the completion callback and
+    // settles the original task, including any exception from the callback.
+    return sub_82788d88(s,pc,memory);
 }
 
 static Memory *setMarkerAnimatorBool(State &s,addr_t pc,Memory *memory){
@@ -313,6 +333,7 @@ static void install(){
     recomp::AddGuestDirectEntry(0x82b229ec,selectOrganizationListContent);
     recomp::AddGuestDirectEntry(0x8281ef90,resumeRandomAnimationTrigger);
     recomp::AddGuestDirectEntry(0x8281efb4,resumeRandomAnimationWait);
+    recomp::AddGuestDirectEntry(0x82788d88,resumeHudAnimation);
     recomp::AddGuestDirectEntry(0x830ce360,actorCollider);
     recomp::AddGuestDirectEntry(0x8532e408,setMarkerAnimatorBool);
     recomp::AddGuestDirectEntry(0x835bc388,finishWaypointMovement);

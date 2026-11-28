@@ -66,6 +66,12 @@ static bool resumedWaitTap=false;
 static bool resumedTabEntry=false;
 static bool resumedMapNotification=false;
 static unsigned contentSelectCalls=0;
+static unsigned hudResumes=0;
+extern "C" Memory *sub_82788d88(State &,addr_t pc,Memory *m){
+    assert(pc==0x82788d88);
+    ++hudResumes;
+    return m;
+}
 extern "C" Memory *sub_82b229ec(State &s,addr_t pc,Memory *m){
     assert(pc==0x82b229ec);
     ++contentSelectCalls;
@@ -125,6 +131,38 @@ struct Object {
     addr_t address(){return reinterpret_cast<addr_t>(words.data());}
     void put(size_t offset,addr_t value){std::memcpy(reinterpret_cast<void *>(address()+offset),&value,sizeof(value));}
 };
+static void checkHudAnimation(){
+    Object runner,data,player;
+    const auto resume=recomp::directEntries.at(0x82788d88);
+    Memory memory{};
+    for(int32_t phase:{-2,-1,0,1}) for(bool alive:{false,true}) {
+        runner.put(0x10,static_cast<uint32_t>(phase));
+        runner.put(0x10+0x18,data.address());
+        data.put(0x10,player.address());
+        player.put(0x10,alive);
+        player.put(0x40,0xab01);
+        State s{};
+        s.gpr.x0.qword=runner.address();
+        s.gpr.x1.qword=11;
+        s.gpr.x30.qword=42;
+        hudResumes=0;
+        assert(resume(s,0x82788d88,&memory)==&memory && hudResumes==1);
+        assert(field_metadata::read<uint16_t>(player.address()+0x40)==(phase==1 && !alive?0xab00:0xab01));
+        assert(field_metadata::read<int32_t>(runner.address()+0x10)==phase);
+        assert(s.gpr.x0.qword==runner.address() && s.gpr.x1.qword==11 && s.gpr.x30.qword==42);
+    }
+    State s{};
+    hudResumes=0;
+    resume(s,0x82788d88,&memory);
+    s.gpr.x0.qword=runner.address();
+    runner.put(0x10,1);
+    runner.put(0x10+0x18,0);
+    resume(s,0x82788d88,&memory);
+    runner.put(0x10+0x18,data.address());
+    data.put(0x10,0);
+    resume(s,0x82788d88,&memory);
+    assert(hudResumes==3);
+}
 static void checkPicturebookForceIdle(){
     Object runner,player,timeline,director;
     const auto task=runner.address()+0x10;
@@ -355,6 +393,7 @@ int main(){
     checkOrganizationListSelection();
     checkRandomAnimationWait();
     checkRandomAnimationTrigger();
+    checkHudAnimation();
     checkMarkerAnimatorBool();
     checkWaypointFinalRotation();
     using namespace bunker_events;
@@ -397,5 +436,5 @@ int main(){
     Object view,button;view.put(0x90,button.address());s.gpr.x0.qword=view.address();
     vm.visible=true;showTimetable(s,0,nullptr);assert(!vm.visible);
     vm.available=true;showTimetable(s,0,nullptr);assert(vm.visible);
-    std::puts("Picturebook, tap prompt, vertical tab and animation task completion, marker Animator lifetime, waypoint final rotation, story zone re-entry, actor teardown, collider lifetime, and Guerrilla availability passed.");
+    std::puts("Picturebook, tap prompt, vertical tab and animation task completion, HUD animation lifetime, marker Animator lifetime, waypoint final rotation, story zone re-entry, actor teardown, collider lifetime, and Guerrilla availability passed.");
 }
