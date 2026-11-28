@@ -95,6 +95,16 @@ static void setCanvasRendererClippingSoftness(State &s, void *original) {
     setSoftness(renderer, softness);
 }
 
+// Layout reads RectTransform.rect during scrolling and canvas updates. Unity's
+// native accessor returns a pointer to the four floats copied by the binding.
+static void rectTransformRect(State &s, void *original) {
+    P transform = nativeUnityObject(reinterpret_cast<P>(s.gpr.x0.qword));
+    if (!transform) return invoke<void,P,P>(s, original);
+    const auto player = reinterpret_cast<uintptr_t>(original) - 0x96f930;
+    auto rect = reinterpret_cast<const float *(*)(P)>(player + 0x80a590);
+    std::memmove(reinterpret_cast<void *>(s.gpr.x1.qword), rect(transform), 4 * sizeof(float));
+}
+
 // Unity's Transform bindings return their Vector3 in a separate buffer before
 // copying it to the injected output. Keep that ordering when input aliases output.
 template<uint32_t Wrapper, uint32_t Method>
@@ -366,6 +376,9 @@ extern "C" __declspec(dllexport) Call BindEngineCall(const char *key,void *fn) {
         if(!std::strcmp(key,"UnityEngine.CanvasRenderer::set_clippingSoftness_Injected") &&
            !std::memcmp(static_cast<const char *>(fn)+0xa6,"\xe8\x45\x7f\xee\xff",5))
             return setCanvasRendererClippingSoftness;
+        if(!std::strcmp(key,"UnityEngine.RectTransform::get_rect_Injected") &&
+           !std::memcmp(static_cast<const char *>(fn)+0x8c,"\xe8\xcf\xab\xe9\xff",5))
+            return rectTransformRect;
         if(!std::strcmp(key,"UnityEngine.Transform::InverseTransformPoint_Injected") &&
            !std::memcmp(static_cast<const char *>(fn)+0x9b,"\xe8\x90\xeb\x45\x00",5))
             return transformVector<0x9906d0, 0xdef300>;
