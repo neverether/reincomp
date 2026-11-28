@@ -223,6 +223,8 @@ def build_windows_server(go, source, work, destination, env):
     friend_menu = patched_go_file(friends, NATIVE/'friend-menu.patch', work/'friend-overlay')
     diff = (source/'internal/interceptor/diff.go').resolve()
     mission_tracker = diff.with_name('missions.go')
+    rules = (source/'internal/missions/rules.go').resolve()
+    rule_comparison = patched_go_file(rules, NATIVE/'mission-rule-comparison.patch', work/'missions-overlay')
     header_diff = patched_go_file(diff, NATIVE/'header-diff.patch', work/'interceptor-overlay')
     header_missions = patched_go_file(mission_tracker, NATIVE/'header-missions.patch', work/'interceptor-overlay')
     overlay = windows_archive_overlay(source, work, {
@@ -250,6 +252,7 @@ def build_windows_server(go, source, work, destination, env):
         friends: friend_menu, box_reader.with_name('friend_menu.go'): NATIVE/'server/friend_menu.go',
         box_reader.with_name('friend_menu_test.go'): NATIVE/'tests/friend_menu_test.go',
         diff: header_diff, mission_tracker: header_missions,
+        rules: rule_comparison, rules.with_name('rule_comparison_test.go'): NATIVE/'tests/rule_comparison_test.go',
         diff.with_name('header_missions_test.go'): NATIVE/'tests/header_missions_test.go',
         quest.with_name('post_battle_fields_test.go'): NATIVE/'tests/post_battle_fields_test.go',
         quest.with_name('replay_deck_test.go'): NATIVE/'tests/replay_deck_test.go',

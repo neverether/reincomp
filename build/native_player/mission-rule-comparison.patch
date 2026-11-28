@@ -1,0 +1,52 @@
+--- a/rules.go
++++ b/rules.go
+@@ -5,6 +5,7 @@
+ 	"encoding/hex"
+ 	"encoding/json"
+ 	"fmt"
++	"reflect"
+ 
+ 	"lunar-tear/server/internal/masterdata"
+ 	"lunar-tear/server/internal/store"
+@@ -59,7 +60,7 @@
+ 				}
+ 			}
+ 			s.byId[r.MissionId] = append(s.byId[r.MissionId], r)
+-			if previous, ok := s.byCondition[r.Condition]; ok && ruleRevision(previous) != ruleRevision(r) {
++			if previous, ok := s.byCondition[r.Condition]; ok && !sameRule(previous, r) {
+ 				s.ambiguous[r.Condition] = true
+ 			}
+ 			s.byCondition[r.Condition] = r
+@@ -89,16 +90,29 @@
+ 	return Rule{}, false
+ }
+ 
+-func ruleRevision(r Rule) string {
++// The saved revision hashes the filter criteria. Identity is excluded, and
++// Gachas is encoded with omitempty, so nil and empty summon lists are equal.
++func criteria(r Rule) Rule {
+ 	r.MissionId = 0
+ 	r.Condition = ruleCondition{}
+-	b, _ := json.Marshal(r)
++	if len(r.Gachas) == 0 {
++		r.Gachas = nil
++	}
++	return r
++}
++
++func sameRule(a, b Rule) bool {
++	return reflect.DeepEqual(criteria(a), criteria(b))
++}
++
++func ruleRevision(r Rule) string {
++	b, _ := json.Marshal(criteria(r))
+ 	h := sha256.Sum256(b)
+ 	return hex.EncodeToString(h[:])
+ }
+ 
+ func (s *ruleSet) change(id int32, actual Rule) string {
+-	if ruleRevision(s.legacy[id]) == ruleRevision(actual) {
++	if sameRule(s.legacy[id], actual) {
+ 		return ""
+ 	}
+ 	return ruleRevision(actual)
