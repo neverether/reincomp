@@ -1,0 +1,37 @@
+--- a/user.go
++++ b/user.go
+@@ -4,6 +4,7 @@
+ 	"database/sql"
+ 	"fmt"
+ 	"log"
++	"maps"
+ 	"sync"
+ 	"time"
+ 
+@@ -292,13 +293,26 @@
+ 	}
+ 	defer tx.Rollback()
+ 
++	settingsChanged := !maps.Equal(before.AutoSaleSettings, after.AutoSaleSettings)
++	var base *collectionSnapshot
++	if settingsChanged {
++		base = s.beforeSaleSettingsWrite(tx, userId, before.AutoSaleSettings)
++	}
+ 	if err := diffAndSave(tx, userId, &before, &after); err != nil {
+ 		return store.UserState{}, fmt.Errorf("diff and save: %w", err)
+ 	}
+ 
++	next := saleSettingsSnapshot(tx, base, after.AutoSaleSettings)
+ 	if err := tx.Commit(); err != nil {
+ 		return store.UserState{}, fmt.Errorf("commit: %w", err)
+ 	}
+ 
++	if next != nil {
++		s.collections.CompareAndSwap(base, next)
++	} else if settingsChanged {
++		// The confirmation diff uses the committed state. A trigger or a
++		// mixed write may have changed more than the requested settings.
++		return s.LoadUser(userId)
++	}
+ 	return after, nil
+ }

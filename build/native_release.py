@@ -214,6 +214,7 @@ def build_windows_server(go, source, work, destination, env):
         for original, patch in (
             (save.with_name('load.go'), 'collection-load.patch'),
             (save.with_name('store.go'), 'collection-store.patch'),
+            (save.with_name('user.go'), 'memoir-settings-snapshot.patch'),
             (save.with_name('bunker_ext.go'), 'collection-bunker-ext.patch'),
             (deck.with_name('clone.go'), 'collection-clone.patch'),
         )
@@ -257,6 +258,7 @@ def build_windows_server(go, source, work, destination, env):
         save.with_name('quest_save_test.go'): NATIVE/'tests/quest_save_test.go',
         save.with_name('save_collections_test.go'): NATIVE/'tests/save_collections_test.go',
         **collection_reads, save.with_name('save_collections.go'): NATIVE/'server/save_collections.go',
+        save.with_name('memoir_settings_snapshot.go'): NATIVE/'server/memoir_settings_snapshot.go',
         save.with_name('collection_snapshot_test.go'): NATIVE/'tests/collection_snapshot_test.go',
         octo: static_pages, octo.with_name('desktop_pages.go'): NATIVE/'server/desktop_pages.go',
         notices: notice_pack, notices.with_name('notice_pack_path_test.go'): NATIVE/'tests/notice_pack_path_test.go',

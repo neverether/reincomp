@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"maps"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -142,5 +143,110 @@ func TestCollectionSnapshot(t *testing.T) {
 	exec(db, changed, 13, first)
 	if load(first).Materials[1234] != 13 {
 		t.Fatal("failed to read repaired data")
+	}
+}
+
+func TestMemoirSettingWritesPreserveCollectionSnapshot(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "game.db")
+	db, err := database.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	if err := migrations.Up(context.Background(), db); err != nil {
+		t.Fatal(err)
+	}
+	s := New(db, time.Now)
+	id, err := s.CreateUser("memoirs", model.ClientPlatform{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	update := func(fn func(*store.UserState)) store.UserState {
+		t.Helper()
+		user, err := s.UpdateUser(id, fn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return user
+	}
+	read := func() store.UserState {
+		t.Helper()
+		user, err := s.loadStored(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return user
+	}
+	setting := func(key int32, value string) store.AutoSaleSettingState {
+		return store.AutoSaleSettingState{PossessionAutoSaleItemType: key, PossessionAutoSaleItemValue: value}
+	}
+	update(func(u *store.UserState) { u.Materials[1234] = 10 })
+	initial := read()
+	base := s.collections.Load()
+	wanted := map[int32]store.AutoSaleSettingState{1: setting(1, "20,40"), 2: setting(2, "1,3")}
+	changed := update(func(u *store.UserState) { u.AutoSaleSettings = maps.Clone(wanted) })
+	next := s.collections.Load()
+	if next == base || !maps.Equal(base.user.AutoSaleSettings, initial.AutoSaleSettings) {
+		t.Fatal("settings write did not publish a new immutable snapshot")
+	}
+	delete(changed.AutoSaleSettings, 1)
+	if got := read(); s.collections.Load() != next || !maps.Equal(got.AutoSaleSettings, wanted) || got.Materials[1234] != 10 {
+		t.Fatal("warm read lost the saved settings or another collection")
+	}
+	update(func(u *store.UserState) { u.AutoSaleSettings = maps.Clone(wanted) })
+	if s.collections.Load() != next {
+		t.Fatal("no-op confirmation replaced the snapshot")
+	}
+	update(func(u *store.UserState) { clear(u.AutoSaleSettings) })
+	off := s.collections.Load()
+	if off == next || len(read().AutoSaleSettings) != 0 || s.collections.Load() != off {
+		t.Fatal("turning off auto-sale did not cache the deletion")
+	}
+	changed = update(func(u *store.UserState) {
+		u.AutoSaleSettings = maps.Clone(wanted)
+		u.Materials[1234]++
+	})
+	if s.collections.Load() == off || changed.Materials[1234] != 11 {
+		t.Fatal("settings confirmation did not reload the mixed collection write")
+	}
+	if got := read(); !maps.Equal(got.AutoSaleSettings, wanted) || got.Materials[1234] != 11 {
+		t.Fatal("mixed write lost a collection")
+	}
+	// This trigger affects the expected number of rows, but changes a material
+	// in place of the setting that the user requested.
+	_, err = db.Exec(`CREATE TEMP TRIGGER redirect_setting BEFORE DELETE ON user_auto_sale_settings BEGIN
+		UPDATE user_materials SET count=count+1 WHERE user_id=OLD.user_id AND material_id=1234;
+		SELECT RAISE(IGNORE); END`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read()
+	base = s.collections.Load()
+	changed = update(func(u *store.UserState) { delete(u.AutoSaleSettings, 2) })
+	if s.collections.Load() == base || !maps.Equal(changed.AutoSaleSettings, wanted) || changed.Materials[1234] != 12 {
+		t.Fatal("settings confirmation did not use the committed trigger result")
+	}
+	if got := read(); !maps.Equal(got.AutoSaleSettings, wanted) || got.Materials[1234] != 12 {
+		t.Fatal("did not reload the actual result of a trigger")
+	}
+	if _, err := db.Exec(`CREATE TRIGGER reject_setting BEFORE INSERT ON user_auto_sale_settings BEGIN
+		SELECT RAISE(ABORT, 'reject setting'); END`); err != nil {
+		t.Fatal(err)
+	}
+	read()
+	base = s.collections.Load()
+	_, err = s.UpdateUser(id, func(u *store.UserState) { u.AutoSaleSettings[3] = setting(3, "failed") })
+	if err == nil || s.collections.Load() != base {
+		t.Fatal("failed transaction published a snapshot", err)
+	}
+	reopened, err := database.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	durable, err := New(reopened, time.Now).loadStored(id)
+	if err != nil || !maps.Equal(durable.AutoSaleSettings, wanted) || durable.Materials[1234] != 12 {
+		t.Fatal("reopened save differs from the committed transaction", err)
 	}
 }

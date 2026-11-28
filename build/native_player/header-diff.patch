@@ -10,7 +10,7 @@
  			resp, err := handler(ctx, req)
  			if getter, ok := resp.(diffUserDataGetter); ok && err == nil {
  				setUpdateNamesTrailer(ctx, getter.GetDiffUserData())
-@@ -93,17 +94,33 @@
+@@ -93,25 +94,44 @@
  			return resp, nil
  		}
  
@@ -26,8 +26,12 @@
 +		setUpdateNamesTrailer(ctx, setResponseDiff(resp, &before, &after))
  		return resp, nil
  	}
-+}
-+
+ }
+ 
+-// handlerDiffsItself lists methods whose handler fills in the whole diff
+-// itself, so the save is not loaded around them. UpdateSequence comes dozens
+-// at a time while a map loads and only adds a gimmick sequence row
+-// (service.ensureGimmickSequence); missions don't count it either.
 +func setResponseDiff(resp any, before, after *store.UserState) map[string]*pb.DiffData {
 +	changed := userdata.ChangedTables(before, after)
 +	if len(changed) == 0 {
@@ -50,6 +54,18 @@
 +		return true
 +	}
 +	return false
++}
++
++// These handlers produce their own complete save diff. Memoir sale settings
++// track missions in the same transaction. Updating a gimmick sequence only
++// adds that sequence and has no mission changes.
+ func handlerDiffsItself(method string) bool {
+-	return method == "/apb.api.gimmick.GimmickService/UpdateSequence"
++	switch method {
++	case pb.GimmickService_UpdateSequence_FullMethodName, pb.QuestService_SetAutoSaleSetting_FullMethodName:
++		return true
++	}
++	return false
  }
  
- // handlerDiffsItself lists methods whose handler fills in the whole diff
+ func skipDiffForMethod(method string) bool {

@@ -11,6 +11,7 @@ import (
 	"lunar-tear/server/internal/missions"
 	"lunar-tear/server/internal/model"
 	"lunar-tear/server/internal/runtime"
+	"lunar-tear/server/internal/service"
 	"lunar-tear/server/internal/store"
 
 	"google.golang.org/grpc"
@@ -87,6 +88,59 @@ func TestHeaderPollDeliversDailyMissionChanges(t *testing.T) {
 			}
 		} else if users.saved.Login.TotalLoginCount != firstLoginCount || badges.DiffUserData["IUserLogin"] != nil {
 			t.Fatalf("repeated poll registered another login: %v", trailer)
+		}
+	}
+}
+
+func TestMemoirSettingConfirmationIncludesDailyMissionChanges(t *testing.T) {
+	path := os.Getenv("BUNKER_TEST_MASTER")
+	if path == "" {
+		t.Skip("set BUNKER_TEST_MASTER to the original master data")
+	}
+	holder, err := runtime.NewHolder(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	missions.SetHolder(holder)
+	t.Cleanup(func() { missions.SetHolder(nil) })
+	previousDay := gametime.StartOfDayMillis() - 1
+	users := &badgeUsers{saved: *store.SeedUserState(1, "memoir-test", previousDay, model.DefaultPlatform)}
+	quests := service.NewQuestServiceServer(users, nil, holder)
+	info := &grpc.UnaryServerInfo{FullMethod: pb.QuestService_SetAutoSaleSetting_FullMethodName}
+	track := NewMissionInterceptor(users, nil)
+	diff := NewDiffInterceptor(users, nil)
+	confirm := func(ctx context.Context, req any) (any, error) {
+		return quests.SetAutoSaleSetting(ctx, req.(*pb.SetAutoSaleSettingRequest))
+	}
+	var loginCount int32
+	for i, items := range []map[int32]string{{2: "1,3"}, {2: "1,3"}, nil} {
+		stream := &badgeStream{}
+		ctx := grpc.NewContextWithServerTransportStream(context.Background(), stream)
+		resp, err := diff(ctx, &pb.SetAutoSaleSettingRequest{AutoSaleSettingItem: items}, info, func(ctx context.Context, req any) (any, error) {
+			return track(ctx, req, info, confirm)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if users.loads != 0 || users.updates != i+1 {
+			t.Fatalf("confirmation %d made %d full reads and %d updates", i, users.loads, users.updates)
+		}
+		delta := resp.(*pb.SetAutoSaleSettingResponse).GetDiffUserData()
+		names := strings.Join(stream.trailer.Get("x-apb-update-user-data-names"), ",")
+		settingsChanged := i != 1
+		if (delta["IUserAutoSaleSettingDetail"] != nil) != settingsChanged || strings.Contains(names, "IUserAutoSaleSettingDetail") != settingsChanged {
+			t.Fatalf("unexpected settings diff on confirmation %d: %s", i, names)
+		}
+		if i == 0 {
+			loginCount = users.saved.Login.TotalLoginCount
+			if delta["IUserLogin"] == nil || delta["IUserMission"] == nil || users.saved.Login.LastLoginDatetime <= previousDay {
+				t.Fatal("confirmation omitted the new day's login or missions")
+			}
+		} else if delta["IUserLogin"] != nil || users.saved.Login.TotalLoginCount != loginCount {
+			t.Fatal("confirming settings registered the same login twice")
+		}
+		if len(items) != len(users.saved.AutoSaleSettings) {
+			t.Fatal("confirmation did not save the selected settings")
 		}
 	}
 }
