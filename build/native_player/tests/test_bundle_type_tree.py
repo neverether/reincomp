@@ -35,3 +35,13 @@ class BundleTypeTreeTest(unittest.TestCase):
             self.assertIsNot(a, b)
             self.assertEqual(a.m_Name, b.m_Name)
             self.assertEqual(reader.Position, 2 * len(data))
+
+    def test_cached_schema_writes_match_stock_at_each_destination(self):
+        data = self.blob('custom-name', '<', 21)
+        root = WorkerTypeTreeNode.parse_blob(EndianBinaryReader(data, endian='<'), 21)
+        for endian, version in [('<', 21), ('>', 21), ('<', 19), ('<', 21)]:
+            writer = EndianBinaryWriter(endian=endian)
+            writer.write(b'prefix')
+            root.dump_blob(writer, version)
+            writer.write(b'tail')
+            self.assertEqual(writer.bytes, b'prefix' + self.blob('custom-name', endian, version) + b'tail')

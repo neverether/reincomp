@@ -17,7 +17,7 @@ import UnityPy
 from UnityPy.export.Texture2DConverter import parse_image_data
 from UnityPy.files import SerializedFile
 from UnityPy.helpers.TypeTreeNode import TypeTreeNode
-from UnityPy.streams import EndianBinaryReader
+from UnityPy.streams import EndianBinaryReader, EndianBinaryWriter
 from desktop_shader import convert as convert_shader
 
 CACHE_DIRECTORY = 'desktop-bundles-v2'
@@ -305,10 +305,28 @@ def use_fast_lz4():
 
 
 class WorkerTypeTreeNode(TypeTreeNode):
+    _encoded_v21 = None
+
     @staticmethod
     @lru_cache(maxsize=32)
     def parse_v21(data):
-        return TypeTreeNode.parse_blob(EndianBinaryReader(data, endian='<'), 21)
+        root = TypeTreeNode.parse_blob(EndianBinaryReader(data, endian='<'), 21)
+        return WorkerTypeTreeNode(**root.to_dict())
+
+    def dump_blob(self, writer, version):
+        if version != 21 or writer.endian != '<':
+            return super().dump_blob(writer, version)
+        # Bundle saves repeatedly serialize these same read-only schema roots.
+        # Cache UnityPy's canonical encoding, including its string table order.
+        if self._encoded_v21 is None:
+            encoded = EndianBinaryWriter(endian='<')
+            super().dump_blob(encoded, version)
+            data = encoded.bytes
+            if len(data) <= 128 * 1024:
+                self._encoded_v21 = data
+            writer.write(data)
+        else:
+            writer.write(self._encoded_v21)
 
     @classmethod
     def parse_blob(cls, reader, version):
