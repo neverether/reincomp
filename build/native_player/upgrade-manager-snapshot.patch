@@ -1,0 +1,237 @@
+--- a/web/services/userdata_service.py
++++ b/web/services/userdata_service.py
+@@ -93,7 +93,10 @@
+ 
+ 
+ @contextmanager
+-def _readonly_conn() -> Iterator[sqlite3.Connection]:
++def _readonly_conn(connection: sqlite3.Connection | None = None) -> Iterator[sqlite3.Connection]:
++    if connection is not None:
++        yield connection
++        return
+     if not config.GAME_DB_PATH.exists():
+         raise FileNotFoundError(f"Game database not found: {config.GAME_DB_PATH}")
+     uri = f"{config.GAME_DB_PATH.as_uri()}?mode=ro"
+@@ -105,6 +108,14 @@
+         conn.close()
+ 
+ 
++@contextmanager
++def read_snapshot() -> Iterator[sqlite3.Connection]:
++    """Read multiple inventory counts from the same version of the save."""
++    with _readonly_conn() as connection:
++        connection.execute("BEGIN")
++        yield connection
++
++
+ def _millis_to_dt(ms: int | None) -> datetime | None:
+     if not ms:
+         return None
+@@ -114,7 +125,7 @@
+         return None
+ 
+ 
+-def list_users() -> list[UserSummary]:
++def list_users(*, connection: sqlite3.Connection | None = None) -> list[UserSummary]:
+     """Return every user in game.db, ordered by user_id."""
+     sql = """
+         SELECT
+@@ -132,7 +143,7 @@
+         ORDER BY u.user_id
+     """
+     out: list[UserSummary] = []
+-    with _readonly_conn() as conn:
++    with _readonly_conn(connection) as conn:
+         for row in conn.execute(sql):
+             out.append(UserSummary(
+                 user_id=row["user_id"],
+@@ -239,13 +250,13 @@
+     return {row["weapon_id"] for row in rows}
+ 
+ 
+-def get_weapon_inventory_count(user_id: int) -> int:
++def get_weapon_inventory_count(user_id: int, *, connection: sqlite3.Connection | None = None) -> int:
+     """Return the total number of weapon rows the user owns (counts duplicates).
+ 
+     The game enforces a hard 999-row limit on user_weapons; the editor uses
+     this to pre-flight grants and reject overflows.
+     """
+-    with _readonly_conn() as conn:
++    with _readonly_conn(connection) as conn:
+         row = conn.execute(
+             "SELECT COUNT(*) AS c FROM user_weapons WHERE user_id = ?",
+             (user_id,),
+@@ -253,9 +264,9 @@
+     return int(row["c"])
+ 
+ 
+-def get_owned_character_ids(user_id: int) -> set[int]:
++def get_owned_character_ids(user_id: int, *, connection: sqlite3.Connection | None = None) -> set[int]:
+     """Return the set of character_ids the user owns."""
+-    with _readonly_conn() as conn:
++    with _readonly_conn(connection) as conn:
+         rows = conn.execute(
+             "SELECT DISTINCT character_id FROM user_characters WHERE user_id = ?",
+             (user_id,),
+@@ -263,9 +274,9 @@
+     return {row["character_id"] for row in rows}
+ 
+ 
+-def get_owned_companion_ids(user_id: int) -> set[int]:
++def get_owned_companion_ids(user_id: int, *, connection: sqlite3.Connection | None = None) -> set[int]:
+     """Return the set of companion_ids the user has at least one of."""
+-    with _readonly_conn() as conn:
++    with _readonly_conn(connection) as conn:
+         rows = conn.execute(
+             "SELECT DISTINCT companion_id FROM user_companions WHERE user_id = ?",
+             (user_id,),
+@@ -273,9 +284,9 @@
+     return {row["companion_id"] for row in rows}
+ 
+ 
+-def get_character_rebirths(user_id: int) -> dict[int, int]:
++def get_character_rebirths(user_id: int, *, connection: sqlite3.Connection | None = None) -> dict[int, int]:
+     """Return character_id -> current rebirth_count for the user."""
+-    with _readonly_conn() as conn:
++    with _readonly_conn(connection) as conn:
+         rows = conn.execute(
+             "SELECT character_id, rebirth_count FROM user_character_rebirths "
+             "WHERE user_id = ?",
+@@ -284,9 +295,9 @@
+     return {row["character_id"]: row["rebirth_count"] for row in rows}
+ 
+ 
+-def get_owned_important_item_ids(user_id: int) -> set[int]:
++def get_owned_important_item_ids(user_id: int, *, connection: sqlite3.Connection | None = None) -> set[int]:
+     """Return the set of important_item_ids the user has at least one of."""
+-    with _readonly_conn() as conn:
++    with _readonly_conn(connection) as conn:
+         rows = conn.execute(
+             "SELECT DISTINCT important_item_id FROM user_important_items "
+             "WHERE user_id = ?",
+@@ -295,9 +306,9 @@
+     return {row["important_item_id"] for row in rows}
+ 
+ 
+-def get_owned_thought_ids(user_id: int) -> set[int]:
++def get_owned_thought_ids(user_id: int, *, connection: sqlite3.Connection | None = None) -> set[int]:
+     """Return the set of thought_ids (Debris) the user already has."""
+-    with _readonly_conn() as conn:
++    with _readonly_conn(connection) as conn:
+         rows = conn.execute(
+             "SELECT DISTINCT thought_id FROM user_thoughts WHERE user_id = ?",
+             (user_id,),
+@@ -315,9 +326,9 @@
+     return int(row["c"])
+ 
+ 
+-def get_companion_levels(user_id: int) -> list[int]:
++def get_companion_levels(user_id: int, *, connection: sqlite3.Connection | None = None) -> list[int]:
+     """Return one entry per owned companion row, value = current level."""
+-    with _readonly_conn() as conn:
++    with _readonly_conn(connection) as conn:
+         rows = conn.execute(
+             "SELECT level FROM user_companions WHERE user_id = ?",
+             (user_id,),
+@@ -325,9 +336,9 @@
+     return [int(r["level"]) for r in rows]
+ 
+ 
+-def get_costume_count(user_id: int) -> int:
++def get_costume_count(user_id: int, *, connection: sqlite3.Connection | None = None) -> int:
+     """Total number of costume rows owned by the user."""
+-    with _readonly_conn() as conn:
++    with _readonly_conn(connection) as conn:
+         row = conn.execute(
+             "SELECT COUNT(*) AS c FROM user_costumes WHERE user_id = ?",
+             (user_id,),
+--- a/web/routes/upgrade_manager.py
++++ b/web/routes/upgrade_manager.py
+@@ -68,27 +68,40 @@
+ @router.get("/users/{user_id}/upgrades", response_class=HTMLResponse)
+ def upgrade_manager_view(request: Request, user_id: int):
+     try:
+-        users = userdata_service.list_users()
+-    except FileNotFoundError as e:
+-        return _redirect("/", error=str(e))
+-    user_match = next((u for u in users if u.user_id == user_id), None)
+-    if user_match is None:
+-        return _redirect("/users", error=bunker_text.t("pods.player.user_not_found", id=user_id))
+-
+-    # Snapshot counts so the page can show "X owned / Y total" for each
+-    # action's preview number.
+-    owned_chars = userdata_service.get_owned_character_ids(user_id)
+-    owned_comps = userdata_service.get_owned_companion_ids(user_id)
+-    owned_remnants = userdata_service.get_owned_important_item_ids(user_id)
+-    owned_thoughts = userdata_service.get_owned_thought_ids(user_id)
+-    rebirths = userdata_service.get_character_rebirths(user_id)
+-    companion_levels = userdata_service.get_companion_levels(user_id)
+-    weapon_count = userdata_service.get_weapon_inventory_count(user_id)
+-    costume_count = userdata_service.get_costume_count(user_id)
+-    empty_karma_slots = userdata_service.get_empty_karma_slot_count(user_id)
+-    try:
+-        karma_options = karma_service.get_karma_options()
++        with userdata_service.read_snapshot() as connection:
++            users = userdata_service.list_users(connection=connection)
++            user_match = next((u for u in users if u.user_id == user_id), None)
++            if user_match is None:
++                return _redirect("/users", error=bunker_text.t("pods.player.user_not_found", id=user_id))
++
++            # Snapshot counts so the page can show "X owned / Y total" for each
++            # action's preview number.
++            owned_chars = userdata_service.get_owned_character_ids(user_id, connection=connection)
++            owned_comps = userdata_service.get_owned_companion_ids(user_id, connection=connection)
++            owned_remnants = userdata_service.get_owned_important_item_ids(user_id, connection=connection)
++            owned_thoughts = userdata_service.get_owned_thought_ids(user_id, connection=connection)
++            rebirths = userdata_service.get_character_rebirths(user_id, connection=connection)
++            companion_levels = userdata_service.get_companion_levels(user_id, connection=connection)
++            weapon_count = userdata_service.get_weapon_inventory_count(user_id, connection=connection)
++            costume_count = userdata_service.get_costume_count(user_id, connection=connection)
++    except FileNotFoundError as e:
++        return _redirect("/", error=str(e))
++
++    try:
+         karma_defaults = karma_service.compute_default_preferences()
++        karma_options = {
++            slot: [
++                (
++                    opt.effect_type,
++                    opt.target_id,
++                    (opt.effect_type, opt.target_id) == karma_defaults.get(slot),
++                    bunker_text.t("pods.upgrades.karma_option", rarity=opt.rarity,
++                                  groups=opt.group_count, label=opt.label),
++                )
++                for opt in options
++            ]
++            for slot, options in karma_service.get_karma_options().items()
++        }
+     except FileNotFoundError as e:
+         return _redirect("/", error=str(e))
+ 
+@@ -131,9 +144,7 @@
+             "companions_to_upgrade": companions_to_upgrade,
+             "owned_weapon_count": weapon_count,
+             "owned_costume_count": costume_count,
+-            "empty_karma_slots": empty_karma_slots,
+             "karma_options": karma_options,
+-            "karma_defaults": karma_defaults,
+         },
+     )
+ 
+--- a/web/templates/upgrade_manager.html
++++ b/web/templates/upgrade_manager.html
+@@ -96,10 +96,10 @@
+     <div style="margin:6px 0;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+       <label for="karma-slot-{{ slot }}" style="min-width:70px;font-size:var(--fs-label);color:var(--fg-mid);letter-spacing:0.15em">{{ t("pods.upgrades.slot", slot=slot) }}</label>
+       <select id="karma-slot-{{ slot }}" data-karma-slot="{{ slot }}" style="flex:1;min-width:min(300px,100%)">
+-        {% for opt in karma_options.get(slot, []) %}
+-        <option value="{{ opt.effect_type }}:{{ opt.target_id }}"
+-                {% if karma_defaults.get(slot) and karma_defaults[slot][0] == opt.effect_type and karma_defaults[slot][1] == opt.target_id %}selected{% endif %}>
+-          {{ t("pods.upgrades.karma_option", rarity=opt.rarity, groups=opt.group_count, label=opt.label) }}
++        {% for effect_type, target_id, selected, label in karma_options.get(slot, []) %}
++        <option value="{{ effect_type }}:{{ target_id }}"
++                {% if selected %}selected{% endif %}>
++          {{ label }}
+         </option>
+         {% endfor %}
+       </select>
