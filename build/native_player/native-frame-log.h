@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <chrono>
+#include <memory>
 #include <vector>
 #include "inspect-player-scene.h"
 #include "player-window.h"
@@ -26,6 +27,11 @@ static std::chrono::steady_clock::time_point titleStarted{};
 static uint32_t routeTitleHandle=0;
 static uint32_t routeAutoHandle=0;
 static bool autoDelivered=false;
+static thread_local std::unique_ptr<FILE,decltype(&std::fclose)> actorTraceLog{nullptr,&std::fclose};
+static thread_local int actorTraceFrame=-1;
+static void finishActorTraceFrame(int current){
+    if(actorTraceLog && current!=actorTraceFrame)actorTraceLog.reset();
+}
 // Read the actor itself during input tests. Some story cameras stay fixed
 // while the character can move within the shot.
 extern "C" __declspec(dllexport) void TraceInputActor(P object){
@@ -41,9 +47,15 @@ extern "C" __declspec(dllexport) void TraceInputActor(P object){
     auto box=position?reinterpret_cast<P>(invoke("il2cpp_runtime_invoke",position,object,nullptr,&error)):nullptr;
     if(!box || error)return;
     auto values=reinterpret_cast<const float *>(invoke("il2cpp_object_unbox",box));
-    if(auto log=std::fopen("desktop-input.log","a")){
-        std::fprintf(log,"frame=%d actor=%p position=%.5f,%.5f,%.5f\n",id,object,values[0],values[1],values[2]);
-        std::fclose(log);
+    finishActorTraceFrame(id);
+    if(!actorTraceLog){
+        actorTraceLog.reset(std::fopen("desktop-input.log","a"));
+        actorTraceFrame=id;
+    }
+    if(actorTraceLog){
+        std::fprintf(actorTraceLog.get(),"frame=%d actor=%p position=%.5f,%.5f,%.5f\n",id,object,values[0],values[1],values[2]);
+        // Keep each position visible to live readers and crash diagnostics.
+        std::fflush(actorTraceLog.get());
     }
 }
 #ifdef REINCOMP_BUNKER_MODULES
@@ -281,6 +293,8 @@ static void observePlayerFrame(){
     static unsigned foreground=0,focusSamples=0;
     auto id=frame();
     if(lastFrame==id)return;
+    static const bool traceActors=std::getenv("REINCOMP_TRACE_DESKTOP_INPUT")!=nullptr;
+    if(traceActors)finishActorTraceFrame(id);
 #ifdef REINCOMP_BUNKER_MODULES
     pollBunkerTitle();
     applyBunkerEffects();
