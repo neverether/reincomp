@@ -42,18 +42,46 @@
  
  
  # A line break the game put in only to fit its narrow text box: the next line
-@@ -70,7 +74,9 @@
+@@ -70,14 +74,30 @@
  def prose(text: str) -> str:
      """Story text as safe HTML (rich) that reflows to the screen: the game's
      mid-sentence line breaks become spaces."""
 -    lines = (text or "").split("\n")
+-    out = lines[0].rstrip()
+-    for prev, line in zip(lines, lines[1:]):
+-        prev, line = prev.rstrip(), line.strip()
+-        soft = line and prev and not _LABEL.match(line) and (
+-            _GOES_ON.match(line) or _GOES_ON_CAPITAL.match(line) and (prev[-1].islower() or prev.endswith(",") and len(prev) > 20))
+-        out += (" " if soft else "\n") + line
+-    return rich(out)
 +    if not text or "\n" not in text:
 +        return rich((text or "").rstrip())
 +    lines = text.split("\n")
-     out = lines[0].rstrip()
-     for prev, line in zip(lines, lines[1:]):
-         prev, line = prev.rstrip(), line.strip()
-@@ -87,7 +93,9 @@
++    previous = lines[0].rstrip()
++    parts = [previous]
++    for raw in lines[1:]:
++        current = raw.rstrip()
++        line = current.lstrip()
++        soft = False
++        if previous and line:
++            first = line[0]
++            if "a" <= first <= "z":
++                soft = True
++            elif first in ("'", '"', "<") and _GOES_ON.match(line):
++                soft = True
++            elif previous[-1].islower() or previous.endswith(",") and len(previous) > 20:
++                capital = "A" <= first <= "Z" or first == "—"
++                if first == "<":
++                    capital = _GOES_ON_CAPITAL.match(line)
++                soft = capital and (":" not in line or not _LABEL.match(line))
++        parts.append((" " if soft else "\n") + line)
++        # The original line width includes its indentation when testing a comma.
++        previous = current
++    return rich("".join(parts))
+ 
+ 
+ def quoted(text: str) -> str:
+@@ -87,7 +107,9 @@
  
  def plain(text: str, limit: int | None = None) -> str:
      """Game text as one line without markup; past limit, cut at a word and marked with an ellipsis."""
