@@ -4,6 +4,8 @@ import json
 import sqlite3
 from contextlib import closing
 
+from pod_database import database_uri
+
 _RECORD_KEYS = ("(key LIKE 'weapon.story.%' OR key LIKE 'report.description.%' "
                 "OR key LIKE 'cage.memory.description.%')")
 
@@ -29,7 +31,7 @@ def upgrade_search_index(path, signature):
     if not path.is_file():
         return None
     try:
-        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=rw", uri=True)) as db, db:
+        with closing(sqlite3.connect(database_uri(path, "mode=rw"), uri=True)) as db, db:
             db.execute("BEGIN IMMEDIATE")
             meta = dict(db.execute("SELECT key, value FROM meta WHERE key IN ('signature', 'summary')"))
             if json.loads(meta["signature"]) != {**signature, "format": 19}:
