@@ -12,7 +12,7 @@
          names = self.weapon_names()
          weapons = {}
          for key, value in self.texts("weapon.story.").items():
-@@ -305,17 +304,37 @@
+@@ -305,34 +304,55 @@
                                        "stories": {}}
              weapons[weapon_id]["stories"][int(index)] = value
  
@@ -58,6 +58,27 @@
  
      def weapon_art(self, asset: str) -> str | None:
          path = f"ui/weapon/{asset}/{asset}_full.assetbundle"
+         return path if (self.revision / "assetbundle" / path).is_file() else None
+ 
+-    def weapon_names(self) -> dict[str, str]:
++    def weapon_names(self, asset: str | None = None) -> dict[str, str]:
+         """Weapon (or replace.<weapon>) -> name. Keys end in the weapon's evolution step, which
+         need not start at 1 (Hamelin Prototype Sword II is wp001043.5-7), so take the lowest."""
+         found = {}
+-        for key, value in self.texts("weapon.name.").items():
++        prefix = f"weapon.name.{asset}." if asset is not None else "weapon.name."
++        for key, value in self.texts(prefix).items():
+             head, _, step = key.removeprefix("weapon.name.").rpartition(".")
+             if step.isdigit() and value and (head not in found or int(step) < found[head][0]):
+                 found[head] = (int(step), value)
+         return {head: value for head, (_, value) in found.items()}
+ 
+     def weapon_name(self, asset: str) -> str:
+-        return self.weapon_names().get(asset, "")
++        return self.weapon_names(asset).get(asset, "")
+ 
+     def character_name(self, character_id, names=None) -> str:
+         lookup = self.text if names is None else names.get
 --- a/archive/app.py
 +++ b/archive/app.py
 @@ -218,7 +218,7 @@
