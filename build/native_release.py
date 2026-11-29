@@ -130,7 +130,7 @@ def prepare_windows_pod_files(pods, bunker):
         NATIVE/'karma-ability-labels.patch', NATIVE/'story-jump-selection.patch',
         NATIVE/'display-settings-parser.patch', NATIVE/'language-pack-metadata.patch',
         NATIVE/'calendar-schedule-data.patch', NATIVE/'archive-search.patch', NATIVE/'archive-templates.patch',
-        NATIVE/'archive-records-data.patch',
+        NATIVE/'archive-records-data.patch', NATIVE/'archive-story-data.patch',
         cwd=app, env={**os.environ, 'GIT_CEILING_DIRECTORIES': str(app.resolve().parent)})
     shutil.copy2(NATIVE/'pod_file_cache.py', app)
     shutil.copy2(NATIVE/'pod_template_cache.py', app)
