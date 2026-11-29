@@ -42,7 +42,7 @@
 
 --- a/android_calendar.py
 +++ b/android_calendar.py
-@@ -10,6 +10,7 @@
+@@ -10,17 +10,21 @@
  from __future__ import annotations
 
  from datetime import datetime, timezone
@@ -50,7 +50,13 @@
  import json
  import os
  from pathlib import Path
-@@ -21,6 +22,7 @@
+ import struct
+ from typing import NamedTuple
+
++from markupsafe import Markup
++
+ from fastapi import APIRouter, Form, Request
+ from fastapi.responses import RedirectResponse
  from fastapi.templating import Jinja2Templates
 
  from web import config
@@ -58,7 +64,7 @@
  import android_patcher as patcher
  import android_runtime as runtime
  from archive.schedule import ART_TITLES
-@@ -1308,6 +1310,10 @@
+@@ -1308,6 +1312,10 @@
 
  def names(kind):
      data = runtime.read_json(config.NAMES_DIR / f"{kind}.json", {}) or {}
@@ -69,7 +75,7 @@
      return {r["id"]: r["name"] for r in data.get("records", []) if isinstance(r, dict) and r.get("name_found") and isinstance(r.get("id"), int)}
 
 
-@@ -1326,8 +1332,35 @@
+@@ -1326,8 +1334,35 @@
      return f"ui/gacha/en/{asset}/mom_banner.assetbundle" if asset else ""
 
 
@@ -105,7 +111,7 @@
      found = []
      event_names = names("event_quests")
      # The loop's game data already holds every run the history restored, each
-@@ -1346,7 +1379,8 @@
+@@ -1346,7 +1381,8 @@
      medals = {row["ShopTransitionGachaId"]: row for row in table("GachaMedal")}
      offered = set(medals) | SHARED_MEDAL | SPECIAL_SUMMONS
      parked = set()
@@ -115,7 +121,7 @@
          gacha = row["DestinationDomainId"]
          if row["DestinationDomainType"] == 1 and gacha in PARKED_RERUNS and gacha in medals and gacha not in parked:
              # Only placeholder rows: the dates come from the medal (see parkedReruns).
-@@ -1354,14 +1388,14 @@
+@@ -1354,14 +1390,14 @@
              convert = medals[gacha]["AutoConvertDatetime"]
              found.append(Entry("summon", banner_names.get(row["MomBannerId"]) or ART_TITLES.get(row["BannerAssetName"]), convert - PARKED_RERUNS[gacha], convert - 2 * DAY,
                                 f"/schedule/summon/{gacha}", summon_art(row["BannerAssetName"])))
@@ -133,7 +139,7 @@
      item_names = names("consumables")
      for gacha, medal in medals.items():
          start = opens.get(medal["ConsumableItemId"])
-@@ -1392,7 +1426,7 @@
+@@ -1392,7 +1428,7 @@
      return [e for e in found if e[2] < NEVER and e[3] < NEVER and e[2] < e[3]]
 
 
@@ -142,13 +148,28 @@
      """When the first shop selling for each item opens (server: shopOpensByPrice)."""
      price = {r["ShopItemId"]: r["PriceId"] for r in table("ShopItem")}
      cell = {r["ShopItemCellId"]: r["ShopItemId"] for r in table("ShopItemCell")}
-@@ -1507,13 +1541,20 @@
+@@ -1505,17 +1541,38 @@
+     runtime.write_json(timeline_file(), {"hidden": [k for k in kinds if k in TIMELINE_KINDS]})
 
+
++class UpdateDay(NamedTuple):
++    at: int
++    day: str
++    week: int
++    name: str
++    more: int
++    all: str
++
++
  def updates(state, items, after):
      """Days in the rest of the loop when new events or summons open, named by their first event."""
++    return [row._asdict() for row in _upcoming_days(state, items, after)]
++
++
++def _upcoming_days(state, items, after):
 +    end = loop_end(state)
 +    starts = tuple((e[0], e[1], e[2]) for e in items if e[0] in ("event", "summon") and after < e[2] < end)
-+    return [row.copy() for row in _update_days(starts, state["loopStart"], bunker_text.revision())]
++    return _update_days(starts, state["loopStart"], bunker_text.revision())
 +
 +
 +@lru_cache(maxsize=4)
@@ -161,14 +182,62 @@
 -            day["count"] += 1
 -            if name:
 -                day["names"].append(name)
+-    return [{"at": v["at"], "day": day_label(v["at"]), "week": week_of(state, v["at"]), "name": (v["names"] or [t("pods.calendar.new_content")])[0],
+-             "more": v["count"] - 1, "all": " ".join(v["names"])} for k, v in sorted(days.items())]
 +    for kind, name, start in sorted(starts, key=lambda e: (e[2], e[0] != "event")):
 +        day = days.setdefault(start_of_day(start), {"at": start, "names": [], "count": 0})
 +        day["count"] += 1
 +        if name:
 +            day["names"].append(name)
-     return [{"at": v["at"], "day": day_label(v["at"]), "week": week_of(state, v["at"]), "name": (v["names"] or [t("pods.calendar.new_content")])[0],
-              "more": v["count"] - 1, "all": " ".join(v["names"])} for k, v in sorted(days.items())]
++    return tuple(UpdateDay(v["at"], day_label(v["at"]), week_of(state, v["at"]),
++                           (v["names"] or [t("pods.calendar.new_content")])[0], v["count"] - 1, " ".join(v["names"]))
++                 for _, v in sorted(days.items()))
 
+
+ # What a jump skips, by kind, in the order the Jump to page lists them.
+@@ -1693,10 +1750,10 @@
+         target = now + WEEK
+         title = t("pods.calendar.next_week")
+     else:
+-        upcoming = updates(state, items, now)
++        upcoming = _upcoming_days(state, items, now)
+         if not upcoming:
+             return redirect(error=t("pods.calendar.no_more_updates"))
+-        target, title = upcoming[0]["at"], t("pods.calendar.next_update")
++        target, title = upcoming[0].at, t("pods.calendar.next_update")
+     if target >= loop_end(state):
+         return redirect(error=t("pods.calendar.past_loop_end"))
+     view = preview(state, items, now, target)
+@@ -1709,6 +1766,11 @@
+         "view": view, "opens": opens, "closes": closes})
+
+
++@lru_cache(maxsize=1024)
++def _choice_html(template, item, hidden, checked, text_revision):
++    return template.module.choice(item, hidden, checked)
++
++
+ @router.get("/patcher/calendar/jump")
+ def calendar_jump_view(request: Request, at: int = 0):
+     state = read_state()
+@@ -1716,10 +1778,14 @@
+         return redirect(error=t("pods.calendar.off_already"))
+     now = game_now(state)
+     items = entries()
+-    upcoming = updates(state, items, now)
++    upcoming = _upcoming_days(state, items, now)
+     week = week_of(state, now)
+-    target = at or (upcoming[0]["at"] if upcoming else 0)
++    target = at or (upcoming[0].at if upcoming else 0)
+     view = preview(state, items, now, target) if now < target < loop_end(state) else None
++    template = templates.get_template("_calendar_update_choice.html")
++    revision = bunker_text.revision()
++    choices = Markup("").join(_choice_html(template, item, index >= 5, item.at == target, revision)
++                              for index, item in enumerate(upcoming))
+     return templates.TemplateResponse(request, "calendar_jump.html", {"active": "patcher", "now": now, "week": week,
+-        "today": day_label(now), "weeks": LOOP_WEEKS, "updates": upcoming, "target": target, "view": view,
++        "today": day_label(now), "weeks": LOOP_WEEKS, "updates": upcoming, "choices": choices, "target": target, "view": view,
+         "loopStart": state["loopStart"], "weekMillis": WEEK})
 --- a/android_patcher.py
 +++ b/android_patcher.py
 @@ -15,6 +15,7 @@
@@ -215,7 +284,7 @@
          return redirect(message=t("pods.patcher.original_updated"))
 --- a/web/templates/calendar_jump.html
 +++ b/web/templates/calendar_jump.html
-@@ -4,6 +4,7 @@
+@@ -4,14 +4,13 @@
  {% block content %}
  <h1>{{ t("pods.patcher.title") }}</h1>
  <h2 class="bracket-header">{{ t("pods.calendar.jump_to") }}{{ info(t("pods.calendar.jump_to_info")) }}</h2>
@@ -223,3 +292,12 @@
  <form action="/patcher/calendar/jump" method="get" class="panel" id="pick">
    <dl class="kv plain"><dt>{{ t("pods.calendar.now") }}</dt><dd>{{ t("pods.calendar.week_day", week=week, day=today) }}</dd></dl>
    <div class="label">{{ t("common.search") }}</div>
+   <input type="search" id="find" aria-label="{{ t("pods.calendar.search_label") }}" placeholder="{{ t("pods.calendar.search_placeholder") }}" style="width: 100%; box-sizing: border-box">
+   <div class="label">{{ t("pods.calendar.coming_up") }}</div>
+-  {% for item in updates %}
+-  <label class="choice" data-names="{{ item.all|lower }}" {% if loop.index > 5 %}hidden{% endif %}><input type="radio" name="at" value="{{ item.at }}" {% if item.at == target %}checked{% endif %} onchange="this.form.submit()"><span><span class="wk">{{ t("pods.calendar.week_day", week=item.week, day=item.day) }}</span><strong>{{ item.name }}{% if item.more %} <span class="when">{{ t("pods.calendar.plus_more", n=item.more) }}</span>{% endif %}</strong></span></label>
+-  {% endfor %}
++  {{ choices }}
+   {% if not updates %}<p>{{ t("pods.calendar.no_updates") }}</p>{% endif %}
+   {% if week < weeks %}
+   <div class="label">{{ t("pods.calendar.pick_week") }}</div>

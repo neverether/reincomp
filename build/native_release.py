@@ -132,6 +132,7 @@ def prepare_windows_pod_files(pods, bunker):
         NATIVE/'calendar-schedule-data.patch',
         cwd=app, env={**os.environ, 'GIT_CEILING_DIRECTORIES': str(app.resolve().parent)})
     shutil.copy2(NATIVE/'pod_file_cache.py', app)
+    shutil.copy2(NATIVE/'_calendar_update_choice.html', app/'web/templates')
     version = pods/'VERSION'
     with version.open('rb') as stream:
         previous = stream.readline()
