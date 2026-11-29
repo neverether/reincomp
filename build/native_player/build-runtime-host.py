@@ -88,7 +88,7 @@ if 'adapter-only' not in sys.argv:
     scroll_method = build_scroll(root, bench/'emu-client/data/native/libil2cpp.so')
     walkers = build_liveness(root, bench/'emu-client/data/native/libil2cpp.so')
     args[-2:] = ['"-shared"', '"-Wl,--exclude-all-symbols,--image-base,0x240000000"',
-        '"-Wl,--wrap=sub_836175ec"',
+        '"-Wl,--wrap=sub_836175ec,--wrap=sub_82aadaa0,--wrap=sub_82b7b294"',
         '"-Wl,--wrap=_ZN6bunker7windows14ModuleRegistry4OpenEPKci,--wrap=_ZN6bunker7windows8Pthreads3RunEySt16initializer_listIyE,--wrap=_ZN6bunker7windows8Pthreads7InstallEv,--wrap=_ZN6recomp7Runtime9AddTracesEPKNS_5TraceEy,--wrap=_ZN6bunker7windows10SignalHost11BindCurrentEy,--wrap=_ZN6recomp7Runtime9AddImportEySt8functionIFvR5StateEE,--wrap=_ZN6recomp21PublishGuestOverridesEv"',
         f'"{obj.as_posix()}"', f'"{path_method.as_posix()}"', f'"{scroll_method.as_posix()}"', f'"{walkers.as_posix()}"', '"-o"', f'"{(test / "GuestRuntime.dll").as_posix()}"']
     rsp = root / 'runtime-link.rsp'

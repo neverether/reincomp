@@ -204,6 +204,7 @@ extern "C" int __wrap__ZN6bunker7windows10SignalHost11BindCurrentEy(SignalHost *
 #include "native-gc.h"
 #include "sample-player-main.h"
 #include "field-metadata.h"
+#include "library-recall.h"
 #include "field-load-queue.h"
 #include "story-work.h"
 #include "master-table-queries.h"
