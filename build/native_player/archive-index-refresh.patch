@@ -1,0 +1,68 @@
+--- a/archive/memo.py
++++ b/archive/memo.py
+@@ -4,16 +4,23 @@
+ import functools
+ 
+ 
+-def memo(method):
++def memo(method=None, *, version=None):
+     """Remembers a method's results on its instance, so they go when the instance does.
+ 
+     functools.cache on a method keeps every instance, and all it returned, for as long
+     as Python runs, which on iOS is as long as the game."""
++    if method is None:
++        return functools.partial(memo, version=version)
+     name = "_memo_" + method.__name__
+ 
+     @functools.wraps(method)
+     def remembered(self, *args):
+-        results = self.__dict__.setdefault(name, {})
++        stamp = version(self) if version else None
++        cached = self.__dict__.get(name)
++        if cached is None or cached[0] != stamp:
++            cached = stamp, {}
++            self.__dict__[name] = cached
++        results = cached[1]
+         if args not in results:
+             results[args] = method(self, *args)
+         return results[args]
+--- a/archive/content.py
++++ b/archive/content.py
+@@ -9,6 +9,7 @@
+ import time
+ from collections import Counter
+ from pod_database import database_uri
++from pod_file_cache import version
+ from .memo import memo
+ from .search_index import find_rows
+ from pathlib import Path
+@@ -95,6 +96,11 @@
+ class Archive:
+     def __init__(self, db_path: Path, revision: Path):
+         self.db_path, self.revision = Path(db_path), Path(revision)
++        self.wal_path = self.db_path.with_name(self.db_path.name + "-wal")
++
++    def _index_version(self):
++        # The builder publishes by replacement. A live WAL can also hold committed changes.
++        return version(self.db_path), version(self.wal_path)
+ 
+     @contextlib.contextmanager
+     def db(self):
+@@ -106,7 +112,7 @@
+         finally:
+             db.close()
+ 
+-    @memo
++    @memo(version=_index_version)
+     def master(self, table: str) -> list[dict]:
+         with self.db() as db:
+             row = db.execute("SELECT value FROM meta WHERE key=?", ("master:" + table,)).fetchone()
+@@ -727,7 +733,7 @@
+                 "previous": names[at - 1] if at > 0 else None, "next": names[at + 1] if at + 1 < len(names) else None}
+ 
+     # ---- Schedule -----------------------------------------------------------------
+-    @memo
++    @memo(version=_index_version)
+     def schedule(self) -> Stored:
+         """The Schedule, as the index build worked it out; worked out now for an index without it (the index
+         build itself)."""
