@@ -1,0 +1,62 @@
+--- a/archive/media.py
++++ b/archive/media.py
+@@ -5,7 +5,9 @@
+ import re
+ import shutil
+ import threading
++from collections import Counter
+ from concurrent.futures import ThreadPoolExecutor
++from functools import lru_cache
+ from pathlib import Path
+ 
+ # Bound concurrent filesystem probes across Archive requests.
+@@ -81,6 +83,12 @@
+         return self.file(path)
+ 
+ 
++@lru_cache(maxsize=2048)
++def _model_paths(actors, asset):
++    folder = os.path.join(actors, asset, "mesh")
++    return os.path.join(folder, f"sk_{asset}.assetbundle"), os.path.join(folder, f"{asset}.assetbundle")
++
++
+ class Models:
+     """convert(actor_folder, target_glb) -> "" or an error: a costume or weapon as glTF, made on first use."""
+ 
+@@ -117,20 +125,29 @@
+         return (self.actors / primary / "mesh" / f"sk_{primary}.assetbundle").exists() or any(
+             self.actors.glob(f"{family}*/mesh/sk_{family}*.assetbundle"))
+ 
+-    def _model_files(self, asset: str) -> tuple[bool, bool]:
+-        folder = os.path.join(self.actors, asset, "mesh")
+-        own = os.path.isfile(os.path.join(folder, f"sk_{asset}.assetbundle"))
+-        mesh = not own and asset.startswith(("wp", "mt")) and os.path.isfile(os.path.join(folder, f"{asset}.assetbundle"))
+-        return own, mesh
++    def _model_files(self, asset: str, shared_skeletons=()) -> tuple[bool, bool]:
++        skeleton, mesh = _model_paths(self.actors, asset)
++        if asset[:5] in shared_skeletons:
++            if os.path.isfile(mesh):
++                return False, True
++            return os.path.isfile(skeleton), False
++        own = os.path.isfile(skeleton)
++        return own, not own and asset.startswith(("wp", "mt")) and os.path.isfile(mesh)
+ 
+     def available(self, assets) -> set[str]:
+         assets = [asset for asset in assets if re.fullmatch(MODEL, asset)]
++        counts = Counter(asset[:5] for asset in assets if asset.startswith("mt"))
++        # Most looks in large enemy families have a mesh and use the primary
++        # skeleton. Check that skeleton once before probing their mesh files.
++        shared = {family for family, count in counts.items() if count >= MEDIA_WORKERS
++                  and os.path.exists(_model_paths(self.actors, family + "001")[0])}
++
+         def check_group(group):
+-            return [(asset, self._model_files(asset)) for asset in group]
++            return [(asset, self._model_files(asset, shared)) for asset in group]
+ 
+         # Probe in batches so checking each variant does not schedule a separate task.
+         groups = [assets[i::MEDIA_WORKERS] for i in range(min(MEDIA_WORKERS, len(assets)))]
+-        present, skeletons, borrowed = set(), set(), {}
++        present, skeletons, borrowed = set(), set(shared), {}
+         for group in MEDIA_FILES.map(check_group, groups):
+             for asset, (own, mesh) in group:
+                 if own:
