@@ -12,5 +12,9 @@
  {"address": "0x82e2f078", "bytes": "38c3981a",
   "why": "Below the cap, use the projected level's starting EXP in w25 for the numerator. At the cap the preview has zero EXP remaining in the level."},
  {"address": "0x82e2f0a8", "bytes": "4403194b",
-  "why": "Pass the difference between the next and projected level thresholds as the denominator now that w25 retains the projected threshold."}
+  "why": "Pass the difference between the next and projected level thresholds as the denominator now that w25 retains the projected threshold."},
+ {"address": "0x83196a68", "bytes": "f503bda9",
+  "why": "FriendDialogPresenter.OnAddRecommendedUserId: save the presenter alongside x21 in the existing stack frame while the original method updates recommendations."},
+ {"address": "0x83196ae0", "bytes": "f503c3a883ffff17",
+  "why": "Restore the presenter in x0 and tail-call OnRefreshApproveListAccept. Offline friends accept immediately, so refresh the parent list and count after a successful request."}
 ]
