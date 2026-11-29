@@ -67,3 +67,72 @@ func TestInGameLogDownload(t *testing.T) {
 		t.Fatalf("unexpected ZIP entry count: %d", len(z.File))
 	}
 }
+
+func TestPreviousRunLogs(t *testing.T) {
+	root := t.TempDir()
+	write := func(name, text string) {
+		t.Helper()
+		file := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(name string) string {
+		b, _ := os.ReadFile(filepath.Join(root, name))
+		return string(b)
+	}
+	data, game := filepath.Join(root, "data"), filepath.Join(root, "game")
+	// The run that crashed, then two starts after it.
+	for name, text := range map[string]string{"data/server.log": "crashed", "data/player.log": "crashed", "data/last-update-error.log": "kept",
+		"data/update-error.txt": "kept", "data/launcher.json": "{}", "game/runtime.log": "crashed", "game/boundary.txt": "il2cpp_raise_exception",
+		"game/managed-profile.tsv": "kept"} {
+		write(name, text)
+	}
+	keepPreviousRun(data, game, filepath.Join(root, "missing"))
+	for _, name := range []string{"data/previous/server.log", "data/previous/player.log", "game/previous/runtime.log"} {
+		if read(name) != "crashed" {
+			t.Errorf("%s was not kept", name)
+		}
+	}
+	if read("game/previous/boundary.txt") != "il2cpp_raise_exception" || read("game/boundary.txt") != "" {
+		t.Error("the player's stop note did not move with its run")
+	}
+	for _, name := range []string{"data/last-update-error.log", "data/update-error.txt", "data/launcher.json", "game/managed-profile.tsv"} {
+		if read(name) == "" {
+			t.Errorf("%s moved", name)
+		}
+	}
+	if read("data/server.log") != "" {
+		t.Error("the old server log stayed in place")
+	}
+	// A folder with nothing new keeps the run it has.
+	keepPreviousRun(data, game)
+	if read("data/previous/server.log") != "crashed" {
+		t.Error("an empty start dropped the previous run")
+	}
+	write("data/server.log", "next")
+	keepPreviousRun(data, game)
+	if read("data/previous/server.log") != "next" || read("data/previous/player.log") != "" || read("game/previous/runtime.log") != "crashed" {
+		t.Error("previous does not hold exactly the last run of each folder")
+	}
+	var out bytes.Buffer
+	if err := writeLogArchive(&out, root); err != nil {
+		t.Fatal(err)
+	}
+	archive, err := zip.NewReader(bytes.NewReader(out.Bytes()), int64(out.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]bool{}
+	for _, file := range archive.File {
+		names[file.Name] = true
+	}
+	for _, name := range []string{"data/previous/server.log", "game/previous/runtime.log", "game/previous/boundary.txt"} {
+		if !names[name] {
+			t.Errorf("the export lacks %s: %v", name, names)
+		}
+	}
+}

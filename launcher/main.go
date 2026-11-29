@@ -258,6 +258,7 @@ var errReturnToLauncher = errors.New("return to the launcher after stopping the 
 func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, render string, desktop, fullscreen bool, setup *resourceWindow) (result error) {
 	// The Bunker's pages (Pod Programs) are served when the pods folder is there.
 	l := at(root)
+	keepPreviousRun(l.logFolders(root)...)
 	if err := installBundledNotices(root, assets); err != nil {
 		return err
 	}

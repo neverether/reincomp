@@ -15,7 +15,56 @@ import (
 
 var logFilename = regexp.MustCompile(`(?i)\.log(\.[0-9]+)?(\.gz)?$`)
 
+// The folder beside a run's logs that holds the run before it.
+const previousRun = "previous"
+
+// runLog reports the files one run of the game writes afresh: its logs and
+// the note the player leaves when it stops at a call it cannot make.
+func runLog(name string) bool {
+	return name == "boundary.txt" || logFilename.MatchString(name) && name != "last-update-error.log"
+}
+
+// keepPreviousRun moves the last run's logs into previous/ before a new run
+// overwrites them, so an export made after a crash and a restart still holds
+// the run that crashed. A folder with no logs yet keeps what it had.
+func keepPreviousRun(dirs ...string) {
+	for _, dir := range dirs {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		var logs []string
+		for _, entry := range entries {
+			if entry.Type().IsRegular() && runLog(entry.Name()) {
+				logs = append(logs, entry.Name())
+			}
+		}
+		if len(logs) == 0 {
+			continue
+		}
+		kept := filepath.Join(dir, previousRun)
+		if os.RemoveAll(kept) != nil || os.Mkdir(kept, 0o755) != nil {
+			continue
+		}
+		for _, name := range logs {
+			// A file something still holds open stays where it is.
+			os.Rename(filepath.Join(dir, name), filepath.Join(kept, name))
+		}
+	}
+}
+
+// logFolders are where a run's logs are, for keepPreviousRun.
+func (l layout) logFolders(root string) []string {
+	if l.linux {
+		return []string{l.data}
+	}
+	return []string{l.data, filepath.Join(root, "game")}
+}
+
 func diagnosticFile(dir, name string) bool {
+	if filepath.Base(dir) == previousRun {
+		return runLog(name)
+	}
 	if logFilename.MatchString(name) {
 		return true
 	}
@@ -43,9 +92,10 @@ func writeLogArchive(out io.Writer, root string) error {
 	}
 	defer install.Close()
 	z := zip.NewWriter(out)
-	dirs := []string{".", "logs", "data", "data/logs", "data/server", "data/pods", "data/pods/patcher", "game", "game/logs", "game/Crashes"}
+	dirs := []string{".", "logs", "data", "data/" + previousRun, "data/logs", "data/server", "data/pods", "data/pods/patcher",
+		"game", "game/" + previousRun, "game/logs", "game/Crashes"}
 	if linuxPlayer {
-		dirs = []string{".reincomp", ".reincomp/logs", ".reincomp/save", ".reincomp/pods", ".reincomp/pods/patcher"}
+		dirs = []string{".reincomp", ".reincomp/" + previousRun, ".reincomp/logs", ".reincomp/save", ".reincomp/pods", ".reincomp/pods/patcher"}
 	}
 	for _, dir := range dirs {
 		stat, err := install.Lstat(dir)
@@ -99,12 +149,14 @@ func writeLogArchive(out io.Writer, root string) error {
 	}
 	bunkerVersion, _, _ := strings.Cut(string(bunker), "\n")
 	if linuxPlayer {
-		if _, err = fmt.Fprintf(info, "reincomp %s (Linux)\n%s\nExported %s\n", version, strings.TrimSpace(bunkerVersion), time.Now().Format(time.RFC3339)); err != nil {
+		if _, err = fmt.Fprintf(info, "reincomp %s (Linux)\n%s\nExported %s\n\n"+
+			"The previous folder holds the logs of the run before this one.\n", version, strings.TrimSpace(bunkerVersion), time.Now().Format(time.RFC3339)); err != nil {
 			return err
 		}
 		return z.Close()
 	}
 	if _, err = fmt.Fprintf(info, "reincomp %s\n%s\nExported %s\n\n"+
+		"The previous folders (data/previous, game/previous) hold the logs of the run before this one.\n"+
 		"game/frame-state.log records frame timings and memory at five-second intervals during gameplay.\n"+
 		"Match memory and gpuMemory rows to timings by frame number. Memory is in MiB. -1 means unavailable.\n"+
 		"Compare GPU usage with its budget for the same adapter and segment. Local memory can be system RAM on integrated GPUs.\n",
