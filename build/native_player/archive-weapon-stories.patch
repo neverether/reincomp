@@ -86,3 +86,14 @@
    </details>
    {% endfor %}
    </div>
+--- a/archive/static/archive.css
++++ b/archive/static/archive.css
+@@ -24,3 +24,8 @@
+ details.fold { padding: 0 16px; }
++@media screen {
++  /* Filtering keeps previously opened stories expanded when the list returns. */
++  #weapons > details[open] { content-visibility: auto; contain-intrinsic-block-size: auto 44px; }
++}
++
+ details.fold > summary { font-family: var(--sans); font-size: 15px; font-weight: 700; letter-spacing: 0; text-transform: none; min-height: 44px; display: flex; align-items: center; }
+ details.fold[open] > summary { border-bottom: 1px solid var(--line); }
