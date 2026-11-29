@@ -323,6 +323,7 @@ def build_windows_server(go, source, work, destination, env):
         save.with_name('memoir_settings_snapshot.go'): NATIVE/'server/memoir_settings_snapshot.go',
         save.with_name('collection_snapshot_test.go'): NATIVE/'tests/collection_snapshot_test.go',
         octo: static_pages, octo.with_name('desktop_pages.go'): NATIVE/'server/desktop_pages.go',
+        octo.with_name('desktop_pages_test.go'): NATIVE/'tests/desktop_pages_test.go',
         notices: notice_pack, notices.with_name('notice_pack_path_test.go'): NATIVE/'tests/notice_pack_path_test.go',
         list_bin: resource_index, web.with_name('desktop_asset_file.go'): NATIVE/'server/desktop_asset_file.go',
         web.with_name('asset_index_test.go'): NATIVE/'tests/asset_index_test.go',

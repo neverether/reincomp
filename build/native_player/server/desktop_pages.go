@@ -1,12 +1,15 @@
 package service
 
 import (
+	"bytes"
 	"html/template"
 	"io"
 	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
+	"sync"
 )
 
 func serveDesktopContact(w http.ResponseWriter) {
@@ -32,7 +35,8 @@ var desktopLicensesPage = template.Must(template.New("licenses").Parse(`<!doctyp
 h1{font-size:1.4rem}details{border-top:1px solid #59564e;padding:.45rem 0}
 summary{cursor:pointer;overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-wrap:anywhere}
 </style></head><body><h1>Desktop software licenses</h1>
-{{range .}}<details><summary>{{.Name}}</summary><pre>{{.Text}}</pre></details>
+{{range .}}<details><summary>{{.Name}}</summary><pre>
+{{.Text}}</pre></details>
 {{else}}<p>The license files are missing from this installation.</p>{{end}}</body></html>`))
 
 func serveDesktopLicenses(w http.ResponseWriter) {
@@ -48,18 +52,17 @@ func serveDesktopLicenses(w http.ResponseWriter) {
 		return
 	}
 	defer root.Close()
+	writeDesktopLicenses(w, root.FS())
+}
 
-	var notices []struct{ Name, Text string }
-	files := root.FS()
+func writeDesktopLicenses(w http.ResponseWriter, files fs.FS) {
+	var names []string
 	for _, dir := range []string{"licenses", "pods/licenses"} {
 		err := fs.WalkDir(files, dir, func(path string, entry fs.DirEntry, err error) error {
 			if err != nil || !entry.Type().IsRegular() {
 				return err
 			}
-			body, err := fs.ReadFile(files, path)
-			if err == nil {
-				notices = append(notices, struct{ Name, Text string }{path, string(body)})
-			}
+			names = append(names, path)
 			return err
 		})
 		if err != nil && !os.IsNotExist(err) {
@@ -67,6 +70,29 @@ func serveDesktopLicenses(w http.ResponseWriter) {
 			return
 		}
 	}
+	type notice struct{ Name, Text string }
+	notices := make([]notice, len(names))
+	workers := min(6, len(names))
+	var reads sync.WaitGroup
+	for worker := range workers {
+		reads.Add(1)
+		go func() {
+			defer reads.Done()
+			for i := worker; i < len(names); i += workers {
+				body, err := fs.ReadFile(files, names[i])
+				if err == nil {
+					notices[i] = notice{names[i], string(body)}
+				}
+			}
+		}()
+	}
+	reads.Wait()
+	readable := slices.DeleteFunc(notices, func(n notice) bool { return n.Name == "" })
+	var page bytes.Buffer
+	if err := desktopLicensesPage.Execute(&page, readable); err != nil {
+		http.Error(w, "Cannot render the software licenses.", http.StatusInternalServerError)
+		return
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	desktopLicensesPage.Execute(w, notices)
+	page.WriteTo(w)
 }
