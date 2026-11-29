@@ -129,10 +129,10 @@ def prepare_windows_pod_files(pods, bunker):
         NATIVE/'summon-rate-settings.patch', NATIVE/'player-selection-snapshot.patch',
         NATIVE/'karma-ability-labels.patch', NATIVE/'story-jump-selection.patch',
         NATIVE/'display-settings-parser.patch', NATIVE/'language-pack-metadata.patch',
-        NATIVE/'calendar-schedule-data.patch', NATIVE/'archive-search.patch',
+        NATIVE/'calendar-schedule-data.patch', NATIVE/'archive-search.patch', NATIVE/'archive-templates.patch',
         cwd=app, env={**os.environ, 'GIT_CEILING_DIRECTORIES': str(app.resolve().parent)})
     shutil.copy2(NATIVE/'pod_file_cache.py', app)
-    shutil.copy2(NATIVE/'calendar_template_cache.py', app)
+    shutil.copy2(NATIVE/'pod_template_cache.py', app)
     shutil.copy2(NATIVE/'archive_search.py', app/'archive/search_index.py')
     shutil.copy2(NATIVE/'_calendar_update_choice.html', app/'web/templates')
     version = pods/'VERSION'
@@ -418,7 +418,7 @@ def prepare(a, folder, work, server, deps, pods, bunker, cxx):
         raise ValueError('Install Go or provide --go to compile the launcher, Bunker server and Archive helper')
     server_source = archive_server_source(a, bunker, work, go)
     prepare_windows_pod_files(folder/'pods',server_source.parent)
-    run(python, '-IB', folder/'pods/app/calendar_template_cache.py')
+    run(python, '-IB', folder/'pods/app/pod_template_cache.py')
     shutil.copy2(a.master, data/'original-master.bin.e')
     patched = work/MASTER
     run(python,'-I','-X','utf8',folder/'pods/app/patcher/patch_masterdata.py','--input',a.master,'--output',patched)

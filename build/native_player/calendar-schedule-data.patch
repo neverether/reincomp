@@ -61,14 +61,14 @@
 
  from web import config
 +import pod_file_cache
-+from calendar_template_cache import CalendarTemplateCache
++from pod_template_cache import PodTemplateCache
  import android_patcher as patcher
  import android_runtime as runtime
  from archive.schedule import ART_TITLES
 
  router = APIRouter()
  templates = Jinja2Templates(directory=str(config.ROOT / "web" / "templates"))
-+templates.env.bytecode_cache = CalendarTemplateCache()
++templates.env.bytecode_cache = PodTemplateCache("calendar-templates")
  import bunker_text  # noqa: E402
  from bunker_text import t, t_count  # noqa: E402
  bunker_text.install(templates)  # Bunker's own text, in the chosen language
