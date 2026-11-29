@@ -62,6 +62,9 @@ def prepare(args):
         for name in ('resource-setup.html','resource-setup.css','resource_setup.py','package_assets.py','desktop_shader.py',
                      'desktop_bundles.py','desktop_display.py','desktop_services.py','header_emblem.py','octo_cache.py'):
             members['game/'+name] = NATIVE/name
+        common_strings = work/'unity-common-strings.json'
+        release.run(args.release/'pods/python/python.exe', '-IB', NATIVE/'prepare-common-strings.py', common_strings)
+        members['game/unity-common-strings.json'] = common_strings
         members['game/bunker_icon.py'] = args.bunker/'android/tools/bunker_icon.py'
         members['game/resource-window.exe'] = args.window
         members['game/archive-media.exe'] = args.archive
