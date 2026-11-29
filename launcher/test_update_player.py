@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
+import os
 from pathlib import Path
 import queue
 import sys
@@ -13,7 +14,32 @@ from unittest.mock import patch
 import urllib.request
 from urllib.parse import urlsplit
 
-from update_player import browser_job, rebuild
+from update_player import apply_update, browser_job, rebuild
+
+
+@unittest.skipUnless(sys.platform == "win32", "requires Windows file sharing")
+class InstallUpdateTest(unittest.TestCase):
+    def test_temporary_lock_on_old_player(self):
+        with tempfile.TemporaryDirectory() as directory:
+            stage = Path(directory) / "player.new"
+            exe = Path(directory) / "player.exe"
+            exe.write_bytes(b"installed")
+            stage.write_bytes(b"verified update")
+            digest = hashlib.sha256(stage.read_bytes()).hexdigest()
+            replace = os.replace
+            with exe.open("rb") as held:
+                def release_after_first_attempt(source, target):
+                    try:
+                        replace(source, target)
+                    except PermissionError:
+                        held.close()
+                        raise
+
+                with patch("update_player.os.replace", side_effect=release_after_first_attempt), \
+                     patch("update_player.subprocess.Popen") as restart:
+                    apply_update(stage, exe, digest, 0, [])
+            self.assertEqual(exe.read_bytes(), b"verified update")
+            restart.assert_called_once_with([exe], cwd=exe.parent)
 
 
 class LauncherWebViewTest(unittest.TestCase):

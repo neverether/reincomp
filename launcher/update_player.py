@@ -274,7 +274,21 @@ def apply_update(stage, exe, digest, parent, args):
     with stage.open("rb") as f:
         if hashlib.file_digest(f, "sha256").hexdigest() != digest:
             raise ValueError("The staged game update changed")
-    os.replace(stage, exe)
+    # Windows can keep the image mapped briefly after its process has exited.
+    deadline = time.monotonic() + 10
+    while True:
+        try:
+            os.replace(stage, exe)
+            break
+        except OSError as error:
+            if getattr(error, "winerror", None) not in (5, 32, 33):
+                raise
+            if time.monotonic() >= deadline:
+                raise PermissionError(
+                    f"Windows could not replace {exe.name}. Close other copies of the player "
+                    "and check that you can write to its folder before retrying the update."
+                ) from error
+            time.sleep(.25)
     if stage.parent.parent == exe.parent and stage.parent.name.startswith(".bunker-update-"):
         with contextlib.suppress(OSError):
             stage.parent.rmdir()
