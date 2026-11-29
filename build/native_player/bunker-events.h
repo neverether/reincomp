@@ -7,17 +7,7 @@ extern "C" Memory *sub_83291fb4(State &,addr_t,Memory *);
 extern "C" Memory *sub_82b01eb0(State &,addr_t,Memory *);
 extern "C" Memory *sub_830ce360(State &,addr_t,Memory *);
 extern "C" Memory *sub_8281dbe0(State &,addr_t,Memory *);
-extern "C" Memory *sub_8281efb4(State &,addr_t,Memory *);
 extern "C" Memory *sub_840fce24(State &,addr_t,Memory *);
-
-static Memory *completeQueuedTask(State &s,Memory *memory,addr_t task,addr_t awaiter){
-    const int32_t completed=-2,emptyAwaiter=0;
-    recomp::WriteGuestMemory(awaiter,&emptyAwaiter,sizeof(emptyAwaiter));
-    recomp::WriteGuestMemory(task,&completed,sizeof(completed));
-    s.gpr.x0.qword=task+8; // AsyncUniTaskMethodBuilder.SetResult()
-    s.gpr.x1.qword=0;
-    return sub_840fce24(s,0x840fce24,memory);
-}
 
 static Memory *resumePicturebookForceIdle(State &s,addr_t pc,Memory *memory){
     using field_metadata::read;
@@ -33,25 +23,15 @@ static Memory *resumePicturebookForceIdle(State &s,addr_t pc,Memory *memory){
         if(director && !nativeUnityObjectAlive(reinterpret_cast<const void *>(director))){
             // The scene unloaded while this task was queued. Finish exactly as
             // its cancellation branch does, before reading time or idling the actor.
-            return completeQueuedTask(s,memory,task,task+0x38);
+            const int32_t completed=-2,emptyAwaiter=0;
+            recomp::WriteGuestMemory(task+0x38,&emptyAwaiter,sizeof(emptyAwaiter));
+            recomp::WriteGuestMemory(task,&completed,sizeof(completed));
+            s.gpr.x0.qword=task+8; // AsyncUniTaskMethodBuilder.SetResult()
+            s.gpr.x1.qword=0;
+            return sub_840fce24(s,0x840fce24,memory);
         }
     }
     return sub_8281dbe0(s,pc,memory);
-}
-
-static Memory *resumeRandomAnimationWait(State &s,addr_t pc,Memory *memory){
-    using field_metadata::read;
-    const auto runner=s.gpr.x0.qword;
-    const auto task=runner?runner+0x10:0;
-    if(task && read<int32_t>(task)==0){
-        // RandomAnimationPlayer.WaitAnimationAsync polls its Animator before
-        // checking cancellation. The field can unload during that frame's yield.
-        const auto player=read<addr_t>(task+0x18);
-        const auto animator=player?read<addr_t>(player+0x40):0;
-        if(animator && !nativeUnityObjectAlive(reinterpret_cast<const void *>(animator)))
-            return completeQueuedTask(s,memory,task,task+0x28);
-    }
-    return sub_8281efb4(s,pc,memory);
 }
 
 static Memory *actorCollider(State &s,addr_t pc,Memory *memory){
@@ -178,7 +158,6 @@ static void updateStay(State &s){
 }
 static void install(){
     recomp::AddGuestDirectEntry(0x8281dbe0,resumePicturebookForceIdle);
-    recomp::AddGuestDirectEntry(0x8281efb4,resumeRandomAnimationWait);
     recomp::AddGuestDirectEntry(0x830ce360,actorCollider);
     recomp::AddGuestDirectEntry(0x83291fb4,showRoulette);
     recomp::AddGuestDirectEntry(0x82b01eb0,showTimetable);
