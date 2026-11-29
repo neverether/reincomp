@@ -1,0 +1,125 @@
+--- a/archive/content.py
++++ b/archive/content.py
+@@ -127,6 +127,9 @@
+         # The builder publishes by replacement. A live WAL can also hold committed changes.
+         return version(self.db_path), version(self.wal_path)
+ 
++    def localized_index_version(self):
++        return self._index_version(), text_revision()
++
+     @contextlib.contextmanager
+     def db(self):
+         """A read-only connection, closed when the block ends."""
+@@ -310,7 +313,7 @@
+             weapon["stories"] = [stories[i] for i in sorted(stories)]
+         return ordered
+ 
+-    @memo(version=lambda self: (self._index_version(), text_revision()))
++    @memo(version=localized_index_version)
+     def _formatted_weapon_stories(self) -> list[dict]:
+         weapons = self._weapon_stories()
+         labels = {}
+@@ -368,7 +371,7 @@
+                 return costume
+         return t("archive.characters.unnamed")
+ 
+-    @memo(version=lambda self: (self._index_version(), text_revision()))
++    @memo(version=localized_index_version)
+     def formatted_reports(self) -> list[dict]:
+         # Report bodies reflow across hundreds of pages of text. Keep the formatted
+         # copy for this index and language alongside the Archive that owns it.
+@@ -467,7 +470,7 @@
+         name = re.sub(r"_(?:(?:en|ja|ko)voice_(?:en|ja|ko)text|en|ja|ko)$", "", name)
+         return re.sub(r"^mmmm", "mm", name)
+ 
+-    @memo(version=lambda self: (self._index_version(), text_revision()))
++    @memo(version=localized_index_version)
+     def movies(self) -> list[dict]:
+         """Each season's Library cutscenes and story scenes, the title-screen movies, then the clips the game's
+         announcements played (summons, new areas, anniversaries) by year, titled by their caption."""
+@@ -647,7 +650,12 @@
+                 {"part": r["part"], "path": r["path"]})
+ 
+         first, names = {}, {}
+-        section_name = lambda index: names.setdefault(index, self.music_section(index))  # noqa: E731
++
++        def section_name(index):
++            if index not in names:
++                names[index] = self.music_section(index)
++            return names[index]
++
+         for r in uses:
+             track, place = tracks.get(r["track"]), said(r["place"])
+             if not track or place in track["places"]:
+--- a/archive/app.py
++++ b/archive/app.py
+@@ -3,6 +3,7 @@
+ 
+ import hashlib
+ import threading
++from functools import lru_cache
+ from pathlib import Path
+ 
+ from fastapi import FastAPI, HTTPException, Request
+@@ -385,10 +386,15 @@
+             raise HTTPException(422, str(exc))
+         return FileResponse(png, media_type="image/png", headers=CACHED)
+ 
++    @lru_cache(maxsize=1)
++    def music_tracks(version):
++        # Track buttons and locations depend only on the current index and language.
++        return templates.get_template("_music_tracks.html").render(groups=archive.music())
++
+     @app.get("/music")
+     def music(request: Request):
+         need_index(request)
+-        return page(request, "music.html", "music", groups=archive.music())
++        return page(request, "music.html", "music", tracks=music_tracks(archive.localized_index_version()))
+ 
+     @app.get("/media/audio/{path:path}")
+     def audio_file(path: str):
+--- a/archive/templates/music.html
++++ b/archive/templates/music.html
+@@ -1,22 +1,7 @@
+ {% extends "base.html" %}
+ {% block content %}
+ <h1>{{ t("archive.menu.music") }}</h1>
+-<div id="tracks">
+-{% for section in groups %}
+-<details class="panel fold movies"{% if loop.first %} open{% endif %}>
+-  <summary>{{ section.name }}&nbsp;<span class="note">· {{ t_count("archive.music.track_count", section.tracks|length) }}</span></summary>
+-  <div class="tool-grid tracks">
+-    {% for track in section.tracks %}
+-    <div class="track">
+-      <strong>{{ t("archive.music.track", n=track.track) }}</strong>
+-      {% if track.places %}<span class="note where">{{ track.places[0] }}{% if track.places|length > 1 %} · <button type="button" class="link places" data-track="{{ track.track }}" data-where="{{ track.where|tojson|forceescape }}">{{ t_count("archive.music.other_places", track.places|length - 1) }}</button>{% endif %}</span>{% endif %}
+-      <span class="parts">{% for p in track.parts %}<button type="button" class="chip" data-src="{{ snd(p.path) }}" data-title="{{ t("archive.music.track_part", n=track.track, part=p.part) if track.parts|length > 1 else t("archive.music.track", n=track.track) }}">{% if track.parts|length > 1 %}{{ t("archive.music.part", n=p.part) }}{% else %}{{ t("archive.music.play") }}{% endif %}</button>{% endfor %}</span>
+-    </div>
+-    {% endfor %}
+-  </div>
+-</details>
+-{% endfor %}
+-</div>
++{{ tracks|safe }}
+ {% endblock %}
+ {% block footer %}
+ <dialog class="panel places-dialog" id="places" aria-labelledby="places-title">
+--- /dev/null
++++ b/archive/templates/_music_tracks.html
+@@ -0,0 +1,16 @@
++<div id="tracks">
++{% for section in groups %}
++<details class="panel fold movies"{% if loop.first %} open{% endif %}>
++  <summary>{{ section.name }}&nbsp;<span class="note">· {{ t_count("archive.music.track_count", section.tracks|length) }}</span></summary>
++  <div class="tool-grid tracks">
++    {% for track in section.tracks %}
++    <div class="track">
++      <strong>{{ t("archive.music.track", n=track.track) }}</strong>
++      {% if track.places %}<span class="note where">{{ track.places[0] }}{% if track.places|length > 1 %} · <button type="button" class="link places" data-track="{{ track.track }}" data-where="{{ track.where|tojson|forceescape }}">{{ t_count("archive.music.other_places", track.places|length - 1) }}</button>{% endif %}</span>{% endif %}
++      <span class="parts">{% for p in track.parts %}<button type="button" class="chip" data-src="{{ snd(p.path) }}" data-title="{{ t("archive.music.track_part", n=track.track, part=p.part) if track.parts|length > 1 else t("archive.music.track", n=track.track) }}">{% if track.parts|length > 1 %}{{ t("archive.music.part", n=p.part) }}{% else %}{{ t("archive.music.play") }}{% endif %}</button>{% endfor %}</span>
++    </div>
++    {% endfor %}
++  </div>
++</details>
++{% endfor %}
++</div>
