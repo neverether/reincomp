@@ -1455,12 +1455,13 @@ int main(int argc,char **argv){
         struct ProfileScope{bool on;std::string &key;std::chrono::steady_clock::time_point &start;~ProfileScope(){if(on)WaitProfileRecord(std::move(key),uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-start).count()));}}profile_scope{profile_wait,profile_key,profile_start};
         // Dispatch the existing checked provider. No nested Runtime::Run or
         // new guest State is introduced; original arguments/results survive.
+        const auto dispatch = [&]{runtime.Dispatch(s,actual,nullptr);};
 #if defined(BUNKER_GAME_COLLECTOR_DELIVERY) && BUNKER_GAME_COLLECTOR_DELIVERY
-        if(main_collector&&main_collector->OwnsCurrentThread())main_collector->WithWait(identity,s,[&]{runtime.Dispatch(s,actual,nullptr);});else
-        if(worker_collector&&worker_collector->OwnsCurrentThread())worker_collector->WithWait(identity,s,[&]{runtime.Dispatch(s,actual,nullptr);});else
-        if(collector)collector->WithWait(identity,s,[&]{runtime.Dispatch(s,actual,nullptr);});else
+        if(main_collector&&main_collector->OwnsCurrentThread())main_collector->WithWait(identity,s,dispatch);else
+        if(worker_collector&&worker_collector->OwnsCurrentThread())worker_collector->WithWait(identity,s,dispatch);else
+        if(collector)collector->WithWait(identity,s,dispatch);else
 #endif
-        runtime.Dispatch(s,actual,nullptr);
+        dispatch();
         if(token)GameWorkerObservation::Wait("RETURN",identity.c_str(),s);
         if(observe_main)ObserveFourthFrameWait("RETURN",identity.c_str(),main_sequence,s);
       });

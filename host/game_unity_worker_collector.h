@@ -291,7 +291,8 @@ class GameUnityWorkerCollector {
     }
     auto *state=recomp::CurrentExecutionState();Check(delivery.signal==24,"nested signal is not restart24");NestedSuspend(*owner,*state);owner->depth=2;auto result=owner->delivery->Deliver(delivery);owner->depth=1;return result;
   }
-  void WithWait(const std::string&name,State&state,const std::function<void()>&invoke){auto *owner=Current();Check(owner&&owner->live,"wait has no worker lifetime");Where where(*owner,name,state);if(name=="sigsuspend"){NestedSuspend(*owner,state);invoke();return;}Check(!owner->depth,"unqualified provider inside active worker collector frame");invoke();}
+  template<class Invoke>
+  void WithWait(const std::string&name,State&state,const Invoke &invoke){auto *owner=Current();Check(owner&&owner->live,"wait has no worker lifetime");Where where(*owner,name,state);if(name=="sigsuspend"){NestedSuspend(*owner,state);invoke();return;}Check(!owner->depth,"unqualified provider inside active worker collector frame");invoke();}
   void BeforeNonlocal(){auto *owner=Current();Check(!owner||!owner->depth,"nonlocal transfer inside active worker collector frame");}
   void BeforePost(const State&state){
     auto *owner=Current();if(!owner||!owner->depth)return;

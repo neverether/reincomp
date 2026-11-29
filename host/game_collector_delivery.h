@@ -378,11 +378,13 @@ class GameCollectorDelivery {
       char text[160];std::snprintf(text,sizeof text,"%s LR=%#llx X0=%#llx",name,(unsigned long long)slot.lr.load(),(unsigned long long)slot.x0.load());return text;}
     return "none (running guest code or an unhooked import)";
   }
-  void WithWait(const std::string &name,State &state,const std::function<void()> &invoke){
+  template<class Invoke>
+  void WithWait(const std::string &name,State &state,const Invoke &invoke){
     ActiveWaitScope scope{EnterActiveWait(name,state)};
     WithWaitInner(name,state,invoke);
   }
-  void WithWaitInner(const std::string &name,State &state,const std::function<void()> &invoke){
+  template<class Invoke>
+  void WithWaitInner(const std::string &name,State &state,const Invoke &invoke){
     auto *owner=Current();
     if(owner&&owner->socket_wait.load()&&name=="sigsuspend"){NestedSuspend(*owner,state);invoke();return;}
     if(owner&&owner->role==Role::managed_worker&&!owner->socket_wait.load()&&!owner->depth){
