@@ -39,6 +39,10 @@
 
 std::function<void(State &)> bindUnityMethod(const char *, void *, unsigned assetPort,const std::filesystem::path &);
 void installLinuxOctoDownloads(const unsigned &portOffset);
+void installLinuxGamePages(BunkerViewLink &view,const unsigned &portOffset);
+void deliverLinuxGamePages();
+void applyLinuxDisplay();
+std::function<void(State &)> bindLinuxGamePages(std::string_view name,void *fn);
 void installLinuxMoviePlayer(const std::filesystem::path &streamingAssets);
 extern "C" void *il2cpp_string_new(const char *);
 std::unique_ptr<bunker::windows::FirebaseAppService> linuxFirebase(
@@ -162,6 +166,7 @@ class Assembly {
     LinuxLiveness liveness;
     LinuxAssetBundles bundles;
     LinuxDesktopInput input;
+    BunkerViewLink bunkerView{BunkerViewLink::fromEnvironment()};
     unsigned bunkerOffset=0;
     std::filesystem::path streamingAssets;
     std::unique_ptr<bunker::windows::FirebaseAppService> firebase;
@@ -220,6 +225,7 @@ class Assembly {
                 return engine.at(key).native;
             });
             if (!slot.call) slot.call=input.bind(name,fn);
+            if (!slot.call) slot.call=bindLinuxGamePages(name,fn);
             if (!slot.call && fn) slot.call=bindUnityMethod(name,fn,8080+bunkerOffset,streamingAssets);
             if (!slot.native) ++numBindings;
             if (!fn) --numBindings;
@@ -236,6 +242,8 @@ class Assembly {
 public:
     Assembly() : libc([this](addr_t pc,const std::vector<addr_t> &args){return runCallback(pc,args);}) {
         runtime.AddTraces(linux_game_traces, linux_game_trace_count);
+        input.attach(&bunkerView);
+        input.onFrame=[]{ deliverLinuxGamePages(); applyLinuxDisplay(); };
         liveness.install([this](Callback callback){ return bind(std::move(callback)); });
         static const char *const names[] = {
 #include "engine-names.inc"
@@ -266,6 +274,7 @@ public:
         bunker::windows::absent_sdks::Call()=[this](addr_t pc,const std::vector<addr_t> &args){return runCallback(pc,args);};
         bunker::windows::absent_sdks::AddOverrides(bunker::windows::absent_sdks::DeviceReport::Unavailable);
         installLinuxOctoDownloads(bunkerOffset);
+        installLinuxGamePages(bunkerView,bunkerOffset);
         installLinuxMoviePlayer(streamingAssets);
         // The original locale code obtains its IANA identifier via java.util.TimeZone.
         recomp::AddGuestOverride(0x853f4d84, [](State &s){
