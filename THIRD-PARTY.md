@@ -65,6 +65,44 @@ the Windows executable.
 - The Firebase and gRPC DLLs need the Microsoft Visual C++ runtime, which is
   not shipped: it comes with Windows updates or Microsoft's redistributable.
 
+## The Linux runtime's `webkit` folder
+
+`build/linux_player/bundle_webkit.py` makes it on Ubuntu 24.04; nothing in it comes from
+the game. Every file is copied unchanged from an Ubuntu 24.04 package, except
+`libwebkit2gtk-4.1.so.0`, in which the folder WebKit starts its helper programs from is
+rewritten to one beside the library (same length, no other byte changes). The script
+copies each package's Debian `copyright` file to `webkit/licenses/<package>.txt` and
+writes `webkit/licenses/README.txt`: the package, its version, its source package and
+the files taken from it. The sources are Ubuntu's, at those versions
+(`https://launchpad.net/ubuntu/+source/<source>`). The libraries are separate shared
+objects that `bunker-window` loads at run time, so a player can replace any of them.
+
+| Part | Files | License |
+|---|---|---|
+| WebKitGTK 2.52.6 | `libwebkit2gtk-4.1.so.0`, `libjavascriptcoregtk-4.1.so.0`, `WebKitWebProcess`, `WebKitNetworkProcess`, `WebKitGPUProcess`, `libwebkit2gtkinjectedbundle.so` | LGPL-2.1-or-later and BSD-2-Clause, with the licenses of the parts built into it (ANGLE, Skia, libwebrtc pieces and others, all listed in its copyright file) |
+| GTK 3.24.41, GLib 2.80, Pango 1.52, ATK and AT-SPI 2.52, gdk-pixbuf 2.42, libsoup 3.4, glib-networking 2.80, libsecret, libgudev, libmanette, enchant, libthai, libdatrie | `libgtk-3.so.0`, `libgdk-3.so.0`, `libglib-2.0.so.0`, `libgio-2.0.so.0`, `libgobject-2.0.so.0`, `libgmodule-2.0.so.0`, `libpango*.so.0`, `libatk*.so.0`, `libatspi.so.0`, `libgdk_pixbuf-2.0.so.0`, `libsoup-3.0.so.0`, `gio/modules/libgiognutls.so`, … | LGPL-2.1-or-later (LGPL-2.0-or-later for some) |
+| Cairo 1.18, pixman | `libcairo.so.2`, `libcairo-gobject.so.2`, `libpixman-1.so.0` | LGPL-2.1 or MPL-1.1 (Cairo); MIT (pixman) |
+| GStreamer 1.24 core and base libraries, Orc | `libgstreamer-1.0.so.0`, `libgst*-1.0.so.0`, `liborc-0.4.so.0` | LGPL-2.1-or-later; BSD (Orc). No plugins are shipped |
+| ICU 74.2, harfbuzz-icu, Graphite | `libicudata.so.74`, `libicui18n.so.74`, `libicuuc.so.74`, `libharfbuzz-icu.so.0`, `libgraphite2.so.3` | Unicode License (ICU); MIT (HarfBuzz); LGPL-2.1-or-later or MPL (Graphite) |
+| GnuTLS 3.8, Nettle 3.9, GMP 6.3, libtasn1, libidn2, libunistring, p11-kit, libgcrypt, libgpg-error | `libgnutls.so.30`, `libnettle.so.8`, `libhogweed.so.6`, `libgmp.so.10`, … | LGPL-2.1-or-later (GnuTLS, libtasn1, libgcrypt, libgpg-error); LGPL-3.0-or-later or GPL-2.0-or-later (Nettle, GMP, libidn2, libunistring); BSD-3-Clause (p11-kit) |
+| libxml2, libxslt, SQLite, libpsl, nghttp2, Brotli, lcms2, libepoxy, libglvnd (GLES entry points), libxkbcommon, the X11 extension and Wayland libraries, libunwind, libbsd, libmd | `libxml2.so.2`, `libxslt.so.1`, `libsqlite3.so.0`, `libGLESv2.so.2`, `libXi.so.6`, … | MIT, BSD or public domain, each as its copyright file states |
+| libjpeg-turbo, libpng, libwebp | `libjpeg.so.8`, `libpng16.so.16`, `libwebp*.so.*`, `libsharpyuv.so.0` | IJG and BSD-3-Clause; libpng license; BSD-3-Clause |
+| systemd libraries, util-linux libraries, elfutils, D-Bus, MIT Kerberos, libselinux, libseccomp, libcap, keyutils, e2fsprogs' libcom_err, xz, lz4, bzip2, PCRE2, Hyphen | `libsystemd.so.0`, `libudev.so.1`, `libmount.so.1`, `libblkid.so.1`, `libdw.so.1`, `libelf.so.1`, `libdbus-1.so.3`, `libkrb5*.so.*`, `libgssapi_krb5.so.2`, … | LGPL-2.1-or-later (systemd, util-linux, libseccomp, keyutils); LGPL-3.0-or-later or GPL-2.0-or-later (elfutils); AFL-2.1 or GPL-2.0-or-later (D-Bus); MIT (Kerberos, libcom_err); BSD-3-Clause or GPL-2.0 (libcap); GPL/LGPL/MPL tri-license (Hyphen); public domain, BSD or MIT for the rest |
+
+`bunker-window` itself (`build/linux_player/bunker_window/`) is this project's code. Its
+starter is linked statically with the GNU C Library (LGPL-2.1-or-later): it uses nothing
+but `libc.a`, and its source and build command (`build.sh`) are in this repository, which
+is what relinking it with another C library needs.
+
+## Still to check (add to the list)
+
+- The table above summarises 91 `copyright` files; the folder that ships is the
+  authority. Read the WebKitGTK one before the first release: it names every embedded
+  component and none may be left out of the shipped `licenses/` folder.
+- LGPL asks for the source of the exact library versions, or a written offer for it. The
+  README names Ubuntu's source packages and versions; decide whether a link is enough for
+  this project or the source archives should be mirrored beside the release.
+
 ## Not shipped
 
 The game APK, its libraries (`libil2cpp.so`, `libunity.so`), its data and the
