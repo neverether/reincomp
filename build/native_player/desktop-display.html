@@ -50,17 +50,18 @@
       })();
     </script>
     {% endif %}
-    <p>Window mode and resolution apply when you save. Other settings apply on the next launch.</p>
+    <p>{% if linux %}Changes apply when you save.{% else %}Window mode and resolution apply when you save. Other settings apply on the next launch.{% endif %}</p>
   </div>
   <h2 class="bracket-header" data-toc>{{ t("pods.display.frame_rate") }}</h2>
   <div class="panel">
     {{ choice("fps", "pods.display.frame_rate", fps) }}
-    {{ choice("idle", "pods.display.idle", idle) }}
+    {% if not linux %}{{ choice("idle", "pods.display.idle", idle) }}{% endif %}
   </div>
   <h2 class="bracket-header" data-toc>{{ t("pods.display.effects") }}</h2>
   <div class="panel">
     {{ choice("textures", "pods.display.textures", textures) }}
-    {% for name in ("shadows", "reflections", "bloom") %}{{ choice(name, "pods.display." + name, effects) }}{% endfor %}
+    {% if linux %}<p>The Linux player does not yet have the idle frame rate or the shadow, reflection and bloom switches.</p>
+    {% else %}{% for name in ("shadows", "reflections", "bloom") %}{{ choice(name, "pods.display." + name, effects) }}{% endfor %}{% endif %}
   </div>
   <div class="actions"><button type="submit">{{ t("common.save") }}</button></div>
 </form>

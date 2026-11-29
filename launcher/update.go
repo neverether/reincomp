@@ -27,6 +27,9 @@ var updatePageURL = regexp.MustCompile(`^http://127\.0\.0\.1:[0-9]{1,5}/[a-f0-9]
 
 type windowsRelease struct {
 	Version, Bunker, Runtime, Executable string
+	// Linux: the runtime archive, whose digest is in both Runtime and Executable.
+	Asset string
+	Size  int64
 }
 
 func (r windowsRelease) installable() bool {
@@ -53,6 +56,14 @@ func newerVersion(next, current string) bool {
 
 func latestWindowsRelease(ctx context.Context) (windowsRelease, error) {
 	return checkWindowsRelease(ctx, version, &http.Client{Timeout: 5 * time.Second})
+}
+
+// latestRelease is the newest release this installation could move to.
+func latestRelease(ctx context.Context) (windowsRelease, error) {
+	if linuxPlayer {
+		return checkLinuxRelease(ctx, version, &http.Client{Timeout: 5 * time.Second})
+	}
+	return latestWindowsRelease(ctx)
 }
 
 func readReleaseJSON(ctx context.Context, client *http.Client, url string, value any, digest string) error {
@@ -158,15 +169,23 @@ func (w *resourceWindow) installUpdate(ctx context.Context, root, exe string, up
 		if err != nil {
 			err = fmt.Errorf("Lunar Tear exited with an error: %w. See server.log", err)
 		}
-		if update.playerExit != nil {
+		// The Linux launcher closes the game with a signal, which is not a failure.
+		if update.playerExit != nil && !linuxPlayer {
 			err = errors.Join(fmt.Errorf("the game exited with an error: %w. See game.log", update.playerExit), err)
 		}
 	}
 	if err == nil && ctx.Err() == nil {
 		w.mu.Lock()
 		w.status = "Preparing Windows update…"
+		if linuxPlayer {
+			w.status = "Preparing the update…"
+		}
 		w.mu.Unlock()
-		err = w.startPlayerUpdate(ctx, root, exe, update)
+		if linuxPlayer {
+			err = linuxUpdate(ctx, root, update.release, func(s string) { w.mu.Lock(); w.status = s; w.mu.Unlock() })
+		} else {
+			err = w.startPlayerUpdate(ctx, root, exe, update)
+		}
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -179,6 +198,7 @@ func (w *resourceWindow) installUpdate(ctx context.Context, root, exe string, up
 		return
 	}
 	w.status = "Restarting into the updated player…"
+	linuxRestart.Store(linuxPlayer)
 	close(w.restart)
 }
 

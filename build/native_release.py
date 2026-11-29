@@ -140,7 +140,11 @@ def prepare_windows_pod_files(pods, bunker):
             updated = updated.replace(original, writable)
         if source != updated:
             path.write_text(updated, encoding='utf-8')
+    add_desktop_pages(app)
 
+
+def add_desktop_pages(app):
+    """Give Pod Programs the desktop Display page and its links to the Archive."""
     templates = app/'web/templates'
     shutil.copy2(NATIVE/'desktop-display.html', templates)
     base = templates/'base.html'
@@ -205,7 +209,8 @@ def windows_archive_overlay(source, work, extra=None):
     # the Archive helper's resumable HTTP imports.
     archive = (source/'mobile/archive.go').resolve()
     checked = patched_go_file(archive, NATIVE/'windows-resource-import.patch', work/'import-overlay')
-    replacements = {archive: checked, archive.with_name('resource_workers_windows.go'): NATIVE/'resource_workers.go', **(extra or {})}
+    replacements = {archive: checked, archive.with_name('resource_workers_windows.go'): NATIVE/'resource_workers.go',
+                    archive.with_name('resource_memory_windows.go'): NATIVE/'resource_memory_windows.go', **(extra or {})}
     overlay = (work/('windows-server-overlay.json' if extra else 'windows-archive-overlay.json')).resolve()
     overlay.write_text(json.dumps({'Replace': {str(k): str(v) for k,v in replacements.items()}}), encoding='utf-8')
     return overlay

@@ -64,6 +64,9 @@ jobs:
           test -z "$(gofmt -l .)"
           GOOS=windows GOARCH=amd64 go vet .
           GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o ../out/reincomp.exe .
+          GOOS=linux GOARCH=amd64 go vet .
+          GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o ../out/launcher .
+          go test .
 
   tools:
     name: Python tools parse

@@ -63,6 +63,13 @@ var libraries = []string{"libil2cpp.so", "libunity.so"}
 const masterName = "20240404193219.bin.e"
 
 func main() {
+	if linuxPlayer {
+		if e := linuxMain(os.Args[1:]); e != nil {
+			fmt.Fprintln(os.Stderr, e.Error())
+			os.Exit(1)
+		}
+		return
+	}
 	assets := flag.String("assets", "", "folder with the imported game files the server serves (default: data/assets)")
 	fps := flag.String("fps", "", "frame rate target: a number or game (default: Bunker Display, otherwise 144 on the Windows player)")
 	render := flag.String("render", "", "render size, such as 3840x2160 (default: the window's)")
@@ -153,11 +160,6 @@ func run(root, resourceDir, assets, fps, render string, prepareOnly, fullscreen,
 		assets = locateResources(root, resourceDir)
 	}
 	var setup *resourceWindow
-	defer func() {
-		if setup != nil {
-			setup.close()
-		}
-	}()
 	view := filepath.Join(data, "bunker-view.json")
 	os.Remove(view)
 	readyFiles := resourcesReady(assets)
@@ -187,7 +189,18 @@ func run(root, resourceDir, assets, fps, render string, prepareOnly, fullscreen,
 			return e
 		}
 	}
+	return playSessions(root, data, assets, game, server, view, native, apk, fps, render, desktop, fullscreen, setup)
+}
 
+// playSessions serves and plays until the game or the launcher window closes.
+// Stopping Lunar Tear from the launcher ends one session and waits for the next.
+func playSessions(root, data, assets, game, server, view, native, apk, fps, render string, desktop, fullscreen bool, setup *resourceWindow) error {
+	var e error
+	defer func() {
+		if setup != nil {
+			setup.close()
+		}
+	}()
 	for {
 		if setup != nil {
 			select {
@@ -209,6 +222,14 @@ func run(root, resourceDir, assets, fps, render string, prepareOnly, fullscreen,
 			errors.As(err, &update)
 			if setup != nil {
 				setup.close()
+				setup = nil
+			}
+			if linuxPlayer && !regularFile(at(root).window) {
+				// Without the window helper there is no launcher to return to.
+				if update != nil {
+					return linuxTerminalUpdate(root, update)
+				}
+				return nil
 			}
 			setup, e = startLauncher(root, server, assets, "", "", resourcesReady(assets), false, update)
 			if e != nil {
@@ -236,10 +257,11 @@ var errReturnToLauncher = errors.New("return to the launcher after stopping the 
 
 func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, render string, desktop, fullscreen bool, setup *resourceWindow) (result error) {
 	// The Bunker's pages (Pod Programs) are served when the pods folder is there.
+	l := at(root)
 	if err := installBundledNotices(root, assets); err != nil {
 		return err
 	}
-	pods := filepath.Join(root, "pods")
+	pods := l.pods
 	if _, e := os.Stat(filepath.Join(pods, "app", "desktop_runtime.py")); e != nil {
 		if desktop {
 			return errors.New("The packaged Bunker pages are missing.")
@@ -252,8 +274,15 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 	if desktop {
 		assetPort = readLauncherPreferences(data).AssetPort
 	}
+	if override, ok := os.LookupEnv("REINCOMP_BUNKER_PORT_OFFSET"); ok && l.linux {
+		offset, err := strconv.Atoi(override)
+		if err != nil || !validAssetPort(baseAssetPort+offset) {
+			return errors.New("Invalid Bunker port offset")
+		}
+		assetPort = baseAssetPort + offset
+	}
 	portOffset := strconv.Itoa(assetPort - baseAssetPort)
-	serve := exec.Command(server, "-data", filepath.Join(data, "server"), "-assets", assets, "-port-offset", portOffset, "-stdin")
+	serve := exec.Command(server, "-data", filepath.Join(data, l.serverLeaf), "-assets", assets, "-port-offset", portOffset, "-stdin")
 	hideHelperWindow(serve)
 	token := ""
 	if pods != "" {
@@ -308,6 +337,9 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 	select {
 	case line := <-ready:
 		if !strings.Contains(line, "\"game\"") {
+			if l.linux {
+				return linuxServerFailure(log.Name())
+			}
 			return fmt.Errorf("The server did not start. See %s.", log.Name())
 		}
 	case <-time.After(3 * time.Minute):
@@ -321,12 +353,15 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 			return e
 		}
 		defer session.close()
-		// Unity needs the converter even if the optional Pod Programs fail to start.
-		stopConverter, err := startBundleConverter(root, data)
-		if err != nil {
-			return fmt.Errorf("start Windows asset converter: %w", err)
+		// The Linux player starts its own converter (tools/bundle_worker.py).
+		if !l.linux {
+			// Unity needs the converter even if the optional Pod Programs fail to start.
+			stopConverter, err := startBundleConverter(root, data)
+			if err != nil {
+				return fmt.Errorf("start Windows asset converter: %w", err)
+			}
+			defer stopConverter()
 		}
-		defer stopConverter()
 	}
 	if pods != "" {
 		var address string
@@ -434,6 +469,16 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 			notice.finish()
 		}
 	}
+	if l.linux {
+		// The first start makes the Unity player's data from the APK.
+		var report func(string)
+		if setup != nil {
+			report = func(s string) { setup.mu.Lock(); setup.status = s; setup.mu.Unlock() }
+		}
+		if game, e = prepareLinuxPlayer(root, report); e != nil {
+			return e
+		}
+	}
 	menu := setup
 	if desktop && menu == nil {
 		menu, e = startLauncher(root, server, assets, "", "", true, true, nil)
@@ -467,7 +512,23 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 	defer gameLog.Close()
 	makePlayer := func() (*exec.Cmd, error) {
 		cmd := exec.Command(game, args...)
-		if desktop {
+		if l.linux {
+			display, err := savedDisplay(data, fps, render)
+			if err != nil {
+				return nil, err
+			}
+			if err := writeLinuxDisplay(data, display); err != nil {
+				return nil, err
+			}
+			cmd = linuxCommand(game, root, data, view, menu.homeURL, menu.input != nil, display)
+			if setup != nil {
+				if display.windowMode == "borderless" {
+					setup.send("borderless")
+				} else {
+					setup.send("windowed")
+				}
+			}
+		} else if desktop {
 			display, err := savedDisplay(data, fps, render)
 			if err != nil {
 				return nil, err
@@ -504,18 +565,28 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 			}
 		}
 		cmd.Env = append(cmd.Environ(), "REINCOMP_BUNKER_PORT_OFFSET="+portOffset)
-		cmd.Dir, cmd.Stdout, cmd.Stderr = dir, gameLog, gameLog
+		cmd.Stdout, cmd.Stderr = gameLog, gameLog
+		if !l.linux { // the Linux player runs in its prepared folder
+			cmd.Dir = dir
+		}
 		return cmd, nil
 	}
 	if session != nil {
 		if setup != nil {
 			session.started = func(pid int) { setup.send("player " + strconv.Itoa(pid)) }
 			session.windowClosed = setup.done
+		} else if l.linux && menu.input != nil {
+			// The helper shows the pane over this game.
+			session.started = func(pid int) { menu.send("player " + strconv.Itoa(pid)) }
 		}
 		session.applyDisplay = func(pid int, resize bool) error {
 			display, err := savedDisplay(data, fps, render)
 			if err != nil {
 				return err
+			}
+			if l.linux {
+				// The game library reads the file again when it changes.
+				return writeLinuxDisplay(data, display)
 			}
 			return applyPlayerDisplay(pid, display, resize)
 		}
@@ -537,6 +608,9 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 }
 
 func installBundledNotices(root, assets string) error {
+	if linuxPlayer {
+		return linkLinuxNotices(root, assets)
+	}
 	source := filepath.Join(root, "game", "notices.zip")
 	dest := filepath.Join(assets, "notices", "notices.zip")
 	if !regularFile(source) || regularFile(dest) {
@@ -615,23 +689,32 @@ func servePods(root, pods, data, assets, token, url, state string, session *play
 		report(map[string]string{"error": text + " See pods.log in the data folder."})
 	}
 	// The master data as the player supplied it, which Pod Programs keeps to start changes from.
+	l := at(root)
 	master := filepath.Join(data, "original-master.bin.e")
-	if _, e := os.Stat(master); e != nil {
-		master = filepath.Join(root, masterName)
-	}
-	if _, e := os.Stat(master); e != nil {
-		master = filepath.Join(assets, "assets", "release", masterName)
+	if l.linux {
+		// The master data beside Play.sh is the patched one. Without the
+		// original, the Patcher asks for it.
+		if master = filepath.Join(root, "original-master.bin.e"); !regularFile(master) {
+			master = ""
+		}
+	} else {
+		if _, e := os.Stat(master); e != nil {
+			master = filepath.Join(root, masterName)
+		}
+		if _, e := os.Stat(master); e != nil {
+			master = filepath.Join(assets, "assets", "release", masterName)
+		}
 	}
 	if url == "" {
 		fail("The Bunker did not start: the server has no control endpoint.")
 		return func() {}
 	}
-	services := filepath.Join(root, "game", "desktop_services.py")
+	services := filepath.Join(l.scripts, "desktop_services.py")
 	if _, e := os.Stat(services); e != nil {
 		services = filepath.Join(pods, "app", "desktop_runtime.py")
 	}
-	run := exec.Command(filepath.Join(pods, "python", "python.exe"), "-I", "-X", "utf8", services,
-		"--data", filepath.Join(data, "server"), "--assets", assets, "--tools", filepath.Join(data, "pods"),
+	run := l.podsPython(services,
+		"--data", filepath.Join(data, l.serverLeaf), "--assets", assets, "--tools", filepath.Join(data, "pods"),
 		"--control", url, "--original-master", master)
 	hideHelperWindow(run)
 	run.Dir = filepath.Join(pods, "app")
@@ -684,8 +767,8 @@ func servePods(root, pods, data, assets, token, url, state string, session *play
 // (bunker-server saves). The backup is the phone app's format, so a save
 // moves between a phone and this computer either way.
 func saves(root, exportTo, importFrom string) error {
-	server := filepath.Join(root, "server", "bunker-server.exe")
-	data := filepath.Join(root, "data", "server")
+	l := at(root)
+	server, data := l.server, l.serverData()
 	arguments := []string{"saves", "export", "-data", data, "-out", exportTo}
 	if importFrom != "" {
 		arguments = []string{"saves", "import", "-data", data, "-from", importFrom}
@@ -695,7 +778,11 @@ func saves(root, exportTo, importFrom string) error {
 		return fmt.Errorf("%s", strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(string(out)), "bunker-server: ")))
 	}
 	if importFrom != "" {
-		fmt.Println("The save was restored. The one it replaced is kept in data\\server.before-import.")
+		if l.linux {
+			fmt.Println("The save was restored. The one it replaced is kept in " + data + ".before-import.")
+		} else {
+			fmt.Println("The save was restored. The one it replaced is kept in data\\server.before-import.")
+		}
 	} else {
 		fmt.Println("The save was written to " + exportTo)
 	}
@@ -708,9 +795,11 @@ func regularFile(path string) bool {
 }
 
 func resourcesReady(assets string) bool {
-	if !regularFile(filepath.Join(assets, "assets", "release", masterName)) {
-		return false
-	}
+	return regularFile(filepath.Join(assets, "assets", "release", masterName)) && revisionReady(assets)
+}
+
+// revisionReady reports the Global revision catalog and its two file trees.
+func revisionReady(assets string) bool {
 	base := filepath.Join(assets, "assets", "revisions", "0")
 	for _, leaf := range []string{"", "android"} {
 		revision := filepath.Join(base, leaf)

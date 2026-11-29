@@ -1,4 +1,5 @@
-// Compiled into the pinned Bunker mobile package through the Windows Go overlay.
+// Compiled into the pinned Bunker mobile package through the desktop Go overlay,
+// with resource_memory_windows.go or resource_memory_linux.go.
 package mobile
 
 import (
@@ -10,38 +11,14 @@ import (
 	"runtime"
 	"strings"
 	"sync/atomic"
-	"unsafe"
 
 	"golang.org/x/sync/errgroup"
-	"golang.org/x/sys/windows"
 )
-
-// MEMORYSTATUSEX from the Windows SDK.
-type memoryStatus struct {
-	length, load                                                  uint32
-	total, available                                              uint64
-	pageFile, freePageFile, virtual, freeVirtual, extendedVirtual uint64
-}
-
-var memoryStatusEx = windows.NewLazySystemDLL("kernel32.dll").NewProc("GlobalMemoryStatusEx")
-
-func systemMemory() memoryStatus {
-	var status memoryStatus
-	status.length = uint32(unsafe.Sizeof(status))
-	if ok, _, _ := memoryStatusEx.Call(uintptr(unsafe.Pointer(&status))); ok == 0 {
-		return memoryStatus{}
-	}
-	return status
-}
-
-func init() {
-	physicalMemory = func() int64 { return int64(systemMemory().total) }
-}
 
 func solidBlockWorkers() int {
 	// Each independent LZMA2 decoder needs a 64 MiB dictionary for this dump.
 	limit := 4
-	if available := systemMemory().available; available >= 4<<30 {
+	if available := availableMemory(); available >= 4<<30 {
 		limit = 8
 	} else if available != 0 && available < 1<<30 {
 		limit = 2

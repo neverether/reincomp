@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -42,7 +43,11 @@ func writeLogArchive(out io.Writer, root string) error {
 	}
 	defer install.Close()
 	z := zip.NewWriter(out)
-	for _, dir := range []string{".", "logs", "data", "data/logs", "data/server", "data/pods", "data/pods/patcher", "game", "game/logs", "game/Crashes"} {
+	dirs := []string{".", "logs", "data", "data/logs", "data/server", "data/pods", "data/pods/patcher", "game", "game/logs", "game/Crashes"}
+	if linuxPlayer {
+		dirs = []string{".reincomp", ".reincomp/logs", ".reincomp/save", ".reincomp/pods", ".reincomp/pods/patcher"}
+	}
+	for _, dir := range dirs {
 		stat, err := install.Lstat(dir)
 		if os.IsNotExist(err) {
 			continue
@@ -53,7 +58,7 @@ func writeLogArchive(out io.Writer, root string) error {
 		if !stat.IsDir() {
 			continue
 		}
-		nested := dir == "logs" || dir == "data/logs" || dir == "game/logs" || dir == "game/Crashes"
+		nested := dir == "logs" || dir == "data/logs" || dir == "game/logs" || dir == "game/Crashes" || dir == ".reincomp/logs"
 		err = fs.WalkDir(install.FS(), dir, func(name string, entry fs.DirEntry, err error) error {
 			if os.IsNotExist(err) {
 				return nil
@@ -89,7 +94,16 @@ func writeLogArchive(out io.Writer, root string) error {
 		return err
 	}
 	bunker, _ := fs.ReadFile(install.FS(), "pods/VERSION")
+	if linuxPlayer {
+		bunker, _ = os.ReadFile(filepath.Join(at(root).pods, "VERSION"))
+	}
 	bunkerVersion, _, _ := strings.Cut(string(bunker), "\n")
+	if linuxPlayer {
+		if _, err = fmt.Fprintf(info, "reincomp %s (Linux)\n%s\nExported %s\n", version, strings.TrimSpace(bunkerVersion), time.Now().Format(time.RFC3339)); err != nil {
+			return err
+		}
+		return z.Close()
+	}
 	if _, err = fmt.Fprintf(info, "reincomp %s\n%s\nExported %s\n\n"+
 		"game/frame-state.log records frame timings and memory at five-second intervals during gameplay.\n"+
 		"Match memory and gpuMemory rows to timings by frame number. Memory is in MiB. -1 means unavailable.\n"+

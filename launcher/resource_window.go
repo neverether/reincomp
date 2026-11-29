@@ -39,7 +39,7 @@ type launcherPreferences struct {
 }
 
 func readLauncherPreferences(data string) launcherPreferences {
-	p := launcherPreferences{Theme: "system", Updates: true, AssetPort: defaultWindowsAssetPort}
+	p := launcherPreferences{Theme: "system", Updates: true, AssetPort: defaultAssetPort()}
 	b, err := os.ReadFile(filepath.Join(data, "launcher.json"))
 	if err == nil {
 		// Config editors can write JSON numbers or their decimal strings.
@@ -55,8 +55,12 @@ func readLauncherPreferences(data string) launcherPreferences {
 	if p.Theme != "dark" && p.Theme != "light" {
 		p.Theme = "system"
 	}
+	if linuxPlayer {
+		// Play.sh --server-ports keeps the port in its own file.
+		p.AssetPort = savedLinuxAssetPort(data)
+	}
 	if !validAssetPort(p.AssetPort) {
-		p.AssetPort = defaultWindowsAssetPort
+		p.AssetPort = defaultAssetPort()
 	}
 	return p
 }
@@ -69,6 +73,11 @@ func (p launcherPreferences) save(data string) error {
 	path := filepath.Join(data, "launcher.json")
 	if err := os.WriteFile(path+".part", raw, 0600); err != nil {
 		return err
+	}
+	if linuxPlayer {
+		if err := saveLinuxAssetPort(data, p.AssetPort); err != nil {
+			return err
+		}
 	}
 	return os.Rename(path+".part", path)
 }
@@ -164,7 +173,7 @@ func launcherMaster(root, assets, master string, ready bool) string {
 		master = filepath.Join(assets, "assets", "release", masterName)
 	}
 	if !regularFile(master) {
-		if packaged := filepath.Join(root, "data", "import-master.bin.e"); regularFile(packaged) {
+		if packaged := at(root).packagedMaster; regularFile(packaged) {
 			return packaged
 		}
 	}
@@ -174,13 +183,18 @@ func launcherMaster(root, assets, master string, ready bool) string {
 // Only the local WebView receives this random URL. The file picker returns
 // the original path, so even a 20 GB resource dump stays on disk.
 func startLauncher(root, server, assets, master, dump string, ready, inGameOnly bool, resume *launcherUpdate) (*resourceWindow, error) {
+	l := at(root)
 	master = launcherMaster(root, assets, master, ready)
 	if !regularFile(master) {
+		if l.linux {
+			return nil, fmt.Errorf("Missing %s. Extract the complete browser download before launching.", masterName)
+		}
 		return nil, fmt.Errorf("The Windows player is missing its packaged Global master data.")
 	}
 	// A direct game launch needs the template only if the player opens Ctrl+B.
 	resourcePage := sync.OnceValues(func() ([]byte, error) {
-		render := exec.Command(filepath.Join(root, "pods", "python", "python.exe"), "-I", "-X", "utf8", filepath.Join(root, "game", "resource_setup.py"), root, assets, version)
+		// The script reads pods/ under the folder it is given.
+		render := l.podsPython(filepath.Join(l.scripts, "resource_setup.py"), filepath.Dir(l.pods), assets, version)
 		hideHelperWindow(render)
 		return render.Output()
 	})
@@ -211,11 +225,14 @@ func startLauncher(root, server, assets, master, dump string, ready, inGameOnly 
 	w.restart = make(chan struct{})
 	exe, _ := os.Executable()
 	portableUpdate := canUpdatePortable(root, exe)
+	if l.linux {
+		portableUpdate = canUpdateLinux(root)
+	}
 	var available windowsRelease
-	updateError := filepath.Join(root, "data", "update-error.txt")
+	updateError := filepath.Join(l.data, "update-error.txt")
 	if msg, e := os.ReadFile(updateError); e == nil {
 		w.status = "Update failed: " + string(msg)
-		os.Rename(updateError, filepath.Join(root, "data", "last-update-error.log"))
+		os.Rename(updateError, filepath.Join(l.data, "last-update-error.log"))
 	}
 	if resume != nil {
 		w.busy, w.services, w.running = true, true, true
@@ -224,18 +241,18 @@ func startLauncher(root, server, assets, master, dump string, ready, inGameOnly 
 	}
 	w.startServices = make(chan struct{}, 1)
 	w.stopServices = make(chan struct{}, 1)
-	manual := filepath.Join(root, "data", "manual-deploy")
-	save := filepath.Join(root, "data", "server", "game.db")
+	manual := filepath.Join(l.data, "manual-deploy")
+	save := filepath.Join(l.serverData(), "game.db")
 	opened := make(chan string, 1)
-	managed := filepath.Join(root, "data", "assets")
-	lastLink := filepath.Join(root, "data", "resource-link.txt")
+	managed := l.assets
+	lastLink := filepath.Join(l.data, "resource-link.txt")
 	importFile := func(mode, path string) {
 		w.mu.Lock()
 		w.busy = true
 		current := w.assetRoot
 		w.status = "Checking game files"
 		w.mu.Unlock()
-		helper := filepath.Join(root, "game", "archive-media.exe")
+		helper := l.archive
 		progress := func(s string) { w.mu.Lock(); w.status = s; w.mu.Unlock() }
 		useMaster := master
 		if live := filepath.Join(current, "assets", "release", masterName); regularFile(live) {
@@ -263,6 +280,10 @@ func startLauncher(root, server, assets, master, dump string, ready, inGameOnly 
 		w.mu.Lock()
 		w.busy = false
 		if err == nil {
+			if l.linux {
+				// The player's own files replace a library used from elsewhere.
+				os.Remove(filepath.Join(l.data, "asset-library"))
+			}
 			w.assetRoot = managed
 			w.verified = true
 			w.status = "Game files are ready."
@@ -278,7 +299,7 @@ func startLauncher(root, server, assets, master, dump string, ready, inGameOnly 
 			return
 		}
 		if r.Method == http.MethodGet && r.URL.Path == "/static/css/automata.css" {
-			http.ServeFile(out, r, filepath.Join(root, "pods", "app", "web", "static", "css", "automata.css"))
+			http.ServeFile(out, r, filepath.Join(l.pods, "app", "web", "static", "css", "automata.css"))
 			return
 		}
 		if r.Method == http.MethodGet && r.URL.Path == "/bunker/state" {
@@ -298,7 +319,7 @@ func startLauncher(root, server, assets, master, dump string, ready, inGameOnly 
 		case "preferences":
 			w.mu.Lock()
 			defer w.mu.Unlock()
-			data := filepath.Join(root, "data")
+			data := l.data
 			p := readLauncherPreferences(data)
 			if r.Method == http.MethodPost {
 				if r.Header.Get("Origin") != "http://"+addr {
@@ -360,8 +381,12 @@ func startLauncher(root, server, assets, master, dump string, ready, inGameOnly 
 				http.Error(out, "Method", 405)
 				return
 			}
-			release, err := latestWindowsRelease(r.Context())
+			release, err := latestRelease(r.Context())
 			if err != nil {
+				if l.linux {
+					http.Error(out, "Unable to check for Linux updates.", 502)
+					return
+				}
 				http.Error(out, "Unable to check for Windows updates.", 502)
 				return
 			}
@@ -409,7 +434,7 @@ func startLauncher(root, server, assets, master, dump string, ready, inGameOnly 
 				return
 			}
 			out.Header().Set("Content-Type", "text/plain; charset=utf-8")
-			f, err := os.Open(filepath.Join(root, "data", "server.log"))
+			f, err := os.Open(filepath.Join(l.data, "server.log"))
 			if os.IsNotExist(err) {
 				io.WriteString(out, "Lunar Tear has not written a log yet.")
 				return
@@ -443,6 +468,10 @@ func startLauncher(root, server, assets, master, dump string, ready, inGameOnly 
 			switch action {
 			case "install-update":
 				if !portableUpdate || !available.installable() || !newerVersion(available.Version, version) {
+					if l.linux {
+						http.Error(out, "No newer compatible Linux release is available.", 409)
+						return
+					}
 					http.Error(out, "No newer compatible Windows release is available.", 409)
 					return
 				}
@@ -553,13 +582,23 @@ func startLauncher(root, server, assets, master, dump string, ready, inGameOnly 
 			http.NotFound(out, r)
 		}
 	})}
-	if inGameOnly {
+	// On Linux the helper also shows the pane over the game, so a direct
+	// start runs it too, without its launcher window.
+	gameOnly := inGameOnly && l.linux && regularFile(l.window) && os.Getenv("DISPLAY") != ""
+	if inGameOnly && !gameOnly {
 		transferred = true
 		go w.server.Serve(listener)
 		return w, nil
 	}
-	cmd := exec.Command(filepath.Join(root, "game", "resource-window.exe"), root, w.homeURL)
-	cmd.Env = append(os.Environ(), "REINCOMP_LAUNCHER_ASSET_PORT="+strconv.Itoa(readLauncherPreferences(filepath.Join(root, "data")).AssetPort))
+	cmd := exec.Command(l.window, root, w.homeURL)
+	if l.linux {
+		os.Remove(linuxViewSocket(l.data)) // left by a launcher that was killed
+		cmd.Args = append(cmd.Args, "--data", l.data, "--state", filepath.Join(l.data, "bunker-view.json"), "--socket", linuxViewSocket(l.data))
+		if gameOnly {
+			cmd.Args = append(cmd.Args, "--game-only")
+		}
+	}
+	cmd.Env = append(os.Environ(), "REINCOMP_LAUNCHER_ASSET_PORT="+strconv.Itoa(readLauncherPreferences(l.data).AssetPort))
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		cancel()
@@ -590,7 +629,7 @@ func startLauncher(root, server, assets, master, dump string, ready, inGameOnly 
 				if err != nil || !validAssetPort(port) {
 					w.status = "Enter an asset port from 8080 to 65535."
 				} else {
-					data := filepath.Join(root, "data")
+					data := l.data
 					p := readLauncherPreferences(data)
 					p.AssetPort = port
 					if err := p.save(data); err != nil {
@@ -633,6 +672,9 @@ func startLauncher(root, server, assets, master, dump string, ready, inGameOnly 
 				w.mu.Lock()
 				if action == "import-save" {
 					w.status = "Save restored. Your previous save is in data/server.before-import."
+					if l.linux {
+						w.status = "Save restored. Your previous save is in .reincomp/save.before-import."
+					}
 				} else {
 					w.status = "Save backup complete."
 				}
@@ -651,6 +693,12 @@ func startLauncher(root, server, assets, master, dump string, ready, inGameOnly 
 		cmd.Wait()
 		close(w.done)
 	}()
+	if gameOnly {
+		// The pane lies over the game's own window, so nothing waits for the
+		// helper's window. The game plays without the pane if the helper fails.
+		transferred = true
+		return w, nil
+	}
 	select {
 	case w.handle = <-opened:
 	case <-w.done:
@@ -679,7 +727,7 @@ func startLauncher(root, server, assets, master, dump string, ready, inGameOnly 
 var releaseTag = regexp.MustCompile(`^v?[0-9]+\.[0-9]+\.[0-9]+$`)
 
 func archiveSize(root string) int64 {
-	if stat, err := os.Stat(filepath.Join(root, "data", "archive", "archive.db")); err == nil {
+	if stat, err := os.Stat(filepath.Join(at(root).data, "archive", "archive.db")); err == nil {
 		return stat.Size()
 	}
 	return 0

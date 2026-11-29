@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -85,6 +86,9 @@ func stageResources(mode, source, stage string) error {
 	}
 	if err = os.MkdirAll(filepath.Dir(target), 0755); err != nil {
 		return err
+	}
+	if runtime.GOOS != "windows" {
+		return os.Symlink(revision, target)
 	}
 	// Directory junctions work across local drives without Developer Mode.
 	// Environment variables keep both paths out of PowerShell command syntax.

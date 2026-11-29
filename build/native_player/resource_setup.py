@@ -9,17 +9,15 @@ def render_page(app, version, reincomp, active=None, linux=False):
     import bunker_text
     if active is not None:
         bunker_text.reload(active)
-    paths = [Path(__file__).parent]
-    if linux:
-        paths.append(paths[0].parent / 'linux_player')
-    templates = Environment(loader=FileSystemLoader(paths), autoescape=select_autoescape())
+    templates = Environment(loader=FileSystemLoader(Path(__file__).parent), autoescape=select_autoescape())
     bunker_text.install(templates)
     return templates.get_template('resource-setup.html').render(version=version, reincomp=reincomp, linux=linux)
 
 
 def render(root, assets, reincomp):
+    # ROOT holds pods/: the player's folder on Windows, the runtime on Linux.
     version = (root/'pods/VERSION').read_text(encoding='utf-8').splitlines()[0].removeprefix('Bunker ')
-    return render_page(root / 'pods/app', version, reincomp, assets / 'translation/active.json')
+    return render_page(root / 'pods/app', version, reincomp, assets / 'translation/active.json', sys.platform == 'linux')
 
 
 if __name__ == '__main__':

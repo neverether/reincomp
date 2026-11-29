@@ -6,23 +6,40 @@ the master and metadata locally and produces `NieR-Reincarnation-Linux-x86_64.ta
 
 Extract the TAR on an x86-64 Linux filesystem with executable permissions.
 Run `./Play.sh` in the extracted folder. On a desktop, Bunker opens its
-setup window. Click **Choose** and select a resource archive (.zip or .7z)
-or the imported folder containing `assets/revisions`. Click **Deploy** to
-prepare the files and start Unity. Later launches remember the library.
+window when the runtime has the window helper (`bunker-window`). Click
+**Choose** and select a resource archive (.zip or .7z) or the imported
+folder containing `assets/revisions`. Click **Deploy** to prepare the files
+and start Unity. Later launches remember the library.
 
-The window uses the system Python 3, GTK 3 and WebKitGTK 4.1 (WebKit 2.40
-or newer). On Ubuntu 24.04, install its dependencies with
-`sudo apt install python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1`.
 Use `./Play.sh --launcher` to explicitly request the window, including
 when supplying Unity arguments. `./Play.sh --no-launcher` starts directly.
-Headless sessions and desktops without the GUI dependencies use the same
-terminal setup as before. Use `--dump "/path/to/archive"` or
-`--assets "/path/to/library"` for the first direct launch.
+Headless sessions and runtimes without the window helper start directly
+too. Use `--dump "/path/to/archive"` or `--assets "/path/to/library"` for
+the first direct launch.
+
+`Play.sh` starts the launcher in the runtime, the same program as on
+Windows. It runs Lunar Tear, serves the Bunker page and Pod Programs
+during play, and writes its logs (`server.log`, `game.log`, `player.log`,
+`pods.log`) in `.reincomp`.
+
+**Update and restart** in the Bunker page updates the installation in place.
+The launcher downloads the new release's runtime and checks its SHA-256
+against the release's own `release.lock.json`, patches the metadata and the
+master data again from `game.apk` and `original-master.bin.e`, takes
+`Play.sh` and the notices from Bunker's site, and moves everything into place
+only when all of it has passed. The save, the game files and the settings
+stay. A failed or interrupted update leaves the installation as it was. An
+installation built before `original-master.bin.e` was part of the download
+is updated with a new build from the web builder instead.
+
+Bunker's **Display** page sets the window size, the window mode and the frame
+rate as on Windows. Unity's own `-screen-*` arguments after `--` replace them
+for that start.
 
 The first launch downloads a versioned native runtime from the reincomp
 release and checks its SHA-256. The archive includes the native Unity
 player, the translated x86-64 game code in `GameAssembly.so`, the Bunker
-server and the Python asset converter. For offline setup, place
+server, the launcher, Pod Programs and the Python asset converter. For offline setup, place
 the matching `reincomp-linux-x86_64-<version>.tar.gz` release asset beside
 `Play.sh` before running it. Keep the installation in a writable folder.
 The local server stores its save in `.reincomp/save`.
@@ -49,14 +66,22 @@ tar and sha256sum.
 
 On Linux, use the full gameplay-tested stage, the server pinned in
 `bunker.lock.json` and a relocatable python-build-standalone CPython 3.12.14
-install. Use its Python to build the converter wheels. The Python running
-`web_runtime.py` needs Jinja2 to render the shared launcher page during packaging.
+install. Use its Python to build the converter and Pod Programs wheels.
+`web_runtime.py` needs Python 3.10 or newer with pip, Go 1.25 for the launcher
+and the Archive helper, and a Bunker checkout prepared with its
+`scripts/prepare.py`. `--game-plan` is the browser kit's `game-plan.json`, whose
+metadata patch an update applies. `--window` is the folder
+`build/linux_player/bundle_webkit.py` makes (`bunker-window` and `webkit/`).
+`bunker_runtime.py` adds the same Bunker parts to an
+unpacked runtime, for testing a change to them.
 
 ```sh
-"$python_prefix/bin/python3" -m pip wheel -r build/linux_player/converter-requirements.txt -w "$wheels"
+"$python_prefix/bin/python3" -m pip wheel -r build/linux_player/converter-requirements.txt \
+    -r build/linux_player/pods-requirements.txt -w "$wheels"
 python3 build/linux_player/web_runtime.py --stage "$tested_player" \
     --assembly-sha256 "$tested_game_assembly_sha256" --server "$pinned_bunker_server" \
     --python-prefix "$python_prefix" --wheels "$wheels" --bunker "$bunker_checkout" \
+    --game-plan "$browser_kit/game-plan.json" --window "$window_bundle" \
     --remill-license "$toolchain/LICENSE.remill.txt" --out "$artifacts"
 ```
 

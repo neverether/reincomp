@@ -1,6 +1,7 @@
 """Windows choices for Pod Programs' authenticated Display page."""
 import os
 from pathlib import Path
+import sys
 from tempfile import NamedTemporaryFile
 from urllib.error import HTTPError
 from urllib.request import Request as ControlRequest, urlopen
@@ -49,7 +50,7 @@ def install(control, token):
         return display.templates.TemplateResponse(request, "desktop-display.html", {
             "active": "display", "settings": settings(), "fps": display.FPS, "upscalers": display.UPSCALE,
             "window_modes": WINDOW_MODES.items(), "resolutions": display.RESOLUTIONS, "textures": display.TEXTURES, "idle": display.IDLE,
-            "effects": display.EFFECT, "message": message, "error": error})
+            "effects": display.EFFECT, "message": message, "error": error, "linux": sys.platform == "linux"})
 
     @router.post("/display")
     def save(fps: str = Form(...), resolution: str = Form(...), textures: str = Form("full"),

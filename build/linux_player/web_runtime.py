@@ -7,16 +7,14 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
-import sys
 import tarfile
 import tempfile
 
+from bunker_runtime import add_bunker, check
 from stage import FIREBASE_LINUX_SHA256, GRPC_LINUX_SHA256, UNITY_FILES
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-sys.path.insert(0, str(HERE.parent / "native_player"))
-from resource_setup import render_page
 
 
 def digest(path):
@@ -64,9 +62,7 @@ def package(args):
             shutil.copyfile(src, runtime / "licenses" / notice_name)
         scripts = runtime / "tools"
         scripts.mkdir()
-        (scripts / "launcher.html").write_text(render_page(args.bunker / "android/app/src/main/python",
-            lock["release"].removeprefix("v"), version, linux=True), encoding="utf-8")
-        for src in (HERE / "web_launch.py", HERE / "launcher_window.py", HERE / "bundle_worker.py",
+        for src in (HERE / "web_launch.py", HERE / "bundle_worker.py",
                     *(HERE.parent / "native_player" / f for f in ("package_assets.py", "desktop_bundles.py", "desktop_shader.py"))):
             shutil.copyfile(src, scripts / src.name)
 
@@ -91,6 +87,9 @@ def package(args):
         if entrypoints.is_dir():
             shutil.rmtree(entrypoints)
         subprocess.run([prefix / "bin/python3", "-IB", "-c", "import UnityPy, texture2ddecoder, lz4.block"], check=True)
+        # The launcher, Pod Programs with its packages, and the Archive helper.
+        add_bunker(runtime, args.bunker, work / "bunker-build", args.wheels, args.go, args.window, args.game_plan)
+        check(runtime)
         packed = work / "download"
         with packed.open("wb") as dest, gzip.GzipFile(filename="", fileobj=dest, mode="wb", mtime=0, compresslevel=5) as gz, tarfile.open(fileobj=gz, mode="w|") as tar:
             for path in sorted(runtime.rglob("*")):
@@ -113,5 +112,8 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     for key in ("stage", "server", "python-prefix", "wheels", "bunker", "remill-license", "out"):
         p.add_argument("--" + key, type=Path, required=True)
+    p.add_argument("--game-plan", type=Path, required=True, help="game-plan.json of the browser kit pinned in bunker.lock.json")
+    p.add_argument("--window", type=Path, help="folder with bunker-window and webkit/ (default: a runtime without the Bunker window)")
+    p.add_argument("--go", help="Go 1.25, to compile the launcher and the Archive helper (default: go on PATH)")
     p.add_argument("--assembly-sha256", required=True, help="SHA-256 of the gameplay-tested GameAssembly.so")
     package(p.parse_args())

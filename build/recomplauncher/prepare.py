@@ -29,14 +29,13 @@ def has_resources(assets):
 
 
 def linux_play(args):
-    script = Path(sys.executable).resolve().parents[2] / "tools/web_launch.py"
+    # The runtime's launcher runs the game from the folder with the player's files, as Play.sh does.
+    launcher = Path(sys.executable).resolve().parents[2] / "launcher"
     # The profile puts Unity's options after --. Bunker's own flag goes before it.
-    if "--launcher" in args:
-        args = ["--launcher", *(arg for arg in args if arg != "--launcher")]
+    window = "--launcher" if "--launcher" in args else "--no-launcher"
+    args = [window, *(arg for arg in args if arg != "--launcher")]
     os.chdir(DATA)
-    os.environ["PATH"] = str(Path(sys.executable).parent) + os.pathsep + os.environ.get("PATH", "")
-    os.environ["PYTHONNOUSERSITE"] = "1"
-    os.execv(sys.executable, [sys.executable, "-B", str(script), *args])
+    os.execv(launcher, [str(launcher), *args])
 
 
 def prepare_windows(apk, master, patched, metadata, work):

@@ -1,4 +1,4 @@
-"""Serve Bunker's editors and Archive for the Windows player."""
+"""Serve Bunker's editors and Archive for the desktop player."""
 import hmac
 import json
 import logging
@@ -71,10 +71,10 @@ def main():
     def argument(name):
         return Path(sys.argv[sys.argv.index(name)+1]).resolve()
     assets, data = argument('--assets'), argument('--data').parent
-    helper = Path(__file__).with_name('archive-media.exe')
+    helper = Path(__file__).with_name('archive-media.exe' if os.name == 'nt' else 'archive-media')
     def convert(action, *args):
         result = subprocess.run([helper, action, *map(str, args)], capture_output=True,
-                                creationflags=subprocess.CREATE_NO_WINDOW)
+                                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         return result.stderr.decode(errors='replace') if result.returncode else ''
     converters = {action: (lambda *args, name=action: convert(name, *args))
                   for action in ('decode', 'sound', 'model', 'motion', 'scenario')}
