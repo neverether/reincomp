@@ -1,8 +1,85 @@
-// Global 3.7.1 names and offsets from Bunker's display_patch.c and
-// guerrilla_unlock.c. The build checks the expected original instructions.
+// Global 3.7.1 story and menu hooks. The roulette and Guerrilla hooks follow
+// Bunker's display_patch.c and guerrilla_unlock.c.
+#include "unity-object.h"
+
 namespace bunker_events {
 extern "C" Memory *sub_83291fb4(State &,addr_t,Memory *);
 extern "C" Memory *sub_82b01eb0(State &,addr_t,Memory *);
+extern "C" Memory *sub_830ce360(State &,addr_t,Memory *);
+extern "C" Memory *sub_8281dbe0(State &,addr_t,Memory *);
+extern "C" Memory *sub_8281ef90(State &,addr_t,Memory *);
+extern "C" Memory *sub_8281efb4(State &,addr_t,Memory *);
+extern "C" Memory *sub_840fce24(State &,addr_t,Memory *);
+
+template<class Awaiter=int32_t>
+static Memory *completeQueuedTask(State &s,Memory *memory,addr_t task,addr_t awaiter){
+    const int32_t completed=-2;
+    const Awaiter emptyAwaiter{};
+    recomp::WriteGuestMemory(awaiter,&emptyAwaiter,sizeof(emptyAwaiter));
+    recomp::WriteGuestMemory(task,&completed,sizeof(completed));
+    s.gpr.x0.qword=task+8; // AsyncUniTaskMethodBuilder.SetResult()
+    s.gpr.x1.qword=0;
+    return sub_840fce24(s,0x840fce24,memory);
+}
+
+static Memory *resumePicturebookForceIdle(State &s,addr_t pc,Memory *memory){
+    using field_metadata::read;
+    // The queued Action invokes the runner, which tail-calls MoveNext with
+    // its embedded state machine just past the two-pointer object header.
+    const auto runner=s.gpr.x0.qword;
+    const auto task=runner?runner+0x10:0;
+    const auto state=task?read<int32_t>(task):-1;
+    if(state==0 || state==1){ // Resuming from one of ForceIdleAsync's two yields.
+        const auto player=read<addr_t>(task+0x20);
+        const auto timeline=player?read<addr_t>(player+0x28):0;
+        const auto director=timeline && read<uint8_t>(timeline+0x60)?read<addr_t>(timeline+0x48):0;
+        if(director && !nativeUnityObjectAlive(reinterpret_cast<const void *>(director))){
+            // The scene unloaded while this task was queued. Finish exactly as
+            // its cancellation branch does, before reading time or idling the actor.
+            return completeQueuedTask(s,memory,task,task+0x38);
+        }
+    }
+    return sub_8281dbe0(s,pc,memory);
+}
+
+static bool randomAnimatorUnloaded(addr_t task){
+    using field_metadata::read;
+    const auto player=read<addr_t>(task+0x18);
+    const auto animator=player?read<addr_t>(player+0x40):0;
+    return animator && !nativeUnityObjectAlive(reinterpret_cast<const void *>(animator));
+}
+
+static Memory *resumeRandomAnimationTrigger(State &s,addr_t pc,Memory *memory){
+    const auto runner=s.gpr.x0.qword;
+    const auto task=runner?runner+0x10:0;
+    // UpdateTriggerAsync resumes after its random delay and calls SetTrigger
+    // before the next cancellation check. This awaiter holds a task reference.
+    if(task && field_metadata::read<int32_t>(task)==1 && randomAnimatorUnloaded(task))
+        return completeQueuedTask<addr_t>(s,memory,task,task+0x30);
+    return sub_8281ef90(s,pc,memory);
+}
+
+static Memory *resumeRandomAnimationWait(State &s,addr_t pc,Memory *memory){
+    const auto runner=s.gpr.x0.qword;
+    const auto task=runner?runner+0x10:0;
+    // WaitAnimationAsync polls its Animator after a frame yield.
+    if(task && field_metadata::read<int32_t>(task)==0 && randomAnimatorUnloaded(task))
+        return completeQueuedTask(s,memory,task,task+0x28);
+    return sub_8281efb4(s,pc,memory);
+}
+
+static Memory *actorCollider(State &s,addr_t pc,Memory *memory){
+    // OnEnter and OnStay compare the incoming collider's GameObject with this
+    // result. Either callback can run after the current actor has been unloaded.
+    const auto actor=s.gpr.x0.qword;
+    const auto caller=s.gpr.x30.qword;
+    if((caller==0x82983a50 || caller==0x8298449c) && actor && !nativeUnityObjectAlive(reinterpret_cast<const void *>(actor))){
+        s.gpr.x0.qword=0;
+        s.gpr.pc.qword=caller;
+        return memory;
+    }
+    return sub_830ce360(s,pc,memory);
+}
 
 static Memory *showRoulette(State &s,addr_t pc,Memory *memory){
     using Show=bool(*)(void *,void *);
@@ -114,6 +191,10 @@ static void updateStay(State &s){
     }
 }
 static void install(){
+    recomp::AddGuestDirectEntry(0x8281dbe0,resumePicturebookForceIdle);
+    recomp::AddGuestDirectEntry(0x8281ef90,resumeRandomAnimationTrigger);
+    recomp::AddGuestDirectEntry(0x8281efb4,resumeRandomAnimationWait);
+    recomp::AddGuestDirectEntry(0x830ce360,actorCollider);
     recomp::AddGuestDirectEntry(0x83291fb4,showRoulette);
     recomp::AddGuestDirectEntry(0x82b01eb0,showTimetable);
     recomp::AddGuestProbe(0x8363082c,entered);

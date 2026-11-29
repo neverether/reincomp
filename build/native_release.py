@@ -182,7 +182,12 @@ def build_windows_server(go, source, work, destination, env):
         raise ValueError('The pinned Bunker notice image routes changed')
     portraits = (work/'windows-notice-images.go').resolve()
     portraits.write_text(pages.replace(category, category+'|companion'), encoding='utf-8')
-    overlay = windows_archive_overlay(source, work, {original: patched, web: portraits})
+    quest = (source/'internal/questflow/quest.go').resolve()
+    quest_finish = patched_go_file(quest, NATIVE/'quest-finish-checkpoint.patch', work/'quest-overlay')
+    overlay = windows_archive_overlay(source, work, {
+        original: patched, web: portraits, quest: quest_finish,
+        quest.with_name('post_battle_fields_test.go'): NATIVE/'tests/post_battle_fields_test.go',
+    })
     release = json.loads((ROOT/'bunker.lock.json').read_text())['bunker']['release'].removeprefix('v')
     flags = '-s -w -X lunar-tear/server/internal/bunkerversion.Version='+release
     run(go, 'build', '-trimpath', '-buildvcs=false', '-overlay='+str(overlay), '-ldflags='+flags,
