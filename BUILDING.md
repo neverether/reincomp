@@ -355,7 +355,7 @@ python build/build.py --pack <draw-optimized-pack> --out <build-folder>
 The character spring update can compile together with its collision and vector math routines. Use the patched IL2CPP image and the complete IL2CPP trace-head list from the same pack. Keep the generated directory in place during linking.
 
 ```
-python recompiler/tools/build_spring_group.py --image <patched-il2cpp-image> --heads <il2cpp-heads> --lifter <remill-lift.exe> --semantics <semantics-folder> --instrumenter <poll-instrumenter.exe> --clang <LLVM-18-clang.exe> --output <spring-folder>
+python recompiler/tools/build_spring_group.py --image <patched-il2cpp-image> --heads <il2cpp-heads> --entries <generated-abi-folder>/spring_group.entries --lifter <remill-lift.exe> --semantics <semantics-folder> --instrumenter <poll-instrumenter.exe> --clang <LLVM-18-clang.exe> --output <spring-folder>
 python build/build.py --pack <source-pack> --spring-group <spring-folder> --out <build-folder>
 ```
 

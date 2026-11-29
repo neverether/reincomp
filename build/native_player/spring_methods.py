@@ -63,7 +63,10 @@ def spring_entries(image, metadata, heads_path):
             pending.append(pc)
         elif namespace=='UTJ' and ('Spring' in owner or owner=='AngleLimits'):
             eligible.add(pc)
-            if string(name) in animation:pending.append(pc)
+            # Unity invokes LateUpdate by name. Its tail call must enter the same
+            # compiled group as UpdateDynamics and the collision routines.
+            if string(name) in animation or (owner=='SpringManager' and string(name)=='LateUpdate'):
+                pending.append(pc)
         elif namespace=='UnityEngine' and owner in math_types:
             eligible.add(pc)
     selected=set()
@@ -79,6 +82,6 @@ def spring_entries(image, metadata, heads_path):
                 target=pos+4*(imm-(1<<26) if imm&(1<<25) else imm)
                 if target in eligible:pending.append(target)
     data=''.join(f'{pc:#x}\r\n' for pc in sorted(selected)).encode()
-    if hashlib.sha256(data).hexdigest()!='7b4cb96adc5d7f75b31a2a8fa987276ce3eee56cbf4fcbc00f8f9060ad54df2f':
+    if hashlib.sha256(data).hexdigest()!='b22d3319d41208282a4c731eb0b5d550d69cada8a92ee9c663b8f4cc039e94d6':
         raise ValueError(f'Unexpected Global animation group ({len(selected)} entries)')
     return data

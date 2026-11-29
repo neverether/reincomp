@@ -14,10 +14,9 @@ import tempfile
 
 IMAGE_HASHES = {
     '5d59352f9da76f27646d225b2e8fb0551501e30c56e5c49a0d19332cfe283b0d',
-    # Same 78 animation functions in the Bunker 1.12.13 Global image.
+    # Bunker 1.12.13 Global image.
     'f45788400605cc7e5873e3815ca5dddf5648d0e53cbac8fafb01e8a610b98ad1',
     # Global release with Bunker's capacity, countdown and camera fixes.
-    # The byte ranges of all 78 spring entries match the image above.
     '74c9f2a705a245c3f31471962789663ab32d8a74d900afd8410722b929f7638e',
 }
 DEFINITION = re.compile(r'^(define ptr @sub_([0-9a-f]+)_spring\([^\n]*\)) \{(.*?)\n\}', re.M | re.S)
