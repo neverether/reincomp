@@ -426,6 +426,10 @@ func TestLinuxDisplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	displayMode = func() (int, int, int) {
+		t.Fatal("writing resolved settings or starting the player queried the display again")
+		return 0, 0, 0
+	}
 	if err := writeLinuxDisplay(data, display); err != nil {
 		t.Fatal(err)
 	}

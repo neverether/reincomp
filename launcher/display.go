@@ -18,6 +18,7 @@ type displaySettings struct {
 	idle                   bool
 	windowMode             string
 	nativeResolution       bool
+	nativeSizeUnknown      bool
 	fsr31                  bool
 	fsrQuality, sharpness  int
 }
@@ -79,7 +80,8 @@ func desktopDisplay(conf, fps, size string, mode func() (int, int, int)) display
 		return value
 	}
 	return displaySettings{fps: fps, size: size, textureSkip: map[string]string{"half": "1", "quarter": "2"}[settings["textures"]],
-		effectsOff: effectsOff, idle: settings["idle"] == "on", windowMode: windowMode, nativeResolution: nativeResolution, fsr31: settings["upscale"] == "fsr31",
+		effectsOff: effectsOff, idle: settings["idle"] == "on", windowMode: windowMode, nativeResolution: nativeResolution,
+		nativeSizeUnknown: nativeResolution && (width == 0 || height == 0), fsr31: settings["upscale"] == "fsr31",
 		fsrQuality: integer("fsr_quality", 1, 4), sharpness: integer("fsr_sharpness", 20, 100)}
 }
 

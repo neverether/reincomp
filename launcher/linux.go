@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"time"
 )
 
 type linuxOptions struct {
@@ -437,7 +438,7 @@ func linuxDisplayFile(data string) string { return filepath.Join(data, "display-
 // displayPixels is the window size, or zeros for the desktop's own resolution
 // when that could not be read here.
 func displayPixels(display displaySettings) (int, int) {
-	if w, h, _ := displayMode(); display.nativeResolution && (w == 0 || h == 0) {
+	if display.nativeSizeUnknown {
 		return 0, 0
 	}
 	width, height, err := renderDimensions(display.size)
@@ -484,9 +485,13 @@ func parseXrandr(listing string) (int, int, int) {
 }
 
 func linuxDisplayMode() (int, int, int) {
-	if out, err := exec.Command("xrandr", "--current").Output(); err == nil {
-		if w, h, hz := parseXrandr(string(out)); w != 0 {
-			return w, h, hz
+	if os.Getenv("DISPLAY") != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		if out, err := exec.CommandContext(ctx, "xrandr", "--current").Output(); err == nil {
+			if w, h, hz := parseXrandr(string(out)); w != 0 {
+				return w, h, hz
+			}
 		}
 	}
 	// Without xrandr the kernel still lists each connected screen's modes,
