@@ -141,6 +141,7 @@ def prepare_windows_pod_files(pods, bunker):
         NATIVE/'archive-schedule-summaries.patch', NATIVE/'archive-reference-words.patch',
         NATIVE/'archive-schedule-tab-index.patch', NATIVE/'archive-home.patch',
         NATIVE/'archive-record-batches.patch', NATIVE/'archive-art-paths.patch', NATIVE/'archive-record-text.patch',
+        NATIVE/'archive-weapon-listing.patch',
         cwd=app, env={**os.environ, 'GIT_CEILING_DIRECTORIES': str(app.resolve().parent)})
     shutil.copy2(NATIVE/'pod_database.py', app)
     shutil.copy2(NATIVE/'pod_file_cache.py', app)
@@ -148,6 +149,7 @@ def prepare_windows_pod_files(pods, bunker):
     shutil.copy2(NATIVE/'archive_search.py', app/'archive/search_index.py')
     shutil.copy2(NATIVE/'_music_tracks.html', app/'archive/templates')
     shutil.copy2(NATIVE/'_schedule_entries.html', app/'archive/templates')
+    shutil.copy2(NATIVE/'_record_weapons.html', app/'archive/templates')
     shutil.copy2(NATIVE/'_calendar_update_choice.html', app/'web/templates')
     version = pods/'VERSION'
     with version.open('rb') as stream:
