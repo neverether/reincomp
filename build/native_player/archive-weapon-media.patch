@@ -1,0 +1,77 @@
+--- a/archive/content.py
++++ b/archive/content.py
+@@ -8,6 +8,7 @@
+ import sqlite3
+ import time
+ from collections import Counter
++from concurrent.futures import ThreadPoolExecutor
+ from pod_database import database_uri
+ from pod_file_cache import version
+ from .memo import memo
+@@ -22,6 +23,8 @@
+ # The stories outside the main one: Dark Memories (end contents), Recollections of Dusk (limit contents),
+ # Character Quests, the "Record" events, and Side Stories.
+ KINDS = ("eid", "lid", "cid", "vid", "sid")
++# The Records page checks hundreds of independent files. Share a bounded pool across requests.
++_WEAPON_MEDIA = ThreadPoolExecutor(max_workers=8, thread_name_prefix="archive-weapon-media")
+ 
+ 
+ def kind_name(kind: str) -> str:
+@@ -270,7 +273,7 @@
+         return sections
+ 
+     # ---- Records --------------------------------------------------------------
+-    def weapons(self) -> list[dict]:
++    def weapons(self, has_model=None) -> list[dict]:
+         """Every weapon with stories, with its art (ui/weapon/<id>/<id>_full) and model asset. The game keeps
+         two "Defective" versions under weapon.story.replace.<id>; they share their weapon's art and model."""
+         names = self.weapon_names()
+@@ -285,13 +288,20 @@
+             weapon_id = prefix + asset
+             if weapon_id not in weapons:
+                 weapons[weapon_id] = {"id": weapon_id, "asset": asset, "name": names.get(weapon_id) or asset,
+-                                      "art": self.weapon_art(asset), "stories": {}}
++                                      "stories": {}}
+             weapons[weapon_id]["stories"][int(index)] = value
+-        out = []
+-        for w in sorted(weapons.values(), key=lambda w: w["name"]):
+-            w["stories"] = [w["stories"][i] for i in sorted(w["stories"])]
+-            out.append(w)
+-        return out
++
++        def add_media(weapon):
++            asset = weapon["asset"]
++            weapon["art"] = self.weapon_art(asset)
++            if has_model is not None:
++                weapon["has_model"] = has_model(asset)
++            stories = weapon["stories"]
++            weapon["stories"] = [stories[i] for i in sorted(stories)]
++            return weapon
++
++        ordered = sorted(weapons.values(), key=lambda weapon: weapon["name"])
++        return list(_WEAPON_MEDIA.map(add_media, ordered))
+ 
+     def weapon_art(self, asset: str) -> str | None:
+         path = f"ui/weapon/{asset}/{asset}_full.assetbundle"
+--- a/archive/app.py
++++ b/archive/app.py
+@@ -218,7 +218,7 @@
+         need_index(request)
+         values = {"tab": tab, "q": q}
+         if tab == "weapons":
+-            values["weapons"] = archive.weapons()
++            values["weapons"] = archive.weapons(has_model=viewable)
+         elif tab == "reports":
+             values["groups"] = archive.reports()
+         elif tab == "archives":
+--- a/archive/templates/records.html
++++ b/archive/templates/records.html
+@@ -16,7 +16,7 @@
+     <summary>{{ w.name }} · {{ t_count("archive.records.story_count", w.stories|length) }}</summary>
+     <div class="weapon">
+       {% if images and w.art %}<a class="art weapon-art" href="{{ img("full", w.art) }}"><img src="{{ img("view", w.art) }}" alt="{{ w.name }}" loading="lazy"></a>{% endif %}
+-      {% if has_model(w.asset) %}<a class="button" href="/viewer/{{ w.asset }}">{{ t("archive.characters.view_3d") }}</a>{% endif %}
++      {% if w.has_model %}<a class="button" href="/viewer/{{ w.asset }}">{{ t("archive.characters.view_3d") }}</a>{% endif %}
+     </div>
+     {% for s in w.stories %}<article class="record"><h3>{{ t("archive.records.story", n=loop.index) }}</h3><p>{{ s|prose|safe }}</p></article>{% endfor %}
+   </details>
