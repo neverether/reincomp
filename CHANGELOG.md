@@ -3,6 +3,12 @@
 What changed, newest first, by date and area. A release's heading comes
 above the dated sections it holds.
 
+## 0.5.1 (2026-11-30)
+
+- Built on Bunker 1.12.29, which now carries the server and Pod Programs changes that 0.5.0 applied on top of Bunker: the game-rule fixes, the Pod Programs fixes and the Archive, save and menu speed work. Windows and Linux behave as in 0.5.0; the Linux server gains the changes that only the Windows server had.
+- Hard enemies: an installation that had the multiplier on before 0.5.0 is also rebuilt by Pod Programs itself if the launcher's own update did not run.
+- The Windows player, its game code and the Linux game library are those of 0.5.0.
+
 ## 0.5.0 (2026-11-29)
 
 - Hard enemies keeps the original enemy stats in main-story fights where the game supplies your party, including Dimos's battle in Arc 1, Chapter 3-1. Existing installations with the multiplier enabled update on launch.

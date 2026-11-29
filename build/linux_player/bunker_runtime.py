@@ -21,22 +21,13 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 NATIVE = HERE.parent / "native_player"
 sys.path.insert(0, str(HERE.parent))
-from native_release import add_desktop_pages, event_quest_overlays, patched_go_file, prepare_story_challenges
+from native_release import add_desktop_pages, patched_go_file, prepare_story_challenges
 
 SKIP = shutil.ignore_patterns("__pycache__", "*.py[co]")
 
 
-def build_linux_server(go, server, work, target, version, env):
-    state = (server / "internal/store/bunker_ext.go").resolve()
-    patched = patched_go_file(state, NATIVE / "event-login-stamps.patch", work / "login-bonus-overlay")
-    test = server / "internal/store/sqlite/event_login_stamps_test.go"
-    overlay = work / "linux-server-overlay.json"
-    overlay.write_text(json.dumps({"Replace": {
-        str(state): str(patched),
-        str(test.resolve()): str(NATIVE / "tests" / test.name),
-        **{str(src): str(dest) for src, dest in event_quest_overlays((server / "internal/missions").resolve(), work).items()},
-    }}))
-    subprocess.run([go, "build", "-trimpath", "-buildvcs=false", "-overlay=" + str(overlay.resolve()),
+def build_linux_server(go, server, target, version, env):
+    subprocess.run([go, "build", "-trimpath", "-buildvcs=false",
                     "-ldflags=-s -w -X lunar-tear/server/internal/bunkerversion.Version=" + version,
                     "-o", target.resolve(), "./cmd/bunker-server"], cwd=server, env=env, check=True)
     target.chmod(0o755)
@@ -67,7 +58,7 @@ def add_bunker(runtime, bunker, work, wheels=None, go=None, window=None, game_pl
     # The helper is the Windows one: the Archive's converters and the checked imports.
     work = work.resolve()
     work.mkdir(parents=True, exist_ok=True)
-    build_linux_server(go, server, work, runtime / "bunker-server", version, env)
+    build_linux_server(go, server, runtime / "bunker-server", version, env)
     archive = (server / "mobile/archive.go").resolve()
     checked = patched_go_file(archive, NATIVE / "windows-resource-import.patch", work / "import-overlay")
     overlay = work / "linux-archive-overlay.json"

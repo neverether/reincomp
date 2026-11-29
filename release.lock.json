@@ -1,9 +1,9 @@
 {
   "portable": {
-    "bunkerVersion": "1.12.28",
-    "runtimeManifestSHA256": "0389db616aa16cde8ce8aef4246eabd1b0377cec9b7594c1eec1035e294ada3e",
-    "sha256": "3aea527f54249b3a91c7349401f2999fadba9ab8f66ba75884845414a7a38978",
-    "size": 1059098662,
+    "bunkerVersion": "1.12.29",
+    "runtimeManifestSHA256": "337960bcc2adad1d93a2c939ae97f90c548c402b3f50f256f3235c0c6ff84b95",
+    "sha256": "728a3a17e520c41d58893423137ea18a8c3915cd88d52f7c586181e5493c99e6",
+    "size": 1059100092,
     "playerMembers": {
       "game/EngineCalls.dll": "9692092ee47d02ad3a99f7d06581860aee5b56253c8306cf63f3900bed3bd433",
       "game/Fsr31.dll": "0f74d7dcbeba57d8870a34eb594edd1ba88f3b751a12e226af7899cab2246884",
@@ -23,11 +23,11 @@
       "game/resource-window.exe": "355db0f63439858c67bb41aeab51f0810df2eedf681e0d87dd5331154f888dde",
       "game/resource_setup.py": "5d228fc9cb1beef03cd41fc3bf559fdcddde1d8105e68b3fac67577be91bd4ea",
       "game/unity-common-strings.json": "95e341b96c4980f351359cd2cf93321a26a7547c138de6621e0d3317c894cec0",
-      "launcher.exe": "c7ab14e3213112b078754b2b0f29567a4cd030eb316cc1ba1684220532a82c8e",
-      "pods/VERSION": "6a99a06d160cdf9a5eb9d0f79773f81ff60fd86cc230d3f8e57a3b6fd3fcc13e",
+      "launcher.exe": "cac418a3583bf671170cc6cbdbc65a446074db525c2d723e37a00921e1aee4a4",
+      "pods/VERSION": "16f48befb0317ecfdf13659e0edfea828f66265634d7921c3967c3b2f94bcfd8",
       "pods/app/android_arena.py": "a2968a8c79918fb8cc7918fffcd60598db46049d29241a487a9d40b497fa5be2",
       "pods/app/android_calendar.py": "a9a0640e6704346167c2065ed991b22e6d01c25ffa0d0ad32339d0d40c2ef5bc",
-      "pods/app/android_challenges.py": "102325d5b2f9555d25a44da7cca016d6e741abfe1da9e393f8acdfa12376d21c",
+      "pods/app/android_challenges.py": "2cf6b6cecd47568a784d4931fac9629ef7068e2124d1937d2ef85df5493e8cb2",
       "pods/app/android_deckbuilder.py": "fc240c7f0534fcd9591c9874f58216cd25b760a6c503c3c394aa3574f78ffa03",
       "pods/app/android_display.py": "ecfb796fcc70dbcd8e83d498551b2614982ad151c7a736d235c8411e68b360e4",
       "pods/app/android_gacha.py": "be39f9f0d8c1f14d902a67f652b589dc8ff98f372e8ec2218690984e3393e35a",
@@ -42,7 +42,7 @@
       "pods/app/archive/media.py": "6946b7c132fe4e551251c6fb23cdd0ce83a81cfcb0c8dacc41d702108c9f7351",
       "pods/app/archive/memo.py": "681cc11277579997dd508501314f5cabc71ffefb89ae6d30489d73301d995ec9",
       "pods/app/archive/schedule.py": "9b3c8b225bbd9f023d60b9c079c9b81b4e9b00bdb075965eb4fa89e929ff8709",
-      "pods/app/archive/search_index.py": "f1937264d9ac9d0d475ca6ae19beba4b018b4879f6d0bad5c699c8fe846ca5c6",
+      "pods/app/archive/search_index.py": "831b3d36b0555acfc683881d4b0dd6f90f136aee501a5d493c4e5250bef1ad0c",
       "pods/app/archive/static/archive.css": "b1fbc8e07fec6ed2011de2bc2781c651a1126176c727d8151255e44db5caac96",
       "pods/app/archive/templates/_music_tracks.html": "d03bbf6a9e23123a08bc9d9a0afe3e438050eb20cc006bfebcfaff97084c1824",
       "pods/app/archive/templates/_record_weapons.html": "427b22a47456ed4ca33ae300ecdbe5bd1d7b7a98332f6076c37214e480c13f88",
@@ -87,7 +87,7 @@
       "pods/app/web/templates/user_items.html": "698d0fa28acd6c854fcb8174e4453f43a66a60313ac5f6836e09da883262b0ef",
       "pods/app/web/templates/user_weapons.html": "e0b188efb78f0daf9647950b5a9c8d64ef586659efe675614cdaaad94246b558",
       "pods/app/web/templates/users.html": "b6b69fdc7dcfe22dcdbdee194a3443365f7c062acdb1ed2c8d6e2eec754c7743",
-      "server/bunker-server.exe": "f19793c093eb6dbb701d9cfcacc985b716c49e22c0ad32509b52d886f82fa188"
+      "server/bunker-server.exe": "c8f96ca0fb2cdd559d03e724c63dff3768159c24b13a72e7d5d7eeaa0c301594"
     },
     "hostObjects": {
       "elfload.o": "fdf5f845833ba3cf9556fa7f40ff88106ec00946eacef87d5b9150a8f2ebdd93",
@@ -97,10 +97,10 @@
     }
   },
   "linuxRuntime": {
-    "bunkerVersion": "1.12.28",
-    "asset": "reincomp-linux-x86_64-0.5.0.tar.gz",
-    "sha256": "3955cab06d5f5e4c7f64110bc023ef0ff54e241202bcfa30fb305b1779974832",
-    "size": 376936758
+    "bunkerVersion": "1.12.29",
+    "asset": "reincomp-linux-x86_64-0.5.1.tar.gz",
+    "sha256": "047efa96d66f3de6c11a1305bb27d109e176539004cc768ae260d41861d063f8",
+    "size": 376990251
   },
   "toolchain": {
     "url": "https://github.com/veritr1x/reincomp/releases/download/v0.1.0/reincomp-toolchain-0.1.0-windows-x86_64.zip",

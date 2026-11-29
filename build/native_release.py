@@ -114,8 +114,7 @@ def patch_runtime_library(image, bunker, work, cxx):
 
 
 def prepare_story_challenges(app):
-    run('git', 'apply', '--no-index', '--ignore-space-change', NATIVE/'fixed-story-enemies.patch',
-        cwd=app, env={**os.environ, 'GIT_CEILING_DIRECTORIES': str(app.resolve().parent)})
+    # Bunker has the fixed-party rule. The launcher runs this before the server starts (story_enemies.go).
     shutil.copy2(NATIVE/'migrate_story_enemies.py', app)
 
 
@@ -126,38 +125,6 @@ def prepare_windows_pod_files(pods, bunker):
     shutil.copytree(bunker/'android/app/src/main/python', app, dirs_exist_ok=True,
                     ignore=shutil.ignore_patterns('__pycache__', '*.py[co]'))
     prepare_story_challenges(app)
-    run('git', 'apply', '--no-index', '--ignore-space-change',
-        NATIVE/'consumable-text-revisions.patch', NATIVE/'item-editor-owned-count.patch',
-        NATIVE/'item-editor-row-layout.patch', NATIVE/'deck-builder-stage-check.patch',
-        NATIVE/'deck-builder-costume-filter.patch', NATIVE/'deck-builder-portrait-index.patch',
-        NATIVE/'gear-editor-grant-counts.patch', NATIVE/'gear-editor-search.patch',
-        NATIVE/'memoir-editor-inventory.patch', NATIVE/'backup-snapshot-list.patch',
-        NATIVE/'upgrade-manager-snapshot.patch', NATIVE/'gift-list-browsing.patch',
-        NATIVE/'summon-rate-settings.patch', NATIVE/'player-selection-snapshot.patch',
-        NATIVE/'karma-ability-labels.patch', NATIVE/'story-jump-selection.patch',
-        NATIVE/'display-settings-parser.patch', NATIVE/'language-pack-metadata.patch',
-        NATIVE/'calendar-schedule-data.patch', NATIVE/'archive-search.patch', NATIVE/'archive-templates.patch',
-        NATIVE/'archive-records-data.patch', NATIVE/'archive-story-data.patch', NATIVE/'pod-database-paths.patch',
-        NATIVE/'archive-index-refresh.patch', NATIVE/'archive-text-format.patch',
-        NATIVE/'archive-weapon-media.patch',
-        NATIVE/'archive-report-prose.patch', NATIVE/'archive-weapon-stories.patch', NATIVE/'archive-movie-catalog.patch',
-        NATIVE/'archive-music-catalog.patch', NATIVE/'archive-gallery-titles.patch', NATIVE/'archive-companion-catalog.patch',
-        NATIVE/'archive-model-family.patch', NATIVE/'archive-index-readiness.patch',
-        NATIVE/'archive-playable-roster.patch', NATIVE/'archive-shared-models.patch',
-        NATIVE/'archive-motion-labels.patch', NATIVE/'archive-schedule-entries.patch',
-        NATIVE/'archive-schedule-summaries.patch', NATIVE/'archive-reference-words.patch',
-        NATIVE/'archive-schedule-tab-index.patch', NATIVE/'archive-home.patch',
-        NATIVE/'archive-record-batches.patch', NATIVE/'archive-art-paths.patch', NATIVE/'archive-record-text.patch',
-        NATIVE/'archive-weapon-listing.patch', NATIVE/'archive-catalog-roots.patch',
-        cwd=app, env={**os.environ, 'GIT_CEILING_DIRECTORIES': str(app.resolve().parent)})
-    shutil.copy2(NATIVE/'pod_database.py', app)
-    shutil.copy2(NATIVE/'pod_file_cache.py', app)
-    shutil.copy2(NATIVE/'pod_template_cache.py', app)
-    shutil.copy2(NATIVE/'archive_search.py', app/'archive/search_index.py')
-    shutil.copy2(NATIVE/'_music_tracks.html', app/'archive/templates')
-    shutil.copy2(NATIVE/'_schedule_entries.html', app/'archive/templates')
-    shutil.copy2(NATIVE/'_record_weapons.html', app/'archive/templates')
-    shutil.copy2(NATIVE/'_calendar_update_choice.html', app/'web/templates')
     version = pods/'VERSION'
     with version.open('rb') as stream:
         previous = stream.readline()
@@ -185,7 +152,6 @@ def prepare_windows_pod_files(pods, bunker):
 def add_desktop_pages(app):
     """Give Pod Programs the desktop Display page and its links to the Archive."""
     templates = app/'web/templates'
-    shutil.copy2(NATIVE/'gear-grants.js', templates/'_gear_grants.js')
     shutil.copy2(NATIVE/'desktop-display.html', templates)
     base = templates/'base.html'
     source = base.read_text(encoding='utf-8')
@@ -222,55 +188,8 @@ def build_windows_server(go, source, work, destination, env):
         raise ValueError('The pinned Bunker notice image routes changed')
     portraits = (work/'windows-notice-images.go').resolve()
     portraits.write_text(pages.replace(category, category+'|companion'), encoding='utf-8')
-    quest = (source/'internal/questflow/quest.go').resolve()
-    quest_flow = patched_go_files([quest, quest.with_name('scene.go')],
-                                  NATIVE/'quest-finish-checkpoint.patch', work/'quest-overlay')
-    rewards = quest.with_name('rewards.go')
-    memoir_sale = patched_go_file(rewards, NATIVE/'memoir-sale-settings.patch', work/'quest-overlay')
-    parts = web.with_name('parts.go')
-    memoir_growth = patched_go_file(parts, NATIVE/'memoir-secondary-growth.patch', work/'parts-overlay')
-    replay_results = patched_go_files(
-        [quest.with_name('handler.go'), (source/'internal/store/bunker_quest_ext.go').resolve()],
-        NATIVE/'replay-result-receipt.patch', work/'quest-overlay')
-    quest_results = patched_go_files(
-        [web.with_name(name) for name in ('quest_main.go', 'quest_event.go', 'quest_extra.go', 'quest_bighunt.go')],
-        NATIVE/'quest-result-errors.patch', work/'quest-service-overlay')
-    deck = (source/'internal/store/helpers.go').resolve()
-    deck_placement = patched_go_file(deck, NATIVE/'deck-placement.patch', work/'deck-overlay')
-    deck_service = web.with_name('deck.go')
-    deck_copy = patched_go_file(deck_service, NATIVE/'deck-copy.patch', work/'deck-overlay')
-    quest_links = deck.with_name('bunker_quest_links.go')
-    linked_missions = patched_go_file(quest_links, NATIVE/'rerun-quest-missions.patch', work/'store-overlay')
-    shop = (source/'internal/masterdata/shop.go').resolve()
-    shop_catalog = patched_go_file(shop, NATIVE/'shop-recovery.patch', work/'shop-overlay')
-    offers = shop.with_name('bunker_limited_open.go')
-    shop_tables = patched_go_files([shop_catalog, offers], NATIVE/'limited-offer-tables.patch', work/'limited-offer-overlay')
-    costume = web.with_name('costume.go')
-    character = web.with_name('character.go')
-    character_exaltation = patched_go_file(character, NATIVE/'character-exaltation.patch', work/'character-overlay')
-    costume_skill = patched_go_file(costume, NATIVE/'costume-skill-purchase.patch', work/'costume-overlay')
-    costume_purchases = patched_go_file(costume_skill, NATIVE/'costume-awakening-purchase.patch', work/'awakening-service-overlay')
-    costume_master = shop.with_name('costume.go')
-    awakening_cost = patched_go_file(costume_master, NATIVE/'costume-awakening-cost.patch', work/'awakening-master-overlay')
     details = web.with_name('bunker_gacha_details.go')
     summon_details = patched_go_file(details, NATIVE/'desktop-consumables.patch', work/'summons-overlay')
-    missions = web.with_name('bunker_panel_missions.go')
-    mission_names = patched_go_file(missions, NATIVE/'consumable-name-index.patch', work/'summons-overlay')
-    prizes = web.with_name('bunker_prize_details.go')
-    prize_details = patched_go_file(prizes, NATIVE/'summon-box-details.patch', work/'summons-overlay')
-    box_reader = (source/'internal/store/sqlite/summon_box.go').resolve()
-    save = box_reader.with_name('save.go')
-    collections = patched_go_file(save, NATIVE/'save-collections.patch', work/'store-overlay')
-    collection_reads = {
-        original: patched_go_file(original, NATIVE/patch, work/'store-overlay')
-        for original, patch in (
-            (save.with_name('load.go'), 'collection-load.patch'),
-            (save.with_name('store.go'), 'collection-store.patch'),
-            (save.with_name('user.go'), 'memoir-settings-snapshot.patch'),
-            (save.with_name('bunker_ext.go'), 'collection-bunker-ext.patch'),
-            (deck.with_name('clone.go'), 'collection-clone.patch'),
-        )
-    }
     octo = (source/'internal/service/octo.go').resolve()
     static_pages = patched_go_file(octo, NATIVE/'desktop-static-pages.patch', work/'web-overlay')
     notices = web.with_name('bunker_notices.go')
@@ -279,82 +198,16 @@ def build_windows_server(go, source, work, destination, env):
     resource_index = patched_go_file(list_bin, NATIVE/'desktop-resource-index.patch', work/'web-overlay')
     mobile = (source/'mobile/server.go').resolve()
     notice_delivery = patched_go_file(mobile, NATIVE/'notice-delivery.patch', work/'web-overlay')
-    notification = web.with_name('notification.go')
-    header = patched_go_file(notification, NATIVE/'header-notification.patch', work/'notification-overlay')
-    friends = web.with_name('bunker_friends.go')
-    friend_menu = patched_go_file(friends, NATIVE/'friend-menu.patch', work/'friend-overlay')
-    ladder = (source/'internal/pvp/ladder.go').resolve()
-    deck_table = ladder.with_name('decktable.go')
-    arena_ranks = patched_go_files([ladder, deck_table], NATIVE/'arena-rank.patch', work/'arena-overlay')
-    arena = web.with_name('bunker_pvp.go')
-    ranking = patched_go_files([arena_ranks[deck_table], arena], NATIVE/'arena-ranking-page.patch', work/'ranking-overlay')
-    arena_state, arena_store = ladder.with_name('arena.go'), deck.with_name('bunker_ext.go')
-    ranked_decks = ranking[arena_ranks[deck_table]]
-    history = patched_go_files([ranking[arena], arena_state, arena_store, ranked_decks],
-                               NATIVE/'arena-history.patch', work/'arena-history-overlay')
-    stamped_store = patched_go_file(history[arena_store], NATIVE/'event-login-stamps.patch', work/'login-bonus-overlay')
-    diff = (source/'internal/interceptor/diff.go').resolve()
-    mission_tracker = diff.with_name('missions.go')
-    rules = (source/'internal/missions/rules.go').resolve()
-    rule_comparison = patched_go_file(rules, NATIVE/'mission-rule-comparison.patch', work/'missions-overlay')
-    mission_catalog = patched_go_files(
-        [rules.with_name('catalog.go'), (source/'internal/masterdata/quest.go').resolve(), rules.with_name('rules_test.go')],
-        NATIVE/'mission-quest-catalog.patch', work/'mission-catalog-overlay')
-    header_diff = patched_go_file(diff, NATIVE/'header-diff.patch', work/'interceptor-overlay')
-    header_missions = patched_go_file(mission_tracker, NATIVE/'header-missions.patch', work/'interceptor-overlay')
-    projection = (source/'internal/userdata/proj_user.go').resolve()
-    mission_delta = patched_go_files([projection, projection.with_name('changed_tables.go')],
-        NATIVE/'mission-delta.patch', work/'userdata-overlay')
     overlay = windows_archive_overlay(source, work, {
-        original: patched, web: portraits, **quest_flow, **quest_results, **replay_results,
-        rewards: memoir_sale, rewards.with_name('memoir_sale_settings_test.go'): NATIVE/'tests/memoir_sale_settings_test.go',
-        parts: memoir_growth, parts.with_name('memoir_growth_test.go'): NATIVE/'tests/memoir_growth_test.go',
-        web.with_name('quest_finish_service_test.go'): NATIVE/'tests/quest_finish_service_test.go',
-        deck: deck_placement, deck.with_name('deck_placement_test.go'): NATIVE/'tests/deck_placement_test.go',
-        deck_service: deck_copy, deck_service.with_name('deck_copy_test.go'): NATIVE/'tests/deck_copy_test.go',
-        quest_links: linked_missions, deck.with_name('rerun_missions_test.go'): NATIVE/'tests/rerun_missions_test.go',
-        shop: shop_tables[shop_catalog], offers: shop_tables[offers],
-        web.with_name('shop_recovery_test.go'): NATIVE/'tests/shop_recovery_test.go',
-        costume: costume_purchases, costume_master: awakening_cost,
-        web.with_name('costume_skill_purchase_test.go'): NATIVE/'tests/costume_skill_purchase_test.go',
-        character: character_exaltation,
-        character.with_name('character_exaltation_test.go'): NATIVE/'tests/character_exaltation_test.go',
+        original: patched, web: portraits,
         details: summon_details, web.with_name('desktop_consumables.go'): NATIVE/'server/desktop_consumables.go',
         web.with_name('desktop_consumables_test.go'): NATIVE/'tests/desktop_consumables_test.go',
-        missions: mission_names,
-        prizes: prize_details, box_reader: NATIVE/'server/summon_box.go',
-        box_reader.with_name('summon_box_test.go'): NATIVE/'tests/summon_box_test.go',
-        save: collections, save.with_name('save_child_rows.go'): NATIVE/'server/save_child_rows.go',
-        save.with_name('save_quest_rows.go'): NATIVE/'server/save_quest_rows.go',
-        save.with_name('save_missions.go'): NATIVE/'server/save_missions.go',
-        save.with_name('quest_save_test.go'): NATIVE/'tests/quest_save_test.go',
-        save.with_name('save_collections_test.go'): NATIVE/'tests/save_collections_test.go',
-        **collection_reads, save.with_name('save_collections.go'): NATIVE/'server/save_collections.go',
-        save.with_name('memoir_settings_snapshot.go'): NATIVE/'server/memoir_settings_snapshot.go',
-        save.with_name('collection_snapshot_test.go'): NATIVE/'tests/collection_snapshot_test.go',
         octo: static_pages, octo.with_name('desktop_pages.go'): NATIVE/'server/desktop_pages.go',
         octo.with_name('desktop_pages_test.go'): NATIVE/'tests/desktop_pages_test.go',
         notices: notice_pack, notices.with_name('notice_pack_path_test.go'): NATIVE/'tests/notice_pack_path_test.go',
         list_bin: resource_index, web.with_name('desktop_asset_file.go'): NATIVE/'server/desktop_asset_file.go',
         web.with_name('asset_index_test.go'): NATIVE/'tests/asset_index_test.go',
         mobile: notice_delivery,
-        notification: header, box_reader.with_name('header_notification.go'): NATIVE/'server/header_notification.go',
-        box_reader.with_name('header_notification_test.go'): NATIVE/'tests/header_notification_test.go',
-        friends: friend_menu, box_reader.with_name('friend_menu.go'): NATIVE/'server/friend_menu.go',
-        ladder: arena_ranks[ladder], deck_table: history[ranked_decks], arena: history[ranking[arena]],
-        arena_state: history[arena_state], arena_store: stamped_store,
-        save.with_name('event_login_stamps_test.go'): NATIVE/'tests/event_login_stamps_test.go',
-        ladder.with_name('arena_history_test.go'): NATIVE/'tests/arena_history_test.go',
-        ladder.with_name('arena_rank_test.go'): NATIVE/'tests/arena_rank_test.go',
-        box_reader.with_name('friend_menu_test.go'): NATIVE/'tests/friend_menu_test.go',
-        diff: header_diff, mission_tracker: header_missions,
-        rules.with_name('rule_comparison_test.go'): NATIVE/'tests/rule_comparison_test.go',
-        **mission_catalog, **mission_delta,
-        **event_quest_overlays(rules.parent, work, {**mission_catalog, rules: rule_comparison}),
-        projection.with_name('mission_delta_test.go'): NATIVE/'tests/mission_delta_test.go',
-        diff.with_name('header_missions_test.go'): NATIVE/'tests/header_missions_test.go',
-        quest.with_name('post_battle_fields_test.go'): NATIVE/'tests/post_battle_fields_test.go',
-        quest.with_name('replay_deck_test.go'): NATIVE/'tests/replay_deck_test.go',
     })
     release = json.loads((ROOT/'bunker.lock.json').read_text())['bunker']['release'].removeprefix('v')
     flags = '-s -w -X lunar-tear/server/internal/bunkerversion.Version='+release
@@ -364,15 +217,6 @@ def build_windows_server(go, source, work, destination, env):
 
 def patched_go_file(original, patch, scratch):
     return patched_go_files([original], patch, scratch)[original]
-
-
-def event_quest_overlays(missions, work, previous=None):
-    previous = previous or {}
-    sources = [previous.get(missions/name, missions/name) for name in ('rules.go', 'catalog.go', 'engine.go', 'rules_test.go')]
-    patched = patched_go_files(sources, NATIVE/'event-quest-filters.patch', work/'event-quest-missions')
-    return {**{missions / src.name: dest for src, dest in patched.items()},
-            missions/'event_quest_filters.go': NATIVE/'server/event_quest_filters.go',
-            missions/'event_quest_filters_test.go': NATIVE/'tests/event_quest_filters_test.go'}
 
 
 def patched_go_files(originals, patch, scratch):
