@@ -140,6 +140,7 @@ def prepare_windows_pod_files(pods, bunker):
     shutil.copy2(NATIVE/'pod_file_cache.py', app)
     shutil.copy2(NATIVE/'pod_template_cache.py', app)
     shutil.copy2(NATIVE/'archive_search.py', app/'archive/search_index.py')
+    shutil.copy2(NATIVE/'_music_tracks.html', app/'archive/templates')
     shutil.copy2(NATIVE/'_calendar_update_choice.html', app/'web/templates')
     version = pods/'VERSION'
     with version.open('rb') as stream:
