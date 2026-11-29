@@ -18,6 +18,60 @@ static void WriteGuestMemory(addr_t address,const void *source,size_t size) {
 }
 #include "../ui-vertex.h"
 extern "C" Memory *sub_853c7cb8(State &,addr_t,Memory *m) { return m; }
+extern "C" Memory *sub_84888d04(State &,addr_t,Memory *m) { return m; }
+
+static void checkQuad() {
+    struct Array { addr_t header[3]; uint64_t length; uint32_t data[32]; } arrays[9]{};
+    struct List { addr_t header[2]; Array *array; uint32_t size,version; } lists[9]{};
+    struct Helper { addr_t header[2]; List *fields[9]; } helper{};
+    for(unsigned i=0;i<9;++i){
+        arrays[i].length=8;
+        std::fill_n(arrays[i].data,32,0xdeadbeef);
+        lists[i]={ {}, &arrays[i], i==8?1u:2u, UINT32_MAX };
+        helper.fields[i]=&lists[i];
+    }
+    State state{};
+    const uint32_t inputs[]{0x80000000,2,3,4,5,6,7,0x7fc00001};
+    for(unsigned i=0;i<8;++i)std::memcpy(&state.simd.v[i],inputs+i,4);
+    state.gpr.x1.qword=0xaabbccdd12345678ull;
+    const uint32_t zero[]{81,82}, defaults[]{31,32,33,34,21,22,23};
+    auto append=[&]{return ui_vertex::appendInitializedQuad(state,reinterpret_cast<addr_t>(&helper),
+        reinterpret_cast<addr_t>(zero),reinterpret_cast<addr_t>(defaults));};
+    writes=0;
+    arrays[8].length=6;
+    assert(!append() && !writes);
+    arrays[8].length=7;
+    lists[5].array=&arrays[3];
+    assert(!append() && !writes);
+    lists[5].array=&arrays[5];
+    lists[7].size=1;
+    assert(!append() && !writes);
+    lists[7].size=2;
+    arrays[0].length=UINT32_MAX;
+    lists[0].size=INT32_MAX-2;
+    assert(!append() && !writes);
+    lists[0].size=2;
+    arrays[0].length=6;
+    assert(append());
+    const uint32_t expected[9][16]{
+        {inputs[0],2,0,inputs[0],4,0,3,4,0,3,2,0},
+        {0x12345678,0x12345678,0x12345678,0x12345678},
+        {5,6,5,inputs[7],7,inputs[7],7,6},
+        {81,82,81,82,81,82,81,82},{81,82,81,82,81,82,81,82},{81,82,81,82,81,82,81,82},
+        {21,22,23,21,22,23,21,22,23,21,22,23},
+        {31,32,33,34,31,32,33,34,31,32,33,34,31,32,33,34},
+        {2,3,4,4,5,2}
+    };
+    const unsigned widths[]{3,1,2,2,2,2,3,4,1};
+    for(unsigned i=0;i<9;++i){
+        const unsigned count=i==8?6:4, prior=i==8?1:2;
+        assert(lists[i].size==prior+count && lists[i].version==count-1);
+        for(unsigned word=0;word<32;++word){
+            const unsigned start=prior*widths[i], end=(prior+count)*widths[i];
+            assert(arrays[i].data[word]==(word>=start && word<end?expected[i][word-start]:0xdeadbeef));
+        }
+    }
+}
 
 int main() {
     struct Array { addr_t header[3]; uint64_t length; uint32_t data[12]; } arrays[8]{};
@@ -59,4 +113,5 @@ int main() {
             assert(arrays[i].data[word]==(word>=width && word<2*width?expected++:UINT32_MAX));
     }
     assert(expected==20);
+    checkQuad();
 }

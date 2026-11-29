@@ -337,6 +337,7 @@ extern "C" void __wrap__ZN6recomp21PublishGuestOverridesEv(){
         bunker_events::install();
         recomp::AddGuestDirectEntry(0x853e2f88,native_gallery::requestPermission);
         recomp::AddGuestDirectEntry(ui_vertex::addVert,ui_vertex::append);
+        recomp::AddGuestDirectEntry(ui_vertex::addQuad,ui_vertex::appendQuad);
         recomp::AddGuestDirectEntry(0x83d95984,download_menu::createQueue);
         recomp::AddGuestDirectEntry(0x84c2c130,download_menu::addNames);
         recomp::AddGuestDirectEntry(0x84c2c644,download_menu::pruneQueue);
