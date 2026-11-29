@@ -53,23 +53,57 @@ namespace bunker::windows::avpro_video {
 
 // Duration in milliseconds from an MP4/MOV movie header (mvhd), if present.
 inline std::optional<int64_t> Mp4DurationMs(const std::filesystem::path &path) {
-  std::ifstream file(path, std::ios::binary);
+  std::ifstream file(path, std::ios::binary | std::ios::ate);
   if (!file) return std::nullopt;
-  std::vector<char> data(size_t(64) << 20);
+  const auto end = static_cast<std::streamoff>(file.tellg());
+  if (end < 8) return std::nullopt;
+  auto bigEndian = [](const char *bytes, int length) {
+    uint64_t value = 0;
+    for (int i = 0; i < length; ++i) value = (value << 8) | uint8_t(bytes[i]);
+    return value;
+  };
+  // Story movies can place moov after the entire video track. Follow the
+  // top-level box sizes to it without reading the media payload. Keep the
+  // bounded header search for standalone or partially recovered headers.
+  constexpr uint64_t maxScan = 64U << 20;
+  const uint64_t length = static_cast<uint64_t>(end);
+  uint64_t start = 0, scan = std::min(length, maxScan);
+  for (uint64_t at = 0; length - at >= 8;) {
+    char header[8];
+    file.seekg(static_cast<std::streamoff>(at));
+    if (!file.read(header, sizeof(header))) break;
+    uint64_t size = bigEndian(header, 4);
+    const bool movie = std::memcmp(header + 4, "moov", 4) == 0;
+    unsigned headerSize = 8;
+    if (size == 1) {
+      if (!file.read(header, sizeof(header))) break;
+      size = bigEndian(header, 8);
+      headerSize = 16;
+    } else if (!size) {
+      size = length - at;
+    }
+    if (size < headerSize || size > length - at) break;
+    if (movie) {
+      start = at + headerSize;
+      scan = std::min(size - headerSize, maxScan);
+      break;
+    }
+    at += size;
+  }
+  if (scan < 32) return std::nullopt;
+  file.clear();
+  file.seekg(static_cast<std::streamoff>(start));
+  std::vector<char> data(static_cast<size_t>(scan));
   file.read(data.data(), std::streamsize(data.size()));
   data.resize(size_t(file.gcount()));
-  auto be = [&](size_t at, int bytes) {
-    uint64_t v = 0;
-    for (int i = 0; i < bytes; ++i) v = (v << 8) | uint8_t(data[at + i]);
-    return v;
-  };
   for (size_t at = 4; at + 32 <= data.size(); ++at) {
     if (std::memcmp(&data[at], "mvhd", 4)) continue;
     const size_t body = at + 4;  // version(1) flags(3)
     const bool v1 = data[body] == 1;
     const size_t scale_at = body + 4 + (v1 ? 16 : 8);
     if (scale_at + (v1 ? 12 : 8) > data.size()) return std::nullopt;
-    const uint64_t scale = be(scale_at, 4), duration = be(scale_at + 4, v1 ? 8 : 4);
+    const uint64_t scale = bigEndian(data.data() + scale_at, 4);
+    const uint64_t duration = bigEndian(data.data() + scale_at + 4, v1 ? 8 : 4);
     if (!scale) return std::nullopt;
     return int64_t(duration * 1000 / scale);
   }
