@@ -55,6 +55,12 @@ a 1280 × 720 window, run
 `./Play.sh -- -screen-width 1280 -screen-height 720 -screen-fullscreen 0`.
 The native launcher currently uses the game's frame-rate setting.
 
+During play, Ctrl+B, Xbox View or PlayStation Options opens Bunker over
+the game; press it again to return. The Bunker window and its web engine
+(WebKitGTK) are part of the runtime, so no GTK, WebKit or Python packages
+are needed from the system. They need glibc 2.38 or newer and an X11 or
+XWayland session; without them the game starts directly.
+
 The tested configuration is Ubuntu 24.04 x86-64 with OpenGL, OpenSSL 3 and
 `libsecret-1-0`. Story movies use FFmpeg with the VP8 and Vorbis encoders
 (`sudo apt install ffmpeg` on Ubuntu). The first play converts each movie
