@@ -29,12 +29,16 @@ def install(control, token):
     router = APIRouter()
 
     def settings():
-        result = display.read_settings()
-        path = display.conf_path()
         try:
-            stored = dict(line.split("=", 1) for line in path.read_text().splitlines() if "=" in line)
-        except FileNotFoundError:
-            stored = {}
+            lines = display.conf_path().read_text().splitlines()
+        except OSError:
+            lines = []
+        result = display.parse_settings(lines)
+        stored = {}
+        for line in lines:
+            key, separator, value = line.partition("=")
+            if separator:
+                stored[key.strip()] = value.strip()
         mode = stored.get("window_mode")
         result["window_mode"] = mode if mode in WINDOW_MODES else "windowed"
         for key, default, maximum in (("fsr_quality", 1, 4), ("fsr_sharpness", 20, 100)):
@@ -55,9 +59,14 @@ def install(control, token):
     @router.post("/display")
     def save(fps: str = Form(...), resolution: str = Form(...), textures: str = Form("full"),
              idle: str = Form("off"), shadows: str = Form("on"), reflections: str = Form("on"), bloom: str = Form("on"),
-             upscale: str = Form("off"), fsr_quality: int = Form(1, ge=0, le=4), fsr_sharpness: int = Form(20, ge=0, le=100),
+             upscale: str = Form("off"), fsr_quality: int | None = Form(None, ge=0, le=4),
+             fsr_sharpness: int | None = Form(None, ge=0, le=100),
              window_mode: str = Form(None)):
         previous = settings()
+        if fsr_quality is None:
+            fsr_quality = previous["fsr_quality"]
+        if fsr_sharpness is None:
+            fsr_sharpness = previous["fsr_sharpness"]
         if window_mode is None:
             window_mode = previous["window_mode"]
         if window_mode not in WINDOW_MODES:
