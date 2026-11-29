@@ -1,0 +1,181 @@
+--- a/archive/content.py
++++ b/archive/content.py
+@@ -581,41 +581,69 @@
+         return {"lines": [{**dict(r), "title": said(r["title"])} for r in lines], "records": [dict(r) for r in records]}
+ 
+     # ---- Characters -----------------------------------------------------------
++    @memo(version=localized_index_version)
++    def _playable_catalog(self):
++        order = {r["CharacterId"]: r.get("SortOrder", 0) for r in self.master("m_character")}
++        names = self.texts("character.name.")
++        costumes = {}
++        owners = {}
++        with self.db() as db:
++            rows = db.execute("""
++                SELECT c.character, c.asset, c.rarity, n.value AS name,
++                       CASE WHEN d.key IS NULL THEN '' ELSE d.value END AS story
++                FROM costume c
++                LEFT JOIN text n ON n.key = 'costume.name.' || c.asset
++                LEFT JOIN text d ON d.key = 'costume.description.' || c.asset
++                ORDER BY c.character, c.costume
++            """)
++            for character_id, asset, rarity, name, story in rows:
++                outfits = costumes.setdefault(character_id, [])
++                owners[asset] = character_id, len(outfits)
++                outfits.append({
++                    "asset": asset, "name": name, "rarity": rarity, "story": story,
++                    "portrait": f"ui/costume/{asset}/{asset}_portrait.assetbundle",
++                })
++
++        def own_name(character_id):
++            key = f"character.name.{character_id}"
++            return names.get(key) or names.get(key + ".1")
++
++        roster = {}
++        for character_id in sorted(costumes, key=lambda cid: (not own_name(cid), order.get(cid, 0), cid)):
++            outfits = costumes[character_id]
++            # Story-only characters take the first named costume in index order.
++            name = own_name(character_id) or next((c["name"] for c in outfits if c["name"] and c["name"] != "-"),
++                                                 t("archive.characters.unnamed"))
++            for c in outfits:
++                if not c["name"] or c["name"] == "-":
++                    c["name"] = name
++            roster[character_id] = {"id": character_id, "name": name, "costumes": outfits}
++        return roster, owners
++
+     def characters(self) -> list[dict]:
+-        order = {r["CharacterId"]: r.get("SortOrder", 0) for r in self.master("m_character")}
+-        with self.db() as db:
+-            rows = db.execute("SELECT character, count(*) costumes, min(costume) first FROM costume GROUP BY character").fetchall()
+-            out = []
+-            for r in rows:
+-                first = db.execute("SELECT asset FROM costume WHERE character=? ORDER BY costume LIMIT 1", (r["character"],)).fetchone()[0]
+-                out.append({"id": r["character"], "name": self.character_name(r["character"]), "costumes": r["costumes"],
+-                            "icon": f"ui/costume/{first}/{first}_portrait.assetbundle"})
+-        # Characters with names of their own come first; story-only ones (named by a costume) last.
+-        named = lambda c: bool(self.text(f"character.name.{c['id']}") or self.text(f"character.name.{c['id']}.1"))
+-        return sorted(out, key=lambda c: (not named(c), order.get(c["id"], 0), c["id"]))
+-
+-    def character(self, character_id: int) -> dict | None:
+-        with self.db() as db:
+-            rows = db.execute("SELECT * FROM costume WHERE character=? ORDER BY costume", (character_id,)).fetchall()
+-        if not rows:
+-            return None
+-        costumes = []
+-        for r in rows:
+-            asset = r["asset"]
+-            name = self.text(f"costume.name.{asset}")
+-            # A few story variants have no name of their own; the character's stands in, never the asset id.
+-            name = name if name and name != "-" else self.character_name(character_id)
+-            costumes.append({"asset": asset, "name": name, "rarity": r["rarity"],
+-                             "story": self.text(f"costume.description.{asset}"),
+-                             "portrait": f"ui/costume/{asset}/{asset}_portrait.assetbundle",
+-                             "full": self.costume_art(asset)})
++        roster, _ = self._playable_catalog()
++        return [{"id": c["id"], "name": c["name"], "costumes": len(c["costumes"]), "icon": c["costumes"][0]["portrait"]}
++                for c in roster.values()]
++
++    @memo(version=localized_index_version)
++    def _character_voices(self, character_id):
+         with self.db() as db:
+             rows = db.execute("SELECT kind, path FROM character_voice WHERE character=? ORDER BY seq", (character_id,)).fetchall()
+         voices, counts = [], {}
+         for kind, path in rows:
+             counts[kind] = counts.get(kind, 0) + 1
+             voices.append({"label": t("archive.characters.voice_numbered", kind=self.voice_kind(kind), n=counts[kind]), "path": path})
+-        return {"id": character_id, "name": self.character_name(character_id), "costumes": costumes, "voices": voices}
++        return voices
++
++    def character(self, character_id: int, *, full_art: bool = True) -> dict | None:
++        roster, _ = self._playable_catalog()
++        if character_id not in roster:
++            return None
++        return self._character_media(roster[character_id], full_art)
++
++    def _character_media(self, entry, full_art):
++        outfits = [{**c, "full": self.costume_art(c["asset"])} if full_art else c.copy() for c in entry["costumes"]]
++        return {**entry, "costumes": outfits, "voices": [v.copy() for v in self._character_voices(entry["id"])]}
+ 
+     @staticmethod
+     def voice_kind(kind: str) -> str:
+@@ -679,14 +707,15 @@
+                 return path
+         return None
+ 
+-    def costume(self, asset: str) -> dict | None:
+-        with self.db() as db:
+-            row = db.execute("SELECT character FROM costume WHERE asset=?", (asset,)).fetchone()
+-        if not row:
++    def costume(self, asset: str, *, sibling_art: bool = True) -> dict | None:
++        roster, owners = self._playable_catalog()
++        if asset not in owners:
+             return None
+-        found = self.character(row[0])
+-        at = next(i for i, c in enumerate(found["costumes"]) if c["asset"] == asset)
++        character_id, at = owners[asset]
++        found = self._character_media(roster[character_id], sibling_art)
+         siblings = found["costumes"]
++        if not sibling_art:
++            siblings[at]["full"] = self.costume_art(asset)
+         return {**siblings[at], "character": found, "position": at + 1, "count": len(siblings),
+                 "previous": siblings[at - 1]["asset"] if at > 0 else None,
+                 "next": siblings[at + 1]["asset"] if at + 1 < len(siblings) else None}
+--- a/archive/app.py
++++ b/archive/app.py
+@@ -279,7 +279,7 @@
+     @app.get("/characters/{character_id}")
+     def character(request: Request, character_id: int):
+         need_index(request)
+-        found = archive.character(character_id)
++        found = archive.character(character_id, full_art=False)
+         if not found:
+             raise HTTPException(404)
+         return page(request, "character.html", "characters", character=found)
+@@ -287,7 +287,7 @@
+     @app.get("/costume/{asset}")
+     def costume(request: Request, asset: str):
+         need_index(request)
+-        found = archive.costume(asset)
++        found = archive.costume(asset, sibling_art=False)
+         if not found:
+             raise HTTPException(404)
+         return page(request, "costume.html", "characters", costume=found)
+@@ -303,14 +303,16 @@
+                 raise HTTPException(404)
+             return page(request, "viewer.html", "records", subject=asset, heading=name, siblings=[],
+                         crumbs=[("/records?tab=weapons", t("archive.records.weapons")), (f"/records?tab=weapons&q={asset}", name)], motions=[])
+-        own_motions = archive.motions(asset) if motion is not None and motions.ready(asset) else []
++        def own_motions():
++            return archive.motions(asset) if motion is not None and motions.ready(asset) else []
++
+         if asset.startswith("cm"):
+             found = archive.companion(asset)
+             if not found:
+                 raise HTTPException(404)
+             return page(request, "viewer.html", "characters", subject=asset, heading=found["name"], siblings=[],
+                         crumbs=[("/characters?tab=companions", t("archive.characters.companions")), (f"/companion/{asset}", found["name"])],
+-                        motions=own_motions)
++                        motions=own_motions())
+         if not asset.startswith("ch"):
+             found = archive.model(asset, available=viewable_assets)
+             if not found:
+@@ -319,15 +321,16 @@
+             return page(request, "viewer.html", "characters", subject=asset, heading=found["model"]["label"],
+                         crumbs=[(f"/characters?tab={tab}", t("archive.characters.enemies") if tab == "enemies" else t("archive.characters.cast")),
+                                 (f"/characters?tab={tab}#{family['family']}", family["name"])],
+-                        siblings=[(m["asset"], m["label"]) for m in family["models"]], motions=own_motions,
++                        siblings=[(m["asset"], m["label"]) for m in family["models"]], motions=own_motions(),
+                         sibling_title=t("archive.characters.look"))
+-        found = archive.costume(asset)
++        found = archive.costume(asset, sibling_art=False)
+         if not found:
+             raise HTTPException(404)
+         character = found["character"]
++        available = viewable_assets(c["asset"] for c in character["costumes"])
+         return page(request, "viewer.html", "characters", subject=asset, heading=found["name"],
+                     crumbs=[("/characters", t("archive.menu.characters")), (f"/characters/{character['id']}", character["name"])],
+-                    siblings=[(c["asset"], c["name"]) for c in character["costumes"] if models.has(c["asset"])],
++                    siblings=[(c["asset"], c["name"]) for c in character["costumes"] if c["asset"] in available],
+                     motions=archive.motions(asset) if motion is not None else [])
+ 
+     @app.get("/media/model/{asset}.glb")
