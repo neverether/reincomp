@@ -1,0 +1,215 @@
+--- a/archive/content.py
++++ b/archive/content.py
+@@ -8,7 +8,7 @@
+ import sqlite3
+ import time
+ from collections import Counter
+-from concurrent.futures import ThreadPoolExecutor
++from .media import MEDIA_FILES
+ from pod_database import database_uri
+ from pod_file_cache import version
+ from .memo import memo
+@@ -23,8 +23,6 @@
+ # The stories outside the main one: Dark Memories (end contents), Recollections of Dusk (limit contents),
+ # Character Quests, the "Record" events, and Side Stories.
+ KINDS = ("eid", "lid", "cid", "vid", "sid")
+-# The Records page checks hundreds of independent files. Share a bounded pool across requests.
+-_RECORD_MEDIA = ThreadPoolExecutor(max_workers=8, thread_name_prefix="archive-record-media")
+ 
+ 
+ def kind_name(kind: str) -> str:
+@@ -337,7 +335,7 @@
+             return entry
+ 
+         weapons = self._formatted_weapon_stories() if formatted else self._weapon_stories()
+-        return list(_RECORD_MEDIA.map(add_media, weapons))
++        return list(MEDIA_FILES.map(add_media, weapons))
+ 
+     def weapon_art(self, asset: str) -> str | None:
+         path = f"ui/weapon/{asset}/{asset}_full.assetbundle"
+@@ -418,7 +416,7 @@
+             return {"title": name, "text": descriptions.get(f"thought.description.{number}", ""),
+                     "art": art if (root / art).is_file() else None}
+ 
+-        return list(_RECORD_MEDIA.map(entry, sorted(self.texts("thought.name.").items())))
++        return list(MEDIA_FILES.map(entry, sorted(self.texts("thought.name.").items())))
+ 
+     def memoirs(self) -> list[dict]:
+         """Memoirs by series, in the game's order; each with its text and picture (ui/memory/memory<asset>)."""
+@@ -440,7 +438,7 @@
+             return {"title": name, "text": text, "art": art}
+ 
+         rows = sorted(self.master("m_parts_group"), key=lambda r: (r["PartsSeriesId"], r["SortOrder"], r["PartsGroupId"]))
+-        for row, item in zip(rows, _RECORD_MEDIA.map(entry, rows)):
++        for row, item in zip(rows, MEDIA_FILES.map(entry, rows)):
+             if item is None:
+                 continue
+             s = series.get(row["PartsSeriesId"], {})
+@@ -721,7 +719,7 @@
+ 
+     def companions(self, *, cards_only: bool = False) -> list[dict]:
+         """The companions in catalogue order, with the art available in this revision."""
+-        return list(_RECORD_MEDIA.map(lambda c: self._companion_art(c, card_only=cards_only), self._companion_catalog().values()))
++        return list(MEDIA_FILES.map(lambda c: self._companion_art(c, card_only=cards_only), self._companion_catalog().values()))
+ 
+     def companion(self, asset: str) -> dict | None:
+         catalog = self._companion_catalog()
+@@ -743,14 +741,30 @@
+         return {"cast": t("archive.characters.main_cast"), "story": t("archive.characters.story_characters"),
+                 "enemies": t("archive.characters.enemies"), "Unnamed": t("archive.characters.unnamed")}[section]
+ 
+-    def model_families(self, tab: str, keep=lambda asset: True) -> list[dict]:
++    @memo(version=_index_version)
++    def _model_rows(self):
++        with self.db() as db:
++            return db.execute("SELECT * FROM model ORDER BY section, family, asset").fetchall()
++
++    def model_families(self, tab: str, keep=lambda asset: True, *, selected_family: str | None = None, available=None) -> list[dict]:
+         """A Characters tab's other models (those keep() allows), family by family (mt008: Multi-limb Type and its
+         looks). Families the game never names come last, numbered, in an "Unnamed" section."""
+-        sections = self.MODEL_TABS[tab]
+-        with self.db() as db:
+-            rows = db.execute("SELECT * FROM model WHERE section IN (%s) ORDER BY section, family, asset" % ",".join("?" * len(sections)),
+-                              [self.MODEL_SECTIONS.index(s) for s in sections]).fetchall()
++        sections = {self.MODEL_SECTIONS.index(s) for s in self.MODEL_TABS[tab]}
++        rows = [r for r in self._model_rows() if r["section"] in sections]
++        if selected_family is not None:
++            selected = [r for r in rows if r["family"] == selected_family]
++            if any(not said(r["family_name"]) for r in selected):
++                # Earlier unnamed families determine the number shown for this one.
++                # Visibility can remove a whole family or leave it with one named look.
++                stop = (selected[0]["section"], selected_family)
++                preceding = {r["family"] for r in rows if (r["section"], r["family"]) < stop and not said(r["family_name"])}
++                rows = [r for r in rows if r["family"] == selected_family or r["family"] in preceding]
++            else:
++                rows = selected
+         out = []
++        if available is not None:
++            present = available(r["asset"] for r in rows)
++            keep = present.__contains__
+         for r in rows:
+             if not keep(r["asset"]):
+                 continue
+@@ -767,17 +781,18 @@
+                 family["name"] = t("archive.characters.enemy", n=unnamed) if tab == "enemies" else t("archive.characters.figure", n=unnamed)
+             # Each look is named for itself where it can be, else numbered.
+             names = [m["name"] or family["name"] for m in family["models"]]
+-            for i, m in enumerate(family["models"]):
+-                m["label"] = names[i] if names.count(names[i]) == 1 else f"{names[i]} · {names[:i + 1].count(names[i])}"
++            totals, seen = Counter(names), Counter()
++            for model, name in zip(family["models"], names):
++                seen[name] += 1
++                model["label"] = name if totals[name] == 1 else f"{name} · {seen[name]}"
+         return [f for f in out if f["section"] != "Unnamed"] + [f for f in out if f["section"] == "Unnamed"]
+ 
+-    def model(self, asset: str, keep=lambda asset: True) -> dict | None:
+-        with self.db() as db:
+-            row = db.execute("SELECT section, family FROM model WHERE asset=?", (asset,)).fetchone()
++    def model(self, asset: str, keep=lambda asset: True, *, available=None) -> dict | None:
++        row = next((r for r in self._model_rows() if r["asset"] == asset), None)
+         if not row:
+             return None
+         tab = next(name for name, sections in self.MODEL_TABS.items() if self.MODEL_SECTIONS[row["section"]] in sections)
+-        family = next((f for f in self.model_families(tab, keep) if f["family"] == row["family"]), None)
++        family = next((f for f in self.model_families(tab, keep, selected_family=row["family"], available=available) if f["family"] == row["family"]), None)
+         model = next((m for m in family["models"] if m["asset"] == asset), None) if family else None
+         return {"tab": tab, "family": family, "model": model} if model else None
+ 
+--- a/archive/app.py
++++ b/archive/app.py
+@@ -244,8 +244,8 @@
+             raise HTTPException(404)
+         return FileResponse(target, media_type="video/mp4")
+ 
+-    def viewable(asset: str) -> bool:
+-        return model is not None and models.has(asset)
++    def viewable_assets(assets):
++        return models.available(assets) if model is not None else set()
+ 
+     def character_tabs():
+         return (("playable", t("archive.characters.playable")), ("companions", t("archive.characters.companions")),
+@@ -261,7 +261,7 @@
+             values["companions"] = archive.companions(cards_only=True)
+         elif tab in Archive.MODEL_TABS:
+             # The models the viewer can show, by section; the families nobody names last.
+-            families = archive.model_families(tab, viewable)
++            families = archive.model_families(tab, available=viewable_assets)
+             values["groups"] = [{"name": Archive.model_section(s), "families": [f for f in families if f["section"] == s]}
+                                 for s in Archive.MODEL_TABS[tab] + ("Unnamed",)]
+         else:
+@@ -312,7 +312,7 @@
+                         crumbs=[("/characters?tab=companions", t("archive.characters.companions")), (f"/companion/{asset}", found["name"])],
+                         motions=own_motions)
+         if not asset.startswith("ch"):
+-            found = archive.model(asset, viewable)
++            found = archive.model(asset, available=viewable_assets)
+             if not found:
+                 raise HTTPException(404)
+             family, tab = found["family"], found["tab"]
+--- a/archive/media.py
++++ b/archive/media.py
+@@ -1,10 +1,16 @@
+ """Images, sounds, models and motions for the Archive: converted from asset bundles once, then kept as files."""
+ from __future__ import annotations
+ 
++import os
+ import re
+ import shutil
+ import threading
++from concurrent.futures import ThreadPoolExecutor
+ from pathlib import Path
++
++# Bound concurrent filesystem probes across Archive requests.
++MEDIA_WORKERS = 8
++MEDIA_FILES = ThreadPoolExecutor(max_workers=MEDIA_WORKERS, thread_name_prefix="archive-media")
+ 
+ SIZES = {"thumb": 360, "view": 1400, "full": 0}
+ # Models the viewer shows: costumes, weapons, companions, Mama and the cast, story characters, enemies.
+@@ -103,12 +109,41 @@
+         with one or its own prefab; an enemy whose look borrows its family's skeleton (mt002004 uses mt002001's)."""
+         if not re.fullmatch(MODEL, asset):
+             return False
+-        mesh = self.actors / asset / "mesh"
+-        if (mesh / f"sk_{asset}.assetbundle").is_file():
+-            return True
+-        if asset[:2] in ("wp", "mt") and (mesh / f"{asset}.assetbundle").is_file():
+-            return asset.startswith("wp") or any(self.actors.glob(f"{asset[:5]}*/mesh/sk_{asset[:5]}*.assetbundle"))
+-        return False
++        own, mesh = self._model_files(asset)
++        return own or (mesh and (asset.startswith("wp") or self._family_skeleton(asset[:5])))
++
++    def _family_skeleton(self, family: str) -> bool:
++        primary = family + "001"
++        return (self.actors / primary / "mesh" / f"sk_{primary}.assetbundle").exists() or any(
++            self.actors.glob(f"{family}*/mesh/sk_{family}*.assetbundle"))
++
++    def _model_files(self, asset: str) -> tuple[bool, bool]:
++        folder = os.path.join(self.actors, asset, "mesh")
++        own = os.path.isfile(os.path.join(folder, f"sk_{asset}.assetbundle"))
++        mesh = not own and asset.startswith(("wp", "mt")) and os.path.isfile(os.path.join(folder, f"{asset}.assetbundle"))
++        return own, mesh
++
++    def available(self, assets) -> set[str]:
++        assets = [asset for asset in assets if re.fullmatch(MODEL, asset)]
++        def check_group(group):
++            return [(asset, self._model_files(asset)) for asset in group]
++
++        # Probe in batches so checking each variant does not schedule a separate task.
++        groups = [assets[i::MEDIA_WORKERS] for i in range(min(MEDIA_WORKERS, len(assets)))]
++        present, skeletons, borrowed = set(), set(), {}
++        for group in MEDIA_FILES.map(check_group, groups):
++            for asset, (own, mesh) in group:
++                if own:
++                    present.add(asset)
++                    skeletons.add(asset[:5])
++                elif mesh and asset.startswith("wp"):
++                    present.add(asset)
++                elif mesh and asset.startswith("mt"):
++                    borrowed.setdefault(asset[:5], []).append(asset)
++        for family, variants in borrowed.items():
++            if family in skeletons or self._family_skeleton(family):
++                present.update(variants)
++        return present
+ 
+ 
+ class Motions:
