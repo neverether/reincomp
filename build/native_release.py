@@ -341,8 +341,9 @@ def build_windows_server(go, source, work, destination, env):
         ladder.with_name('arena_rank_test.go'): NATIVE/'tests/arena_rank_test.go',
         box_reader.with_name('friend_menu_test.go'): NATIVE/'tests/friend_menu_test.go',
         diff: header_diff, mission_tracker: header_missions,
-        rules: rule_comparison, rules.with_name('rule_comparison_test.go'): NATIVE/'tests/rule_comparison_test.go',
+        rules.with_name('rule_comparison_test.go'): NATIVE/'tests/rule_comparison_test.go',
         **mission_catalog, **mission_delta,
+        **event_quest_overlays(rules.parent, work, {**mission_catalog, rules: rule_comparison}),
         projection.with_name('mission_delta_test.go'): NATIVE/'tests/mission_delta_test.go',
         diff.with_name('header_missions_test.go'): NATIVE/'tests/header_missions_test.go',
         quest.with_name('post_battle_fields_test.go'): NATIVE/'tests/post_battle_fields_test.go',
@@ -356,6 +357,15 @@ def build_windows_server(go, source, work, destination, env):
 
 def patched_go_file(original, patch, scratch):
     return patched_go_files([original], patch, scratch)[original]
+
+
+def event_quest_overlays(missions, work, previous=None):
+    previous = previous or {}
+    sources = [previous.get(missions/name, missions/name) for name in ('rules.go', 'catalog.go', 'engine.go', 'rules_test.go')]
+    patched = patched_go_files(sources, NATIVE/'event-quest-filters.patch', work/'event-quest-missions')
+    return {**{missions / src.name: dest for src, dest in patched.items()},
+            missions/'event_quest_filters.go': NATIVE/'server/event_quest_filters.go',
+            missions/'event_quest_filters_test.go': NATIVE/'tests/event_quest_filters_test.go'}
 
 
 def patched_go_files(originals, patch, scratch):

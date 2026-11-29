@@ -21,7 +21,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 NATIVE = HERE.parent / "native_player"
 sys.path.insert(0, str(HERE.parent))
-from native_release import add_desktop_pages, patched_go_file
+from native_release import add_desktop_pages, event_quest_overlays, patched_go_file
 
 SKIP = shutil.ignore_patterns("__pycache__", "*.py[co]")
 
@@ -34,6 +34,7 @@ def build_linux_server(go, server, work, target, version, env):
     overlay.write_text(json.dumps({"Replace": {
         str(state): str(patched),
         str(test.resolve()): str(NATIVE / "tests" / test.name),
+        **{str(src): str(dest) for src, dest in event_quest_overlays((server / "internal/missions").resolve(), work).items()},
     }}))
     subprocess.run([go, "build", "-trimpath", "-buildvcs=false", "-overlay=" + str(overlay.resolve()),
                     "-ldflags=-s -w -X lunar-tear/server/internal/bunkerversion.Version=" + version,

@@ -1,0 +1,73 @@
+--- a/rules.go
++++ b/rules.go
+@@ -49,6 +49,9 @@
+ 	}
+ 	for _, rules := range [][]Rule{base, regional} {
+ 		for _, r := range rules {
++			if filter, ok := eventQuestFilters[r.Condition]; ok && r.Kind == "quest" {
++				r.Quest = &filter
++			}
+ 			if r.Condition[0] == 0 || r.Kind == "" {
+ 				return nil, fmt.Errorf("mission rule %d has no condition or kind", r.MissionId)
+ 			}
+@@ -126,8 +129,13 @@
+ 			continue
+ 		}
+ 		if rec, ok := u.Missions[id]; ok && rec.MissionProgressStatusType != StatusRewardReceived {
+-			u.Missions[id] = store.UserMissionState{MissionId: id, StartDatetime: now,
+-				MissionProgressStatusType: StatusInProgress, LatestVersion: now}
++			m := cat.ById[id]
++			if _, corrected := eventQuestFilters[m.Rule.Condition]; corrected && m.Rule.Kind == "quest" && current != "" {
++				cat.reconcileEventQuest(u, m, rec, now)
++			} else {
++				u.Missions[id] = store.UserMissionState{MissionId: id, StartDatetime: now,
++					MissionProgressStatusType: StatusInProgress, LatestVersion: now}
++			}
+ 		}
+ 		if current == "" {
+ 			delete(u.Ext.MissionRuleRevisions, id)
+--- a/catalog.go
++++ b/catalog.go
+@@ -447,7 +447,7 @@
+ 			ok := (f.Main && p.MainChapter != 0) ||
+ 				(f.Event && p.EventChapter != 0) ||
+ 				(p.EventChapter != 0 && contains(f.EventTypes, p.EventType)) ||
+-				(p.EventChapter != 0 && contains(f.EventChapters, p.EventChapter)) ||
++				(p.EventChapter != 0 && matchesEventChapter(f.EventChapters, p.EventChapter)) ||
+ 				(p.MainChapter != 0 && contains(f.MainChapters, p.MainChapter)) ||
+ 				(f.DailyLimited && c.QuestDailyMax[questId] > 0) ||
+ 				contains(f.Quests, questId)
+--- a/engine.go
++++ b/engine.go
+@@ -550,6 +550,9 @@
+ 		if playedAny(r.NoTutorials, u.Tutorials) {
+ 			return 0
+ 		}
++		if _, corrected := eventQuestFilters[r.Condition]; corrected {
++			return cat.earnedEventClears(u, r.Quest)
++		}
+ 		var n int64
+ 		for id, q := range u.Quests {
+ 			if q.ClearCount > 0 && cat.QuestMatches(r.Quest, id) {
+--- a/rules_test.go
++++ b/rules_test.go
+@@ -72,6 +72,9 @@
+ 		t.Fatal(err)
+ 	}
+ 	for _, want := range base {
++		if filter, ok := eventQuestFilters[want.Condition]; ok && want.Kind == "quest" {
++			want.Quest = &filter
++		}
+ 		got, ok := s.find(missionDefinition(want.MissionId, want.Condition, 1))
+ 		if !ok || ruleRevision(got) != ruleRevision(want) {
+ 			t.Fatalf("Global rule %d changed", want.MissionId)
+@@ -212,7 +215,8 @@
+ 					hand[r.MissionId] = true
+ 				}
+ 				for id := range cat.ruleChanges {
+-					if !hand[id] {
++					_, adjusted := eventQuestFilters[cat.ById[id].Rule.Condition]
++					if !hand[id] && !adjusted {
+ 						t.Errorf("Global rule %d has an unexpected revision", id)
+ 					}
+ 				}
