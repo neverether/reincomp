@@ -1,0 +1,67 @@
+--- a/archive/content.py
++++ b/archive/content.py
+@@ -134,6 +134,7 @@
+ class Archive:
+     def __init__(self, db_path: Path, revision: Path):
+         self.db_path, self.revision = Path(db_path), Path(revision)
++        self.art_root = os.fspath(self.revision / "assetbundle")
+         self.wal_path = self.db_path.with_name(self.db_path.name + "-wal")
+ 
+     def _index_version(self):
+@@ -352,9 +353,12 @@
+         weapons = self._formatted_weapon_stories() if formatted else self._weapon_stories()
+         return _media_rows(add_media, weapons)
+ 
++    def _available_art(self, path: str) -> str | None:
++        return path if os.path.isfile(os.path.join(self.art_root, path)) else None
++
+     def weapon_art(self, asset: str) -> str | None:
+         path = f"ui/weapon/{asset}/{asset}_full.assetbundle"
+-        return path if (self.revision / "assetbundle" / path).is_file() else None
++        return self._available_art(path)
+ 
+     def weapon_names(self, asset: str | None = None) -> dict[str, str]:
+         """Weapon (or replace.<weapon>) -> name. Keys end in the weapon's evolution step, which
+@@ -422,14 +426,13 @@
+     def debris(self) -> list[dict]:
+         """Each Debris with its picture (ui/thought/thought<id>/thought<id>_standard)."""
+         descriptions = self.texts("thought.description.")
+-        root = self.revision / "assetbundle"
+ 
+         def entry(pair):
+             key, name = pair
+             number = key.rsplit(".", 1)[-1]
+             art = f"ui/thought/thought{number}/thought{number}_standard.assetbundle"
+             return {"title": name, "text": descriptions.get(f"thought.description.{number}", ""),
+-                    "art": art if (root / art).is_file() else None}
++                    "art": self._available_art(art)}
+ 
+         return _media_rows(entry, sorted(self.texts("thought.name.").items()))
+ 
+@@ -439,7 +442,6 @@
+         texts = self.texts("parts.group.")
+         series_names = self.texts("parts.series.name.")
+         groups = {}
+-        root = self.revision / "assetbundle"
+ 
+         def entry(row):
+             text = texts.get(f"parts.group.description.{row['PartsGroupId']}")
+@@ -448,8 +450,7 @@
+                 return None
+             asset = f"memory{row['PartsGroupAssetId']:03d}"
+             directory = f"ui/memory/{asset}/{asset}"
+-            art = next((path for kind in ("full", "standard")
+-                        if (root / (path := f"{directory}_{kind}.assetbundle")).is_file()), None)
++            art = self._available_art(f"{directory}_full.assetbundle") or self._available_art(f"{directory}_standard.assetbundle")
+             return {"title": name, "text": text, "art": art}
+ 
+         rows = sorted(self.master("m_parts_group"), key=lambda r: (r["PartsSeriesId"], r["SortOrder"], r["PartsGroupId"]))
+@@ -753,7 +754,7 @@
+         asset = companion["asset"]
+         def art(kind):
+             path = f"ui/companion/{asset}/{asset}_{kind}.assetbundle"
+-            return path if (self.revision / "assetbundle" / path).is_file() else None
++            return self._available_art(path)
+         standard = art("standard")
+         if card_only:
+             return {**companion, "card": standard or art("large")}
