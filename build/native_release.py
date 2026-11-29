@@ -134,7 +134,7 @@ def prepare_windows_pod_files(pods, bunker):
         NATIVE/'archive-index-refresh.patch', NATIVE/'archive-text-format.patch',
         NATIVE/'archive-weapon-media.patch',
         NATIVE/'archive-report-prose.patch', NATIVE/'archive-weapon-stories.patch', NATIVE/'archive-movie-catalog.patch',
-        NATIVE/'archive-music-catalog.patch',
+        NATIVE/'archive-music-catalog.patch', NATIVE/'archive-gallery-titles.patch',
         cwd=app, env={**os.environ, 'GIT_CEILING_DIRECTORIES': str(app.resolve().parent)})
     shutil.copy2(NATIVE/'pod_database.py', app)
     shutil.copy2(NATIVE/'pod_file_cache.py', app)
