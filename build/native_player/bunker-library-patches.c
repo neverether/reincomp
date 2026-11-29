@@ -25,6 +25,12 @@ __declspec(dllexport) const char *apply_bunker_library_patches(uint8_t *image) {
     if (memcmp(image + 0x2b01f88, timetable, sizeof timetable)) return "Guerrilla timetable";
     if (memcmp(image + 0x3a0ecf8, changing, sizeof changing)) return "story state change";
     if (memcmp(image + 0x363082c, entering, sizeof entering)) return "story collision";
+    // LibrarySecretReportPresenter.ChangeSelectSeason supplies the starting
+    // row to RecycleListSetup.Setup. Its -1 sentinel reuses the old season's
+    // position even though the new list opens at the top. Start at row zero.
+    static const uint32_t report_setup[] = {0x12800002, 0xaa1f03e3, 0xaa1f03e5, 0x940c3d98};
+    if (memcmp(image + 0x2dc6d50, report_setup, sizeof report_setup)) return "Hidden Stories season list";
+    write_word((uint32_t *)(image + 0x2dc6d50), 0x2a1f03e2); // mov w2, wzr
     if (text_buffer_fix(image, write_word)) return "ArtStringBuilder capacity";
     if (remain_days_cap(image, write_word)) return "remaining days";
     if (gimmick_capacity_raise(image, write_word)) return "world map gimmick capacity";
