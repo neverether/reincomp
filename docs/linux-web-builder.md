@@ -70,12 +70,12 @@ tar and sha256sum.
 
 ## Preparing a release
 
-On Linux, use the full gameplay-tested stage, the server pinned in
-`bunker.lock.json` and a relocatable python-build-standalone CPython 3.12.14
-install. Use its Python to build the converter and Pod Programs wheels.
-`web_runtime.py` needs Python 3.10 or newer with pip, Go 1.25 for the launcher
-and the Archive helper, and a Bunker checkout prepared with its
-`scripts/prepare.py`. `--game-plan` is the browser kit's `game-plan.json`, whose
+On Linux, use the full gameplay-tested stage and a relocatable
+python-build-standalone CPython 3.12.14 install. Use its Python to build the
+converter and Pod Programs wheels. `web_runtime.py` needs Python 3.10 or newer
+with pip, Go 1.25, and a Bunker checkout prepared with its `scripts/prepare.py`.
+The packager compiles the launcher, Archive helper and desktop-patched Bunker
+server. `--game-plan` is the browser kit's `game-plan.json`, whose
 metadata patch an update applies. `--window` is the folder
 `build/linux_player/bundle_webkit.py` makes (`bunker-window` and `webkit/`).
 `bunker_runtime.py` adds the same Bunker parts to an
@@ -85,7 +85,7 @@ unpacked runtime, for testing a change to them.
 "$python_prefix/bin/python3" -m pip wheel -r build/linux_player/converter-requirements.txt \
     -r build/linux_player/pods-requirements.txt -w "$wheels"
 python3 build/linux_player/web_runtime.py --stage "$tested_player" \
-    --assembly-sha256 "$tested_game_assembly_sha256" --server "$pinned_bunker_server" \
+    --assembly-sha256 "$tested_game_assembly_sha256" \
     --python-prefix "$python_prefix" --wheels "$wheels" --bunker "$bunker_checkout" \
     --game-plan "$browser_kit/game-plan.json" --window "$window_bundle" \
     --remill-license "$toolchain/LICENSE.remill.txt" --out "$artifacts"

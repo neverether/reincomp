@@ -285,6 +285,7 @@ def build_windows_server(go, source, work, destination, env):
     ranked_decks = ranking[arena_ranks[deck_table]]
     history = patched_go_files([ranking[arena], arena_state, arena_store, ranked_decks],
                                NATIVE/'arena-history.patch', work/'arena-history-overlay')
+    stamped_store = patched_go_file(history[arena_store], NATIVE/'event-login-stamps.patch', work/'login-bonus-overlay')
     diff = (source/'internal/interceptor/diff.go').resolve()
     mission_tracker = diff.with_name('missions.go')
     rules = (source/'internal/missions/rules.go').resolve()
@@ -334,7 +335,8 @@ def build_windows_server(go, source, work, destination, env):
         box_reader.with_name('header_notification_test.go'): NATIVE/'tests/header_notification_test.go',
         friends: friend_menu, box_reader.with_name('friend_menu.go'): NATIVE/'server/friend_menu.go',
         ladder: arena_ranks[ladder], deck_table: history[ranked_decks], arena: history[ranking[arena]],
-        arena_state: history[arena_state], arena_store: history[arena_store],
+        arena_state: history[arena_state], arena_store: stamped_store,
+        save.with_name('event_login_stamps_test.go'): NATIVE/'tests/event_login_stamps_test.go',
         ladder.with_name('arena_history_test.go'): NATIVE/'tests/arena_history_test.go',
         ladder.with_name('arena_rank_test.go'): NATIVE/'tests/arena_rank_test.go',
         box_reader.with_name('friend_menu_test.go'): NATIVE/'tests/friend_menu_test.go',

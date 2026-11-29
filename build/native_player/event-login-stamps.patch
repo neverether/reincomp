@@ -1,0 +1,10 @@
+--- a/bunker_ext.go
++++ b/bunker_ext.go
+@@ -232,6 +232,7 @@
+ 		maps.Equal(e.LevelBonusConfirmed, o.LevelBonusConfirmed) &&
+ 		maps.Equal(e.CharacterViewerFields, o.CharacterViewerFields) &&
+ 		maps.Equal(e.History, o.History) &&
++		maps.Equal(e.EventLoginBonuses, o.EventLoginBonuses) &&
+ 		e.Pvp.Equal(o.Pvp) && e.Quest.Equal(o.Quest) &&
+ 		e.Friends.Equal(o.Friends) && e.LastDeck == o.LastDeck &&
+ 		maps.EqualFunc(e.PanelMissions, o.PanelMissions, PanelMissionState.equal)

@@ -36,8 +36,9 @@ def package(args):
         data + "Resources/unity default resources": UNITY_FILES["Data/Resources/unity default resources"],
         data + "Native/libgrpc_csharp_ext.x64.so": GRPC_LINUX_SHA256,
         data + "Native/FirebaseCppApp-9_6_0.so": FIREBASE_LINUX_SHA256,
-        "bunker-server": lock["server"]["linux-x86_64"]["sha256"],
     }
+    if args.server and digest(args.server) != lock["server"]["linux-x86_64"]["sha256"]:
+        raise ValueError(f"Unexpected upstream Bunker server: {args.server}")
     args.out.mkdir(parents=True, exist_ok=True)
     name = f"reincomp-linux-x86_64-{version}.tar.gz"
     target = args.out / name
@@ -45,13 +46,13 @@ def package(args):
         work = Path(tmp)
         runtime = work / "runtime"
         for name_in_kit, expected in members.items():
-            src = args.server if name_in_kit == "bunker-server" else args.stage / name_in_kit
+            src = args.stage / name_in_kit
             if digest(src) != expected:
                 raise ValueError(f"Unexpected release input: {src}")
             dest = runtime / name_in_kit
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(src, dest)
-            dest.chmod(0o755 if name_in_kit in ("bunker-server", "Reincarnation.x86_64") else 0o644)
+            dest.chmod(0o755 if name_in_kit == "Reincarnation.x86_64" else 0o644)
         for sdk in ("firebase", "grpc"):
             shutil.copytree(args.stage / "licenses" / sdk, runtime / "licenses" / sdk)
         for notice in ("LICENSE", "THIRD-PARTY.md"):
@@ -112,10 +113,11 @@ def package(args):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
-    for key in ("stage", "server", "python-prefix", "wheels", "bunker", "remill-license", "out"):
+    for key in ("stage", "python-prefix", "wheels", "bunker", "remill-license", "out"):
         p.add_argument("--" + key, type=Path, required=True)
+    p.add_argument("--server", type=Path, help="optionally verify a previously downloaded upstream server")
     p.add_argument("--game-plan", type=Path, required=True, help="game-plan.json of the browser kit pinned in bunker.lock.json")
     p.add_argument("--window", type=Path, help="folder with bunker-window and webkit/ (default: a runtime without the Bunker window)")
-    p.add_argument("--go", help="Go 1.25, to compile the launcher and the Archive helper (default: go on PATH)")
+    p.add_argument("--go", help="Go 1.25, to compile the server, launcher and Archive helper (default: go on PATH)")
     p.add_argument("--assembly-sha256", required=True, help="SHA-256 of the gameplay-tested GameAssembly.so")
     package(p.parse_args())

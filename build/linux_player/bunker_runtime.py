@@ -4,7 +4,7 @@
 
 CHECKOUT is a Bunker checkout at the release pinned in bunker.lock.json, after
 its scripts/prepare.py. DIR is an unpacked runtime (web_runtime.py calls this
-for the one it packs). The launcher and the helper are built for x86-64 Linux
+for the one it packs). The server, launcher and helper are built for x86-64 Linux
 on any host. The packages are Linux wheels for CPython 3.12, from DIR given
 with --wheels or else from PyPI.
 """
@@ -26,10 +26,25 @@ from native_release import add_desktop_pages, patched_go_file
 SKIP = shutil.ignore_patterns("__pycache__", "*.py[co]")
 
 
+def build_linux_server(go, server, work, target, version, env):
+    state = (server / "internal/store/bunker_ext.go").resolve()
+    patched = patched_go_file(state, NATIVE / "event-login-stamps.patch", work / "login-bonus-overlay")
+    test = server / "internal/store/sqlite/event_login_stamps_test.go"
+    overlay = work / "linux-server-overlay.json"
+    overlay.write_text(json.dumps({"Replace": {
+        str(state): str(patched),
+        str(test.resolve()): str(NATIVE / "tests" / test.name),
+    }}))
+    subprocess.run([go, "build", "-trimpath", "-buildvcs=false", "-overlay=" + str(overlay.resolve()),
+                    "-ldflags=-s -w -X lunar-tear/server/internal/bunkerversion.Version=" + version,
+                    "-o", target.resolve(), "./cmd/bunker-server"], cwd=server, env=env, check=True)
+    target.chmod(0o755)
+
+
 def add_bunker(runtime, bunker, work, wheels=None, go=None, window=None, game_plan=None):
     go = go or shutil.which("go")
     if not go:
-        raise ValueError("Install Go or provide --go to compile the launcher and the Archive helper")
+        raise ValueError("Install Go or provide --go to compile the server, launcher and Archive helper")
     source = bunker / "android/app/src/main/python"
     server = bunker / "server"
     if not (source / "desktop_runtime.py").is_file() or not (source / "web").is_dir() or not (server / "gen/proto/gacha.pb.go").is_file():
@@ -51,6 +66,7 @@ def add_bunker(runtime, bunker, work, wheels=None, go=None, window=None, game_pl
     # The helper is the Windows one: the Archive's converters and the checked imports.
     work = work.resolve()
     work.mkdir(parents=True, exist_ok=True)
+    build_linux_server(go, server, work, runtime / "bunker-server", version, env)
     archive = (server / "mobile/archive.go").resolve()
     checked = patched_go_file(archive, NATIVE / "windows-resource-import.patch", work / "import-overlay")
     overlay = work / "linux-archive-overlay.json"
