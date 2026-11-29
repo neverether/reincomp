@@ -3,6 +3,18 @@
 What changed, newest first, by date and area. A release's heading comes
 above the dated sections it holds.
 
+## 0.5.0 (2026-11-29)
+
+- Hard enemies keeps the original enemy stats in main-story fights where the game supplies your party, including Dimos's battle in Arc 1, Chapter 3-1. Existing installations with the multiplier enabled update on launch.
+- Event achievements now check the selected difficulty. City of Discontent and A Distant Peak also check the event and, where required, the quest number. Existing saves recheck unpaid progress while keeping rewards already collected.
+- Export Logs now includes the previous run, so restarting after a crash retains the failed session's logs.
+- Event login cards on Windows and Linux save each stamp with its gift. Signing in again on the same game day no longer pays the same event reward again, including after a calendar rewind.
+- The Windows updater retries when the previous player executable is briefly locked and reports persistent access failures with recovery instructions.
+- On Windows, the player handles picturebook and battle animations that finish after their actors unload. This addresses crashes during story transitions and when leaving a battle. The local server also keeps the post-battle field checkpoint and reports a save failure if a quest clear cannot be written.
+- The Windows Archive opens Records, Schedule and model lists with fewer repeated file and database reads. Weapon stories, artwork and viewer links still follow the installed resources. Pod Programs also refreshes costume, weapon and memoir ownership after edits.
+- The game refreshes the Friends list after an offline recommendation is accepted. The enhancement preview uses the projected level when displaying EXP, and the 3D Viewer includes the missing photo-overlay branches.
+- The Windows and Linux bundle converters prepare common Unity field names ahead of time. The Linux launcher skips unnecessary display queries and can start the player when the X display probe stops responding.
+
 ## 0.4.0 (2026-11-29)
 
 - Native Linux now has the **Bunker** in the game. Press Ctrl+B, Xbox View or PlayStation Options to open it over the game, as on Windows: Pod Programs, the Archive, and Options with **Stop Lunar Tear**, **Export logs**, themes, server ports and save import and export. Press it again or select **Back to the game** to return. A controller moves a cursor in the Bunker while it is open.

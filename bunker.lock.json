@@ -4,8 +4,8 @@
     "release": "v1.12.28",
     "commit": "95f31921640b21b1304dee15a7373d101d8e618b",
     "browserKit": {
-      "file": "bunker-windows-browser-1.12.28-reincomp-0.4.0.zip",
-      "sha256": "0732c168b696bfa8f9418f070493c647ef28971fe9680a01e8a3e6d5d7e6e377"
+      "file": "bunker-windows-browser-1.12.28-reincomp-0.5.0.zip",
+      "sha256": "a02e9a4023842fd72ac740dddaa47b0ca46bbad89c0cbb55fc8ab724a9cb6116"
     },
     "server": {
       "linux-x86_64": {
