@@ -1,0 +1,81 @@
+--- a/archive/content.py
++++ b/archive/content.py
+@@ -256,9 +256,11 @@
+             # Skip placeholders ("-": wp004512) and a stray copy keyed wp00650529.
+             if not index.isdigit() or not re.fullmatch(r"wp\d{6}", asset) or value.strip() in ("", "-"):
+                 continue
+-            name = names.get(prefix + asset) or asset
+-            weapons.setdefault(prefix + asset, {"id": prefix + asset, "asset": asset, "name": name, "art": self.weapon_art(asset), "stories": {}})
+-            weapons[prefix + asset]["stories"][int(index)] = value
++            weapon_id = prefix + asset
++            if weapon_id not in weapons:
++                weapons[weapon_id] = {"id": weapon_id, "asset": asset, "name": names.get(weapon_id) or asset,
++                                      "art": self.weapon_art(asset), "stories": {}}
++            weapons[weapon_id]["stories"][int(index)] = value
+         out = []
+         for w in sorted(weapons.values(), key=lambda w: w["name"]):
+             w["stories"] = [w["stories"][i] for i in sorted(w["stories"])]
+@@ -296,47 +298,53 @@
+         return t("archive.characters.unnamed")
+ 
+     def reports(self) -> list[dict]:
++        texts = self.texts("report.")
+         groups = {}
+         for row in sorted(self.master("m_report"), key=lambda r: (r["MainQuestSeasonId"], r["CharacterId"], r["ReportNumber"])):
+             asset = row["ReportAssetId"]
+-            body = self.text(f"report.description.{asset}")
++            body = texts.get(f"report.description.{asset}")
+             if not body:
+                 continue
+-            group = groups.setdefault((row["MainQuestSeasonId"], row["CharacterId"]),
+-                                      {"season": row["MainQuestSeasonId"], "character": self.character_name(row["CharacterId"]), "items": []})
+-            group["items"].append({"title": self.text(f"report.title.{asset}") or t("archive.records.report_number", n=f"{row['ReportNumber']:02d}"), "text": body})
++            key = row["MainQuestSeasonId"], row["CharacterId"]
++            if key not in groups:
++                groups[key] = {"season": key[0], "character": self.character_name(key[1]), "items": []}
++            groups[key]["items"].append({"title": texts.get(f"report.title.{asset}") or t("archive.records.report_number", n=f"{row['ReportNumber']:02d}"), "text": body})
+         return list(groups.values())
+ 
+     def lost_archives(self) -> list[dict]:
++        texts = self.texts("cage.memory.")
+         out = []
+         for row in sorted(self.master("m_cage_memory"), key=lambda r: (r["MainQuestSeasonId"], r["SortOrder"])):
+             asset = row["CageMemoryAssetId"]
+-            body = self.text(f"cage.memory.description.{asset}")
++            body = texts.get(f"cage.memory.description.{asset}")
+             if body:
+-                out.append({"season": row["MainQuestSeasonId"], "title": self.text(f"cage.memory.title.{asset}", str(asset)), "text": body})
++                out.append({"season": row["MainQuestSeasonId"], "title": texts.get(f"cage.memory.title.{asset}", str(asset)), "text": body})
+         return out
+ 
+     def debris(self) -> list[dict]:
+         """Each Debris with its picture (ui/thought/thought<id>/thought<id>_standard)."""
+         out = []
++        descriptions = self.texts("thought.description.")
+         for key, name in sorted(self.texts("thought.name.").items()):
+             number = key.rsplit(".", 1)[-1]
+             art = f"ui/thought/thought{number}/thought{number}_standard.assetbundle"
+-            out.append({"title": name, "text": self.text(f"thought.description.{number}"),
++            out.append({"title": name, "text": descriptions.get(f"thought.description.{number}", ""),
+                         "art": art if (self.revision / "assetbundle" / art).is_file() else None})
+         return out
+ 
+     def memoirs(self) -> list[dict]:
+         """Memoirs by series, in the game's order; each with its text and picture (ui/memory/memory<asset>)."""
+         series = {r["PartsSeriesId"]: r for r in self.master("m_parts_series")}
++        texts = self.texts("parts.group.")
++        series_names = self.texts("parts.series.name.")
+         groups = {}
+         for row in sorted(self.master("m_parts_group"), key=lambda r: (r["PartsSeriesId"], r["SortOrder"], r["PartsGroupId"])):
+-            text = self.text(f"parts.group.description.{row['PartsGroupId']}")
+-            name = self.text(f"parts.group.name.{row['PartsGroupId']}")
++            text = texts.get(f"parts.group.description.{row['PartsGroupId']}")
++            name = texts.get(f"parts.group.name.{row['PartsGroupId']}")
+             if not name or not text:
+                 continue
+             s = series.get(row["PartsSeriesId"], {})
+-            group = groups.setdefault(row["PartsSeriesId"], {"name": self.text(f"parts.series.name.{s.get('PartsSeriesAssetId', row['PartsSeriesId'])}")
++            group = groups.setdefault(row["PartsSeriesId"], {"name": series_names.get(f"parts.series.name.{s.get('PartsSeriesAssetId', row['PartsSeriesId'])}")
+                                                              or t("archive.records.other"), "items": []})
+             asset = f"memory{row['PartsGroupAssetId']:03d}"
+             art = next((p for kind in ("full", "standard") if (self.revision / "assetbundle" / (p := f"ui/memory/{asset}/{asset}_{kind}.assetbundle")).is_file()), None)
