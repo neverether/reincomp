@@ -189,16 +189,21 @@ def build_windows_server(go, source, work, destination, env):
         '-o', destination.resolve(), './cmd/bunker-server', cwd=source, env={**env, 'CGO_ENABLED': '0'})
 
 
+def patched_go_file(original, patch, scratch):
+    scratch = scratch.resolve()
+    scratch.mkdir(parents=True, exist_ok=True)
+    patched = scratch/original.name
+    patched.write_text(original.read_text(encoding='utf-8'), encoding='utf-8', newline='\n')
+    run('git', '-c', 'core.autocrlf=false', 'apply', '--no-index', patch, cwd=scratch,
+        env={**os.environ, 'GIT_CEILING_DIRECTORIES': str(scratch.parent)})
+    return patched
+
+
 def windows_archive_overlay(source, work, extra=None):
     # Apply the same streaming verifier to the server's local imports and
     # the Archive helper's resumable HTTP imports.
     archive = (source/'mobile/archive.go').resolve()
-    scratch = (work/'import-overlay').resolve()
-    scratch.mkdir(parents=True, exist_ok=True)
-    checked = scratch/'archive.go'
-    checked.write_text(archive.read_text(encoding='utf-8'), encoding='utf-8', newline='\n')
-    run('git', '-c', 'core.autocrlf=false', 'apply', '--no-index', NATIVE/'windows-resource-import.patch', cwd=scratch,
-        env={**os.environ, 'GIT_CEILING_DIRECTORIES': str(scratch.parent)})
+    checked = patched_go_file(archive, NATIVE/'windows-resource-import.patch', work/'import-overlay')
     replacements = {archive: checked, archive.with_name('resource_workers_windows.go'): NATIVE/'resource_workers.go',
                     archive.with_name('resource_memory_windows.go'): NATIVE/'resource_memory_windows.go', **(extra or {})}
     overlay = (work/('windows-server-overlay.json' if extra else 'windows-archive-overlay.json')).resolve()
