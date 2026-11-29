@@ -13,6 +13,8 @@ SOURCE = Path(__file__).resolve().parent
 ROOT = SOURCE.parents[1]
 WRAPS = (
     'sub_836175ec',
+    'sub_82aadaa0',
+    'sub_82b7b294',
     '_ZN6bunker7windows14ModuleRegistry4OpenEPKci',
     '_ZN6bunker7windows8Pthreads3RunEySt16initializer_listIyE',
     '_ZN6bunker7windows8Pthreads7InstallEv',
