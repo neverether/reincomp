@@ -1,0 +1,72 @@
+--- a/archive/index.py
++++ b/archive/index.py
+@@ -828,7 +828,9 @@
+     progress(len(bundles), len(bundles), bunker_text.t("archive.setup.schedule"))
+     from .content import Archive
+     plan = Archive(pending, revision).schedule()
+-    db.execute("INSERT INTO meta VALUES ('schedule', ?)", (json.dumps(plan.tabs, ensure_ascii=False),))
++    db.executemany("INSERT INTO meta VALUES (?, ?)",
++                   (("schedule:" + tab, json.dumps(groups, ensure_ascii=False, separators=(",", ":")))
++                    for tab, groups in plan.tabs.items()))
+     db.commit()
+     db.close()
+     os.replace(pending, db_path)
+--- a/archive/content.py
++++ b/archive/content.py
+@@ -889,13 +889,28 @@
+ 
+     # ---- Schedule -----------------------------------------------------------------
+     @memo(version=_index_version)
+-    def schedule(self) -> Stored:
+-        """The Schedule, as the index build worked it out; worked out now for an index without it (the index
+-        build itself)."""
+-        stored = self.meta("schedule")
+-        if stored:
+-            return Stored(json.loads(stored))
+-        with self.db() as db:
++    def _legacy_schedule_tabs(self):
++        # Split a legacy index once, keeping each tab as JSON until it is opened.
++        with self.db() as db:
++            return dict(db.execute("SELECT part.key, part.value FROM meta, json_each(meta.value) AS part "
++                                   "WHERE meta.key='schedule'"))
++
++    @memo(version=_index_version)
++    def schedule(self, tab: str | None = None) -> Stored:
++        """Read just the requested tab. Older indexes keep the complete Schedule in one row."""
++        if tab is not None:
++            stored = self.meta("schedule:" + tab)
++            if stored is None:
++                stored = self._legacy_schedule_tabs().get(tab)
++            return Stored({tab: json.loads(stored)}) if stored is not None else self.schedule()
++        with self.db() as db:
++            tabs = {key[len("schedule:"):]: json.loads(value) for key, value in
++                    db.execute("SELECT key, value FROM meta WHERE key GLOB 'schedule:*' ORDER BY rowid")}
++            if tabs:
++                return Stored(tabs)
++            legacy = db.execute("SELECT value FROM meta WHERE key='schedule'").fetchone()
++            if legacy:
++                return Stored(json.loads(legacy[0]))
+             costumes = [r[0] for r in db.execute("SELECT asset FROM costume")]
+         return Stored.worked_out(Schedule(self.master, self.texts, lambda path: (self.revision / "assetbundle" / path).is_file(),
+                                           self.weapon_names(), costumes, [c["asset"] for c in self.companions()]))
+--- a/archive/app.py
++++ b/archive/app.py
+@@ -411,7 +411,7 @@
+ 
+     @lru_cache(maxsize=len(SCHEDULE_TABS))
+     def schedule_entries(tab, version):
+-        groups = archive.schedule().listing(tab)
++        groups = archive.schedule(tab).listing(tab)
+         return templates.get_template("_schedule_entries.html").render(tab=tab, groups=groups)
+ 
+     @app.get("/schedule")
+@@ -428,7 +428,8 @@
+         tabs = {"summon": "summons", "event": "events", "shop": "shops"}
+         if kind not in tabs:
+             raise HTTPException(404)
+-        found = archive.schedule().find(tabs[kind], ident)
++        tab = tabs[kind]
++        found = archive.schedule(tab).find(tab, ident)
+         if not found:
+             # Pod Programs' timeline links by id; one the Archive doesn't list opens its tab.
+             return RedirectResponse(f"/schedule?tab={tabs[kind]}")
