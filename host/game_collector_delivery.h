@@ -99,7 +99,8 @@ class GameCollectorDelivery {
   struct ProviderDeferred {}; // Caught only by the direct C++ provider site.
   Pthreads &threads_;SignalHost &signals_;bunker::windows::Semaphores &semaphores_;recomp::Runtime &runtime_;
   Lifecycle lifecycle_;WorkerExtension extension_;std::mutex mutex_;std::map<uint64_t,std::shared_ptr<Owner>> owners_;bool closed_=false;
-  static Owner *&Current(){static thread_local Owner *owner=nullptr;return owner;}
+  inline static recomp::ThreadLocalRef<Owner *, Owner> currentOwner;
+  static Owner *Current(){return currentOwner.get();}
   static const Witness *&Creating(){static thread_local const Witness *witness=nullptr;return witness;}
   static unsigned &OpaqueDepth(){static thread_local unsigned depth=0;return depth;}
   static constexpr uint64_t kProviderOrdinal=UINT64_MAX,kManagedProviderOrdinal=UINT64_MAX-4;
@@ -283,7 +284,7 @@ class GameCollectorDelivery {
     if(extension_.retire)extension_.retire(info,reason);
     auto owner=Lookup(info.token);
     if(owner&&owner->role==Role::managed_worker){std::lock_guard claim(owner->socket_sender_mutex);owner->retiring=true;Check(!Pending(*owner),"managed owner retires with queued collector delivery");}
-    if(owner){Check(!owner->depth&&!owner->wait_live&&!owner->stop_live,"worker retires through active provider/signal frame");if(owner->binding||owner->delivery){Check(owner->context->NativeThreadId()==GetCurrentThreadId()&&(!owner->binding||Current()==owner.get()),"poll binding retirement on wrong worker");Check(!Pending(*owner),"worker retires with an original pending signal");owner->binding.reset();owner->delivery.reset();Current()=nullptr;}}
+    if(owner){Check(!owner->depth&&!owner->wait_live&&!owner->stop_live,"worker retires through active provider/signal frame");if(owner->binding||owner->delivery){Check(owner->context->NativeThreadId()==GetCurrentThreadId()&&(!owner->binding||Current()==owner.get()),"poll binding retirement on wrong worker");Check(!Pending(*owner),"worker retires with an original pending signal");owner->binding.reset();owner->delivery.reset();currentOwner=nullptr;}}
     hooks.retire(info,lease,reason);
     {std::lock_guard lock(mutex_);owners_.erase(info.token);}
     GameWorkerObservation::Retire(info,reason);
@@ -306,7 +307,7 @@ class GameCollectorDelivery {
     Check(Translated(kReturn)&&Executable(kReturn)&&Translated(0x825beb3c)&&Translated(0x825b2af4)&&Translated(0x825b2c70),"original normal-return/handler heads missing from final cohort");
     auto hooks=lifecycle_.TakeHooks();auto installed=hooks;
     installed.prepare=[this,hooks](const auto &info){auto lease=hooks.prepare(info);auto owner=std::make_shared<Owner>();owner->context=lifecycle_.Lookup(info.token);owner->role=Creating()?Creating()->role:Role::unknown;{std::lock_guard lock(mutex_);Check(!closed_&&owners_.emplace(info.token,owner).second,"duplicate/closed worker owner");}if(extension_.prepare)extension_.prepare(info,lifecycle_);GameWorkerObservation::Lifecycle("prepare",info);return lease;};
-    installed.enter=[this,hooks](const auto &info,const auto &lease){hooks.enter(info,lease);auto owner=Lookup(info.token);Check(owner&&Current()==nullptr,"worker owner entry is not cold");owner->delivery=std::make_unique<SignalDelivery>(runtime_,Translated,kReturn,recomp::signal_frame::Bounds{info.stack_low,info.stack_high},signals_,info.token);owner->binding=std::make_unique<recomp::PollBinding>(owner->context->PollRequests(),[this,owner](State &s,recomp::PollSite,const auto&){try{Pump(*owner,s);}catch(const ProviderDeferred&){throw;}catch(const std::exception&e){Fail(e.what());}catch(...){Fail("unknown original delivery exception");}},[this](const auto &context){return Admit(context);});Current()=owner.get();if(extension_.enter)extension_.enter(info);GameWorkerObservation::Enter(info);};
+    installed.enter=[this,hooks](const auto &info,const auto &lease){hooks.enter(info,lease);auto owner=Lookup(info.token);Check(owner&&Current()==nullptr,"worker owner entry is not cold");owner->delivery=std::make_unique<SignalDelivery>(runtime_,Translated,kReturn,recomp::signal_frame::Bounds{info.stack_low,info.stack_high},signals_,info.token);owner->binding=std::make_unique<recomp::PollBinding>(owner->context->PollRequests(),[this,owner](State &s,recomp::PollSite,const auto&){try{Pump(*owner,s);}catch(const ProviderDeferred&){throw;}catch(const std::exception&e){Fail(e.what());}catch(...){Fail("unknown original delivery exception");}},[this](const auto &context){return Admit(context);});currentOwner=owner.get();if(extension_.enter)extension_.enter(info);GameWorkerObservation::Enter(info);};
     installed.before_tls=[this,hooks](const auto &info,const auto &lease){if(extension_.before_tls)extension_.before_tls(info);auto owner=Lookup(info.token);
       if(owner&&owner->role==Role::managed_worker){std::lock_guard claim(owner->socket_sender_mutex);owner->retiring=true;Check(!owner->depth&&!owner->wait_live&&!Pending(*owner),"managed worker reaches TLS with active/pending stop");hooks.before_tls(info,lease);GameWorkerObservation::Lifecycle("before_tls",info);return;}
       Check(owner&&!owner->depth&&!owner->wait_live&&!Pending(*owner),"worker reaches TLS with active/pending stop");hooks.before_tls(info,lease);GameWorkerObservation::Lifecycle("before_tls",info);};

@@ -34,7 +34,8 @@ class GameUnityMainCollector {
   };
   Pthreads &threads_;SignalHost &signals_;bunker::windows::Semaphores &semaphores_;recomp::Runtime &runtime_;
   std::mutex mutex_;std::shared_ptr<Owner> owner_;bool closed_=false;
-  static Owner *&Current(){static thread_local Owner *owner=nullptr;return owner;}
+  inline static recomp::ThreadLocalRef<Owner *, Owner> currentOwner;
+  static Owner *Current(){return currentOwner.get();}
   static unsigned &OpaqueDepth(){static thread_local unsigned depth=0;return depth;}
   static constexpr uint64_t kOrdinal=UINT64_MAX-1;
   static constexpr addr_t kReturn=0x825aada0,kAck=0x87cb1e68,kEpoch=0x879a6b08,kStopped=0x879a6b10;
@@ -155,7 +156,7 @@ class GameUnityMainCollector {
     Check(!signals_.DispatchOneAllowed(token,0,{}).error&&signals_.Lookup(parent),"external SignalHost registration/binding is absent");
     auto owner=std::make_shared<Owner>();owner->token=token;owner->parent=parent;owner->native_tid=GetCurrentThreadId();owner->signal_thread=signals_.Lookup(token);owner->wake=signals_.Wake(token);Check(owner->signal_thread&&owner->wake,"actual external signal lifetime is absent");
     {std::lock_guard lock(mutex_);Check(!closed_&&!owner_,"external attachment is duplicate or closed");owner_=owner;}
-    try{owner->binding=std::make_unique<recomp::PollBinding>(owner->requests,[this,owner](State&state,recomp::PollSite,const auto&){if(owner->phase)Pump(*owner);else AsyncPump(*owner,state);},[this](const auto&context){return Admit(context);});Current()=owner.get();}
+    try{owner->binding=std::make_unique<recomp::PollBinding>(owner->requests,[this,owner](State&state,recomp::PollSite,const auto&){if(owner->phase)Pump(*owner);else AsyncPump(*owner,state);},[this](const auto&context){return Admit(context);});currentOwner=owner.get();}
     catch(...){std::lock_guard lock(mutex_);owner_.reset();throw;}
   }
   void Notify(uint64_t token){auto owner=Lookup(token);Check(owner&&owner->live,"notify has no attached external lifetime");if(SignalHost::NeedsPoll(owner->signal_thread))owner->requests.Request();}
@@ -327,7 +328,7 @@ class GameUnityMainCollector {
   }
   void AfterPost(const State&state){auto *owner=Current();if(!owner||!owner->depth)return;Check(!state.gpr.x0.dword,"original acknowledgment post failed");++owner->posts;}
   void DetachCurrent(){
-    auto *current=Current();Check(current&&current->native_tid==GetCurrentThreadId()&&threads_.Self()==current->token&&!recomp::CurrentExecutionState(),"external detach is not quiescent same-worker");auto owner=Lookup(current->token);std::lock_guard lock(owner->sender_mutex);Check(!owner->phase&&!owner->depth&&!owner->stop_live&&!Pending(*owner),"external detach has active/pending collector state");owner->live=false;owner->binding.reset();owner->delivery.reset();Current()=nullptr;std::lock_guard guard(mutex_);owner_.reset();
+    auto *current=Current();Check(current&&current->native_tid==GetCurrentThreadId()&&threads_.Self()==current->token&&!recomp::CurrentExecutionState(),"external detach is not quiescent same-worker");auto owner=Lookup(current->token);std::lock_guard lock(owner->sender_mutex);Check(!owner->phase&&!owner->depth&&!owner->stop_live&&!Pending(*owner),"external detach has active/pending collector state");owner->live=false;owner->binding.reset();owner->delivery.reset();currentOwner=nullptr;std::lock_guard guard(mutex_);owner_.reset();
   }
   void Close(){std::lock_guard lock(mutex_);Check(!owner_,"external collector closed before real detach");closed_=true;}
 };

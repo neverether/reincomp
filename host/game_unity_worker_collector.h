@@ -41,7 +41,8 @@ class GameUnityWorkerCollector {
   };
   Pthreads &threads_;SignalHost &signals_;bunker::windows::Semaphores &semaphores_;recomp::Runtime &runtime_;
   std::mutex mutex_;std::map<uint64_t,std::shared_ptr<Owner>> owners_;bool closed_=false;
-  static Owner *&Current(){static thread_local Owner *owner=nullptr;return owner;}
+  inline static recomp::ThreadLocalRef<Owner *, Owner> currentOwner;
+  static Owner *Current(){return currentOwner.get();}
   static const Witness*&Creating(){static thread_local const Witness* value=nullptr;return value;}
   static unsigned &OpaqueDepth(){static thread_local unsigned depth=0;return depth;}
   static constexpr uint64_t kOrdinal=UINT64_MAX-2;
@@ -159,13 +160,13 @@ class GameUnityWorkerCollector {
     Check(!Current()&&owner->context->CurrentPhase()==Lifecycle::Phase::entered&&owner->context->NativeThreadId()==GetCurrentThreadId()&&info.native_tid==GetCurrentThreadId()&&threads_.Self()==info.token,"prepared worker entered on wrong native owner");
     owner->native_tid=info.native_tid;owner->live=true;ActualBounds(*owner);
     owner->delivery=std::make_unique<SignalDelivery>(runtime_,Translated,kReturn,recomp::signal_frame::Bounds{owner->low,owner->high},signals_,owner->token);
-    owner->binding=std::make_unique<recomp::PollBinding>(owner->requests,[this,owner](State&state,recomp::PollSite,const auto&){if(owner->phase)Pump(*owner);else AsyncPump(*owner,state);},[this](const auto&context){return Admit(context);});Current()=owner.get();
+    owner->binding=std::make_unique<recomp::PollBinding>(owner->requests,[this,owner](State&state,recomp::PollSite,const auto&){if(owner->phase)Pump(*owner);else AsyncPump(*owner,state);},[this](const auto&context){return Admit(context);});currentOwner=owner.get();
   }
   void BeforeTls(const Pthreads::WorkerInfo&info){auto owner=Lookup(info.token);if(!owner)return;Check(Current()==owner.get()&&owner->native_tid==GetCurrentThreadId()&&!owner->phase&&!owner->depth&&!owner->stop_live&&!Pending(*owner),"worker reaches TLS with active/pending collector state");}
   void Retire(const Pthreads::WorkerInfo&info,Pthreads::WorkerRetirement reason){
     auto owner=Lookup(info.token);if(!owner)return;
     std::lock_guard lock(owner->sender_mutex);Check(!owner->phase&&!owner->depth&&!owner->stop_live,"worker retires in active collector phase");
-    if(owner->binding){Check(Current()==owner.get()&&owner->native_tid==GetCurrentThreadId()&&!recomp::CurrentExecutionState()&&!Pending(*owner),"same-worker binding retirement is not quiescent");owner->binding.reset();owner->delivery.reset();Current()=nullptr;}
+    if(owner->binding){Check(Current()==owner.get()&&owner->native_tid==GetCurrentThreadId()&&!recomp::CurrentExecutionState()&&!Pending(*owner),"same-worker binding retirement is not quiescent");owner->binding.reset();owner->delivery.reset();currentOwner=nullptr;}
     else Check(reason==Pthreads::WorkerRetirement::cancelled,"unentered worker retirement is not cancellation");
     owner->live=false;std::lock_guard guard(mutex_);owners_.erase(info.token);
   }

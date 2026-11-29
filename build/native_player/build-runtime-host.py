@@ -60,7 +60,8 @@ if 'adapter-only' not in sys.argv:
     obj = root / 'runtime-host.o'
     run(compiler, *flags, '-c', root / 'runtime-host.cpp', '-o', obj)
     bootstrap=root/'embedded-bootstrap.o'
-    dependencies=[repo/'host/game_bootstrap.cpp',repo/'host/game_collector_delivery.h',repo/'host/avpro_video.h',
+    dependencies=[repo/'host/game_bootstrap.cpp',repo/'host/game_collector_delivery.h',
+                  repo/'host/game_unity_main_collector.h',repo/'host/game_unity_worker_collector.h',repo/'host/avpro_video.h',
                   repo/'host/movie_audio.h',repo/'host/opensles_audio.h',repo/'runtime/elfload.h',repo/'runtime/fast_tls.h']
     if not bootstrap.exists() or any(p.stat().st_mtime>bootstrap.stat().st_mtime for p in dependencies):
         run(compiler,*flags,'-DREINCOMP_EMBEDDED_PLAYER','-c',dependencies[0],'-o',bootstrap)
