@@ -161,7 +161,7 @@
  from pathlib import Path
 +
 +# Bound concurrent filesystem probes across Archive requests.
-+MEDIA_WORKERS = 8
++MEDIA_WORKERS = 16
 +MEDIA_FILES = ThreadPoolExecutor(max_workers=MEDIA_WORKERS, thread_name_prefix="archive-media")
  
  SIZES = {"thumb": 360, "view": 1400, "full": 0}
