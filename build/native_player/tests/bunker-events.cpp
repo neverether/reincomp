@@ -67,6 +67,12 @@ static bool resumedTabEntry=false;
 static bool resumedMapNotification=false;
 static unsigned contentSelectCalls=0;
 static unsigned hudResumes=0;
+static unsigned battleEventResumes=0;
+extern "C" Memory *sub_82821fcc(State &,addr_t pc,Memory *m){
+    assert(pc==0x82821fcc);
+    ++battleEventResumes;
+    return m;
+}
 extern "C" Memory *sub_82788d88(State &,addr_t pc,Memory *m){
     assert(pc==0x82788d88);
     ++hudResumes;
@@ -162,6 +168,46 @@ static void checkHudAnimation(){
     data.put(0x10,0);
     resume(s,0x82788d88,&memory);
     assert(hudResumes==3);
+}
+static void checkBattleEventSequence(){
+    Object runner,controller,machine;
+    const auto task=runner.address()+0x10;
+    const auto resume=recomp::directEntries.at(0x82821fcc);
+    Memory memory{};
+    for(int32_t phase:{-2,-1,0,1})for(bool alive:{false,true}){
+        machine.put(0x10,alive);
+        for(auto owner:{controller.address(),addr_t(0)})for(auto target:{machine.address(),addr_t(0)}){
+            runner.put(0x10,static_cast<uint32_t>(phase));
+            runner.put(0x10+0x18,owner);
+            runner.put(0x10+0x28,3);
+            controller.put(0x18,target);
+            State s{};
+            s.gpr.x0.qword=runner.address();
+            s.gpr.x1.qword=17;
+            s.gpr.x30.qword=42;
+            battleEventResumes=0;
+            completedQueuedTask=false;
+            assert(resume(s,0x82821fcc,&memory)==&memory);
+            const bool retired=phase==0 && owner && target && !alive;
+            assert(completedQueuedTask==retired && battleEventResumes==unsigned(!retired));
+            assert(field_metadata::read<int32_t>(task)==(retired?-2:phase));
+            assert(field_metadata::read<int32_t>(task+0x28)==(retired?0:3));
+            if(retired){
+                assert(s.gpr.x0.qword==task+8 && s.gpr.pc.qword==42);
+                s.gpr.x0.qword=runner.address();
+                completedQueuedTask=false;
+                resume(s,0x82821fcc,&memory);
+                assert(!completedQueuedTask && battleEventResumes==1);
+            }else{
+                assert(s.gpr.x0.qword==runner.address() && s.gpr.x1.qword==17);
+            }
+        }
+    }
+    State empty{};
+    battleEventResumes=0;
+    completedQueuedTask=false;
+    resume(empty,0x82821fcc,&memory);
+    assert(!completedQueuedTask && battleEventResumes==1);
 }
 static void checkPicturebookForceIdle(){
     Object runner,player,timeline,director;
@@ -394,6 +440,7 @@ int main(){
     checkRandomAnimationWait();
     checkRandomAnimationTrigger();
     checkHudAnimation();
+    checkBattleEventSequence();
     checkMarkerAnimatorBool();
     checkWaypointFinalRotation();
     using namespace bunker_events;
@@ -436,5 +483,5 @@ int main(){
     Object view,button;view.put(0x90,button.address());s.gpr.x0.qword=view.address();
     vm.visible=true;showTimetable(s,0,nullptr);assert(!vm.visible);
     vm.available=true;showTimetable(s,0,nullptr);assert(vm.visible);
-    std::puts("Picturebook, tap prompt, vertical tab and animation task completion, HUD animation lifetime, marker Animator lifetime, waypoint final rotation, story zone re-entry, actor teardown, collider lifetime, and Guerrilla availability passed.");
+    std::puts("Picturebook, tap prompt, vertical tab and animation task completion, battle event sequence and HUD animation lifetime, marker Animator lifetime, waypoint final rotation, story zone re-entry, actor teardown, collider lifetime, and Guerrilla availability passed.");
 }

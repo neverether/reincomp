@@ -15,6 +15,7 @@ extern "C" Memory *sub_82b229ec(State &,addr_t,Memory *);
 extern "C" Memory *sub_8281ef90(State &,addr_t,Memory *);
 extern "C" Memory *sub_8281efb4(State &,addr_t,Memory *);
 extern "C" Memory *sub_82788d88(State &,addr_t,Memory *);
+extern "C" Memory *sub_82821fcc(State &,addr_t,Memory *);
 extern "C" Memory *sub_840fce24(State &,addr_t,Memory *);
 extern "C" Memory *sub_8532e408(State &,addr_t,Memory *);
 extern "C" Memory *sub_835bc388(State &,addr_t,Memory *);
@@ -48,6 +49,21 @@ static Memory *resumePicturebookForceIdle(State &s,addr_t pc,Memory *memory){
         }
     }
     return sub_8281dbe0(s,pc,memory);
+}
+
+static Memory *resumeBattleEventSequence(State &s,addr_t pc,Memory *memory){
+    using field_metadata::read;
+    const auto runner=s.gpr.x0.qword;
+    const auto task=runner?runner+0x10:0;
+    if(task && read<int32_t>(task)==0){
+        // PlayStartAsync yielded before manually updating the battle HUD state
+        // machine. A quest retry can destroy it before the continuation runs.
+        const auto controller=read<addr_t>(task+0x18);
+        const auto machine=controller?read<void *>(controller+0x18):nullptr;
+        if(machine && !nativeUnityObjectAlive(machine))
+            return completeQueuedTask(s,memory,task,task+0x28);
+    }
+    return sub_82821fcc(s,pc,memory);
 }
 
 static bool randomAnimatorUnloaded(addr_t task){
@@ -334,6 +350,7 @@ static void install(){
     recomp::AddGuestDirectEntry(0x8281ef90,resumeRandomAnimationTrigger);
     recomp::AddGuestDirectEntry(0x8281efb4,resumeRandomAnimationWait);
     recomp::AddGuestDirectEntry(0x82788d88,resumeHudAnimation);
+    recomp::AddGuestDirectEntry(0x82821fcc,resumeBattleEventSequence);
     recomp::AddGuestDirectEntry(0x830ce360,actorCollider);
     recomp::AddGuestDirectEntry(0x8532e408,setMarkerAnimatorBool);
     recomp::AddGuestDirectEntry(0x835bc388,finishWaypointMovement);
