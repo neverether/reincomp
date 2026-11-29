@@ -128,7 +128,7 @@ def prepare_windows_pod_files(pods, bunker):
         NATIVE/'upgrade-manager-snapshot.patch', NATIVE/'gift-list-browsing.patch',
         NATIVE/'summon-rate-settings.patch', NATIVE/'player-selection-snapshot.patch',
         NATIVE/'karma-ability-labels.patch', NATIVE/'story-jump-selection.patch',
-        NATIVE/'display-settings-parser.patch',
+        NATIVE/'display-settings-parser.patch', NATIVE/'language-pack-metadata.patch',
         cwd=app, env={**os.environ, 'GIT_CEILING_DIRECTORIES': str(app.resolve().parent)})
     version = pods/'VERSION'
     with version.open('rb') as stream:
