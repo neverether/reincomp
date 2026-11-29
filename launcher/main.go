@@ -269,6 +269,11 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 		}
 		pods = ""
 	}
+	if pods != "" {
+		if err := l.migrateStoryEnemies(assets); err != nil {
+			return err
+		}
+	}
 
 	fmt.Println("Starting the server...")
 	assetPort := defaultWindowsAssetPort

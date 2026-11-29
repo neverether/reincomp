@@ -15,6 +15,7 @@ WebView2Loader.dll and licenses/. Nothing in it comes from the game.
 """
 import argparse, json, shutil, subprocess, sys, zipfile
 from pathlib import Path
+from native_release import prepare_story_challenges
 
 ROOT = Path(__file__).resolve().parent.parent
 # What Bunker's Android build installs (android/app/build.gradle), for Windows.
@@ -49,6 +50,7 @@ def main():
                     '--implementation', 'cp', *PACKAGES], check=True)
     shutil.rmtree(out / 'packages/bin', ignore_errors=True)
     shutil.copytree(source, out / 'app', ignore=SKIP)
+    prepare_story_challenges(out / 'app')
     shutil.copy2(a.loader, out / 'WebView2Loader.dll')
 
     licenses = out / 'licenses'

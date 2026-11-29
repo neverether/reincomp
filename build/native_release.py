@@ -113,12 +113,19 @@ def patch_runtime_library(image, bunker, work, cxx):
         FreeLibrary(library._handle)
 
 
+def prepare_story_challenges(app):
+    run('git', 'apply', '--no-index', '--ignore-space-change', NATIVE/'fixed-story-enemies.patch',
+        cwd=app, env={**os.environ, 'GIT_CEILING_DIRECTORIES': str(app.resolve().parent)})
+    shutil.copy2(NATIVE/'migrate_story_enemies.py', app)
+
+
 def prepare_windows_pod_files(pods, bunker):
     # Keep the packaged Python runtime and wheels, and take the app itself
     # from the same prepared Bunker checkout as the Windows server.
     app = pods/'app'
     shutil.copytree(bunker/'android/app/src/main/python', app, dirs_exist_ok=True,
                     ignore=shutil.ignore_patterns('__pycache__', '*.py[co]'))
+    prepare_story_challenges(app)
     run('git', 'apply', '--no-index', '--ignore-space-change',
         NATIVE/'consumable-text-revisions.patch', NATIVE/'item-editor-owned-count.patch',
         NATIVE/'item-editor-row-layout.patch', NATIVE/'deck-builder-stage-check.patch',

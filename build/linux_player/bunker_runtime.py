@@ -21,7 +21,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 NATIVE = HERE.parent / "native_player"
 sys.path.insert(0, str(HERE.parent))
-from native_release import add_desktop_pages, event_quest_overlays, patched_go_file
+from native_release import add_desktop_pages, event_quest_overlays, patched_go_file, prepare_story_challenges
 
 SKIP = shutil.ignore_patterns("__pycache__", "*.py[co]")
 
@@ -97,6 +97,7 @@ def add_bunker(runtime, bunker, work, wheels=None, go=None, window=None, game_pl
     if pods.exists():
         shutil.rmtree(pods)
     shutil.copytree(source, pods / "app", ignore=SKIP)
+    prepare_story_challenges(pods / "app")
     add_desktop_pages(pods / "app")
     packages = pods / "packages"
     subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "--no-compile", "--target", str(packages),
