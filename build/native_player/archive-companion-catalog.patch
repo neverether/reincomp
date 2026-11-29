@@ -1,0 +1,74 @@
+--- a/archive/content.py
++++ b/archive/content.py
+@@ -694,29 +694,43 @@
+                 "next": siblings[at + 1]["asset"] if at + 1 < len(siblings) else None}
+ 
+     # ---- Companions ---------------------------------------------------------------
+-    def companions(self) -> list[dict]:
+-        """The companions in the game's catalogue order, with their art (ui/companion/<asset>/<asset>_<kind>)."""
++    @memo(version=_index_version)
++    def _companion_catalog(self) -> dict[str, dict]:
+         order = {r["CompanionId"]: r["SortOrder"] for r in self.master("m_catalog_companion")}
+-        out, seen = [], set()
++        names = self.texts("companion.name.")
++        descriptions = self.texts("companion.description.")
++        catalog = {}
+         for row in sorted(self.master("m_companion"), key=lambda r: (order.get(r["CompanionId"], 1 << 40), r["CompanionId"])):
+             asset = f"cm{row['ActorSkeletonId']:03d}{row['AssetVariationId']:03d}"
+-            name = self.text(f"companion.name.{asset}")
+-            if asset in seen or not name or row["CompanionId"] not in order:
+-                continue
+-            seen.add(asset)
+-            art = {kind: path for kind in ("full", "large", "standard")
+-                   if (self.revision / "assetbundle" / (path := f"ui/companion/{asset}/{asset}_{kind}.assetbundle")).is_file()}
+-            out.append({"asset": asset, "name": name, "text": self.text(f"companion.description.{asset}"),
+-                        "card": art.get("standard") or art.get("large"), "full": art.get("full") or art.get("large")})
+-        return out
++            name = names.get(f"companion.name.{asset}")
++            if row["CompanionId"] in order and name and asset not in catalog:
++                catalog[asset] = {"asset": asset, "name": name, "text": descriptions.get(f"companion.description.{asset}", "")}
++        return catalog
++
++    def _companion_art(self, companion: dict, *, card_only: bool = False) -> dict:
++        asset = companion["asset"]
++        def art(kind):
++            path = f"ui/companion/{asset}/{asset}_{kind}.assetbundle"
++            return path if (self.revision / "assetbundle" / path).is_file() else None
++        standard = art("standard")
++        if card_only:
++            return {**companion, "card": standard or art("large")}
++        full = art("full")
++        large = art("large") if not (standard and full) else None
++        return {**companion, "card": standard or large, "full": full or large}
++
++    def companions(self, *, cards_only: bool = False) -> list[dict]:
++        """The companions in catalogue order, with the art available in this revision."""
++        return list(_RECORD_MEDIA.map(lambda c: self._companion_art(c, card_only=cards_only), self._companion_catalog().values()))
+ 
+     def companion(self, asset: str) -> dict | None:
+-        found = self.companions()
+-        at = next((i for i, c in enumerate(found) if c["asset"] == asset), None)
+-        if at is None:
++        catalog = self._companion_catalog()
++        if asset not in catalog:
+             return None
+-        return {**found[at], "position": at + 1, "count": len(found),
+-                "previous": found[at - 1]["asset"] if at > 0 else None, "next": found[at + 1]["asset"] if at + 1 < len(found) else None}
++        assets = list(catalog)
++        at = assets.index(asset)
++        return {**self._companion_art(catalog[asset]), "position": at + 1, "count": len(assets),
++                "previous": assets[at - 1] if at else None, "next": assets[at + 1] if at + 1 < len(assets) else None}
+ 
+     # ---- Other models -------------------------------------------------------------
+     # index.MODEL_SECTIONS, in order: the main cast, the other story characters, enemies.
+--- a/archive/app.py
++++ b/archive/app.py
+@@ -258,7 +258,7 @@
+         if tab == "playable":
+             values["characters"] = archive.characters()
+         elif tab == "companions":
+-            values["companions"] = archive.companions()
++            values["companions"] = archive.companions(cards_only=True)
+         elif tab in Archive.MODEL_TABS:
+             # The models the viewer can show, by section; the families nobody names last.
+             families = archive.model_families(tab, viewable)
