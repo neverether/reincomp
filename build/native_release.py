@@ -129,7 +129,9 @@ def prepare_windows_pod_files(pods, bunker):
         NATIVE/'summon-rate-settings.patch', NATIVE/'player-selection-snapshot.patch',
         NATIVE/'karma-ability-labels.patch', NATIVE/'story-jump-selection.patch',
         NATIVE/'display-settings-parser.patch', NATIVE/'language-pack-metadata.patch',
+        NATIVE/'calendar-schedule-data.patch',
         cwd=app, env={**os.environ, 'GIT_CEILING_DIRECTORIES': str(app.resolve().parent)})
+    shutil.copy2(NATIVE/'pod_file_cache.py', app)
     version = pods/'VERSION'
     with version.open('rb') as stream:
         previous = stream.readline()

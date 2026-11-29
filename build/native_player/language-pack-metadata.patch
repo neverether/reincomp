@@ -1,55 +1,21 @@
 --- a/bunker_language.py
 +++ b/bunker_language.py
-@@ -8,10 +8,13 @@
- """
- from __future__ import annotations
-
-+import hashlib
+@@ -11,9 +11,10 @@
  import json
  import os
  import re
 -from dataclasses import dataclass
-+from collections import OrderedDict
 +from dataclasses import dataclass, replace
-+from threading import Lock
  from pathlib import Path
 
++import pod_file_cache
  from bunker_text import t
-@@ -85,6 +88,48 @@
+
+ MAX_PACK_BYTES = 64 << 20  # pack.go MaxPackBytes
+@@ -85,6 +86,13 @@
          return None
 
 
-+# Keep small results for the current files, never the pack contents. An open
-+# handle identifies the snapshot even if an import replaces the file mid-read.
-+_file_cache = OrderedDict()
-+_file_cache_lock = Lock()
-+
-+
-+def _stamp(stream):
-+    stat = os.fstat(stream.fileno())
-+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
-+
-+
-+def _file_value(path, read):
-+    try:
-+        with path.open("rb") as stream:
-+            stamp = _stamp(stream)
-+            key = path, stamp, read
-+            with _file_cache_lock:
-+                if key in _file_cache:
-+                    _file_cache.move_to_end(key)
-+                    return _file_cache[key]
-+            value = read(stream)
-+            if _stamp(stream) == stamp:
-+                with _file_cache_lock:
-+                    _file_cache[key] = value
-+                    if len(_file_cache) > 128:
-+                        _file_cache.popitem(last=False)
-+            return value
-+    except OSError:
-+        return None
-+
-+
 +def _description(stream):
 +    try:
 +        return read_pack(stream.read(MAX_PACK_BYTES + 1))
@@ -57,14 +23,10 @@
 +        return None
 +
 +
-+def _digest(stream):
-+    return hashlib.file_digest(stream, "sha256").digest()
-+
-+
  SHIPPED_DIR = Path(__file__).resolve().parent / "shipped_languages"
 
 
-@@ -114,13 +159,9 @@
+@@ -114,13 +122,9 @@
          found = []
          for source in ("shipped", "loaded"):
              for path in sorted(self._folder(source).glob("*.json")):
@@ -73,40 +35,40 @@
 -                    info = read_pack(data, source, path) if data is not None else None
 -                except PackError:
 -                    info = None
-+                info = _file_value(path, _description)
++                info = pod_file_cache.read(path, _description)
                  if info and path.stem == info.language:
 -                    found.append(info)
 +                    found.append(replace(info, source=source, path=path))
          return found
 
      def load(self, data: bytes) -> PackInfo:
-@@ -177,8 +218,12 @@
+@@ -177,8 +181,12 @@
          source, _, language = str(choice).partition(":")
          if source != "shipped" or not CODE.fullmatch(language):
              return False
 -        shipped = _read(self.shipped_dir / f"{language}.json")
 -        if shipped is None or shipped == _read(self.active_path):
 +        path = self.shipped_dir / f"{language}.json"
-+        digest = _file_value(path, _digest)
-+        if digest is None or digest == _file_value(self.active_path, _digest):
++        digest = pod_file_cache.read(path, pod_file_cache.sha256)
++        if digest is None or digest == pod_file_cache.read(self.active_path, pod_file_cache.sha256):
 +            return False
 +        shipped = _read(path)
 +        if shipped is None:
              return False
          try:
              read_pack(shipped)
-@@ -189,11 +234,11 @@
+@@ -189,11 +197,11 @@
 
      def active(self, packs: list[PackInfo] | None = None) -> str:
          """The choice the active pack matches, "en" without one, or "other" (packs: from packs(), to read them once)."""
 -        data = _read(self.active_path)
 -        if data is None:
-+        digest = _file_value(self.active_path, _digest)
++        digest = pod_file_cache.read(self.active_path, pod_file_cache.sha256)
 +        if digest is None:
              return "en"
          for info in self.packs() if packs is None else packs:
 -            if _read(info.path) == data:
-+            if _file_value(info.path, _digest) == digest:
++            if pod_file_cache.read(info.path, pod_file_cache.sha256) == digest:
                  return f"{info.source}:{info.language}"
          return "other"
 
