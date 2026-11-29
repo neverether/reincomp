@@ -1,0 +1,34 @@
+--- a/archive/content.py
++++ b/archive/content.py
+@@ -423,9 +423,13 @@
+                 out.append({"season": row["MainQuestSeasonId"], "title": texts.get(f"cage.memory.title.{asset}", str(asset)), "text": body})
+         return out
+ 
++    @memo(version=_index_version)
++    def _record_texts(self, prefix):
++        return self.texts(prefix)
++
+     def debris(self) -> list[dict]:
+         """Each Debris with its picture (ui/thought/thought<id>/thought<id>_standard)."""
+-        descriptions = self.texts("thought.description.")
++        descriptions = self._record_texts("thought.description.")
+ 
+         def entry(pair):
+             key, name = pair
+@@ -434,13 +438,13 @@
+             return {"title": name, "text": descriptions.get(f"thought.description.{number}", ""),
+                     "art": self._available_art(art)}
+ 
+-        return _media_rows(entry, sorted(self.texts("thought.name.").items()))
++        return _media_rows(entry, sorted(self._record_texts("thought.name.").items()))
+ 
+     def memoirs(self) -> list[dict]:
+         """Memoirs by series, in the game's order; each with its text and picture (ui/memory/memory<asset>)."""
+         series = {r["PartsSeriesId"]: r for r in self.master("m_parts_series")}
+-        texts = self.texts("parts.group.")
+-        series_names = self.texts("parts.series.name.")
++        texts = self._record_texts("parts.group.")
++        series_names = self._record_texts("parts.series.name.")
+         groups = {}
+ 
+         def entry(row):

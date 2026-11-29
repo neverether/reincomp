@@ -1,4 +1,5 @@
 """Build-time Jinja bytecode for desktop Calendar and Archive pages."""
+from functools import lru_cache
 from pathlib import Path
 from pickle import UnpicklingError
 
@@ -30,7 +31,7 @@ def archive_templates(directory):
     from archive.content import plain, prose, quoted, rich
 
     templates = Jinja2Templates(directory=str(directory))
-    templates.env.filters.update(plain=plain, prose=prose, quoted=quoted, rich=rich)
+    templates.env.filters.update(plain=plain, prose=lru_cache(maxsize=512)(prose), quoted=quoted, rich=rich)
     templates.env.bytecode_cache = PodTemplateCache("archive-templates")
     return templates
 
