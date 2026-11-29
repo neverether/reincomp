@@ -117,12 +117,13 @@
  
 --- a/archive/app.py
 +++ b/archive/app.py
-@@ -244,8 +244,8 @@
+@@ -244,8 +244,11 @@
              raise HTTPException(404)
          return FileResponse(target, media_type="video/mp4")
  
--    def viewable(asset: str) -> bool:
--        return model is not None and models.has(asset)
+     def viewable(asset: str) -> bool:
+         return model is not None and models.has(asset)
++
 +    def viewable_assets(assets):
 +        return models.available(assets) if model is not None else set()
  
