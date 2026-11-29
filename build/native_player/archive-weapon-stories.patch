@@ -1,0 +1,88 @@
+--- a/archive/content.py
++++ b/archive/content.py
+@@ -287,9 +287,8 @@
+         return sections
+ 
+     # ---- Records --------------------------------------------------------------
+-    def weapons(self, has_model=None) -> list[dict]:
+-        """Every weapon with stories, with its art (ui/weapon/<id>/<id>_full) and model asset. The game keeps
+-        two "Defective" versions under weapon.story.replace.<id>; they share their weapon's art and model."""
++    def _weapon_stories(self) -> list[dict]:
++        """The two Defective weapon stories have their own text and share the base weapon's media."""
+         names = self.weapon_names()
+         weapons = {}
+         for key, value in self.texts("weapon.story.").items():
+@@ -305,17 +304,37 @@
+                                       "stories": {}}
+             weapons[weapon_id]["stories"][int(index)] = value
+ 
++        ordered = sorted(weapons.values(), key=lambda weapon: weapon["name"])
++        for weapon in ordered:
++            stories = weapon["stories"]
++            weapon["stories"] = [stories[i] for i in sorted(stories)]
++        return ordered
++
++    @memo(version=lambda self: (self._index_version(), text_revision()))
++    def _formatted_weapon_stories(self) -> list[dict]:
++        weapons = self._weapon_stories()
++        labels = {}
++        for weapon in weapons:
++            stories = weapon["stories"]
++            count = len(stories)
++            if count not in labels:
++                labels[count] = (t_count("archive.records.story_count", count),
++                                 [t("archive.records.story", n=i + 1) for i in range(count)])
++            weapon["story_count"], titles = labels[count]
++            weapon["stories"] = [(title, prose(text)) for title, text in zip(titles, stories)]
++        return weapons
++
++    def weapons(self, has_model=None, *, formatted=False) -> list[dict]:
++        """Include current artwork and model availability each time the list opens."""
+         def add_media(weapon):
+             asset = weapon["asset"]
+-            weapon["art"] = self.weapon_art(asset)
++            entry = {**weapon, "art": self.weapon_art(asset)}
+             if has_model is not None:
+-                weapon["has_model"] = has_model(asset)
+-            stories = weapon["stories"]
+-            weapon["stories"] = [stories[i] for i in sorted(stories)]
+-            return weapon
+-
+-        ordered = sorted(weapons.values(), key=lambda weapon: weapon["name"])
+-        return list(_RECORD_MEDIA.map(add_media, ordered))
++                entry["has_model"] = has_model(asset)
++            return entry
++
++        weapons = self._formatted_weapon_stories() if formatted else self._weapon_stories()
++        return list(_RECORD_MEDIA.map(add_media, weapons))
+ 
+     def weapon_art(self, asset: str) -> str | None:
+         path = f"ui/weapon/{asset}/{asset}_full.assetbundle"
+--- a/archive/app.py
++++ b/archive/app.py
+@@ -218,7 +218,7 @@
+         need_index(request)
+         values = {"tab": tab, "q": q}
+         if tab == "weapons":
+-            values["weapons"] = archive.weapons(has_model=viewable)
++            values["weapons"] = archive.weapons(has_model=viewable, formatted=True)
+         elif tab == "reports":
+             values["groups"] = archive.formatted_reports()
+         elif tab == "archives":
+--- a/archive/templates/records.html
++++ b/archive/templates/records.html
+@@ -13,12 +13,12 @@
+   <div id="weapons">
+   {% for w in weapons %}
+   <details class="panel fold" data-name="{{ w.name|lower }} {{ w.asset }}">
+-    <summary>{{ w.name }} · {{ t_count("archive.records.story_count", w.stories|length) }}</summary>
++    <summary>{{ w.name }} · {{ w.story_count }}</summary>
+     <div class="weapon">
+       {% if images and w.art %}<a class="art weapon-art" href="{{ img("full", w.art) }}"><img src="{{ img("view", w.art) }}" alt="{{ w.name }}" loading="lazy"></a>{% endif %}
+       {% if w.has_model %}<a class="button" href="/viewer/{{ w.asset }}">{{ t("archive.characters.view_3d") }}</a>{% endif %}
+     </div>
+-    {% for s in w.stories %}<article class="record"><h3>{{ t("archive.records.story", n=loop.index) }}</h3><p>{{ s|prose|safe }}</p></article>{% endfor %}
++    {% for title, text in w.stories %}<article class="record"><h3>{{ title }}</h3><p>{{ text|safe }}</p></article>{% endfor %}
+   </details>
+   {% endfor %}
+   </div>
