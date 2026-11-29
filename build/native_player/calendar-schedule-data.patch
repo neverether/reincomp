@@ -42,7 +42,7 @@
 
 --- a/android_calendar.py
 +++ b/android_calendar.py
-@@ -10,17 +10,21 @@
+@@ -10,23 +10,29 @@
  from __future__ import annotations
 
  from datetime import datetime, timezone
@@ -61,10 +61,18 @@
 
  from web import config
 +import pod_file_cache
++from calendar_template_cache import CalendarTemplateCache
  import android_patcher as patcher
  import android_runtime as runtime
  from archive.schedule import ART_TITLES
-@@ -1308,6 +1312,10 @@
+
+ router = APIRouter()
+ templates = Jinja2Templates(directory=str(config.ROOT / "web" / "templates"))
++templates.env.bytecode_cache = CalendarTemplateCache()
+ import bunker_text  # noqa: E402
+ from bunker_text import t, t_count  # noqa: E402
+ bunker_text.install(templates)  # Bunker's own text, in the chosen language
+@@ -1308,6 +1314,10 @@
 
  def names(kind):
      data = runtime.read_json(config.NAMES_DIR / f"{kind}.json", {}) or {}
@@ -75,7 +83,7 @@
      return {r["id"]: r["name"] for r in data.get("records", []) if isinstance(r, dict) and r.get("name_found") and isinstance(r.get("id"), int)}
 
 
-@@ -1326,8 +1334,35 @@
+@@ -1326,8 +1336,35 @@
      return f"ui/gacha/en/{asset}/mom_banner.assetbundle" if asset else ""
 
 
@@ -111,7 +119,7 @@
      found = []
      event_names = names("event_quests")
      # The loop's game data already holds every run the history restored, each
-@@ -1346,7 +1381,8 @@
+@@ -1346,7 +1383,8 @@
      medals = {row["ShopTransitionGachaId"]: row for row in table("GachaMedal")}
      offered = set(medals) | SHARED_MEDAL | SPECIAL_SUMMONS
      parked = set()
@@ -121,7 +129,7 @@
          gacha = row["DestinationDomainId"]
          if row["DestinationDomainType"] == 1 and gacha in PARKED_RERUNS and gacha in medals and gacha not in parked:
              # Only placeholder rows: the dates come from the medal (see parkedReruns).
-@@ -1354,14 +1390,14 @@
+@@ -1354,14 +1392,14 @@
              convert = medals[gacha]["AutoConvertDatetime"]
              found.append(Entry("summon", banner_names.get(row["MomBannerId"]) or ART_TITLES.get(row["BannerAssetName"]), convert - PARKED_RERUNS[gacha], convert - 2 * DAY,
                                 f"/schedule/summon/{gacha}", summon_art(row["BannerAssetName"])))
@@ -139,7 +147,7 @@
      item_names = names("consumables")
      for gacha, medal in medals.items():
          start = opens.get(medal["ConsumableItemId"])
-@@ -1392,7 +1428,7 @@
+@@ -1392,7 +1430,7 @@
      return [e for e in found if e[2] < NEVER and e[3] < NEVER and e[2] < e[3]]
 
 
@@ -148,7 +156,7 @@
      """When the first shop selling for each item opens (server: shopOpensByPrice)."""
      price = {r["ShopItemId"]: r["PriceId"] for r in table("ShopItem")}
      cell = {r["ShopItemCellId"]: r["ShopItemId"] for r in table("ShopItemCell")}
-@@ -1505,17 +1541,38 @@
+@@ -1505,17 +1543,38 @@
      runtime.write_json(timeline_file(), {"hidden": [k for k in kinds if k in TIMELINE_KINDS]})
 
 
@@ -195,7 +203,7 @@
 
 
  # What a jump skips, by kind, in the order the Jump to page lists them.
-@@ -1693,10 +1750,10 @@
+@@ -1693,10 +1752,10 @@
          target = now + WEEK
          title = t("pods.calendar.next_week")
      else:
@@ -208,7 +216,7 @@
      if target >= loop_end(state):
          return redirect(error=t("pods.calendar.past_loop_end"))
      view = preview(state, items, now, target)
-@@ -1709,6 +1766,11 @@
+@@ -1709,6 +1768,11 @@
          "view": view, "opens": opens, "closes": closes})
 
 
@@ -220,7 +228,7 @@
  @router.get("/patcher/calendar/jump")
  def calendar_jump_view(request: Request, at: int = 0):
      state = read_state()
-@@ -1716,10 +1778,14 @@
+@@ -1716,10 +1780,14 @@
          return redirect(error=t("pods.calendar.off_already"))
      now = game_now(state)
      items = entries()
