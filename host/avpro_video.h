@@ -249,10 +249,10 @@ class Service {
       std::shared_ptr<video::Decoder> decoder;
       std::unique_ptr<video::MovieAudio> audio;
       if (auto host = resolve_(guest)) {
-        duration = Mp4DurationMs(*host);
         decoder = video::Open(*host);
-        if (audio_enabled_) audio = video::MovieAudio::Open(*host);
         if (decoder && decoder->duration_ms > 0) duration = decoder->duration_ms;
+        else duration = Mp4DurationMs(*host);
+        if (audio_enabled_) audio = video::MovieAudio::Open(*host);
       }
       std::lock_guard lock(mutex_);
       const uint32_t texture = p->texture;  // the GL name stays with the player
