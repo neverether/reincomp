@@ -586,7 +586,8 @@ inline const GuestHook *find_guest_override(addr_t address) {
   if (!(guest_override_filter[bit / 64] >> (bit % 64) & 1)) return nullptr;
   return find_guest_override_slow(address);
 }
-Memory *invoke_host_bridge(State &state, const std::function<void(State &)> &bridge, Memory *memory) {
+struct ImportTailCall { addr_t target, argument; };
+addr_t run_host_import(State &state, const std::function<void(State &)> &bridge) {
   clear_current_reservation();
   struct ImportReservationScope {
     ~ImportReservationScope() { clear_current_reservation(); }
@@ -596,7 +597,13 @@ Memory *invoke_host_bridge(State &state, const std::function<void(State &)> &bri
   // Attribute only exceptions from this import to the guest call.
   recomp::fpenv::Clear(FE_ALL_EXCEPT);
   if (explicit_denormal) explicit_denormal = 0;
-  bridge(state);
+  addr_t tailTarget = 0;
+  try {
+    bridge(state);
+  } catch (const ImportTailCall &call) {
+    state.gpr.x0.qword = call.argument;
+    tailTarget = call.target;
+  }
   const int raised = recomp::fpenv::Test(FE_ALL_EXCEPT);
   const int denormal = explicit_denormal;
   if (raised || denormal) {
@@ -608,10 +615,21 @@ Memory *invoke_host_bridge(State &state, const std::function<void(State &)> &bri
     state.sr.ixc |= (mask & kFPUExceptionPrecision) != 0;
     state.sr.idc |= (mask & kFPUExceptionDenormal) != 0;
   }
+  return tailTarget;
+}
+Memory *invoke_host_bridge(recomp::Runtime &runtime, State &state, const std::function<void(State &)> &bridge, Memory *memory) {
+  if (const auto target = run_host_import(state, bridge)) {
+    state.gpr.pc.qword = target;
+    return runtime.Dispatch(state, target, memory);
+  }
   state.gpr.pc.qword = state.gpr.x30.qword;
   return memory;
 }
 }  // namespace
+[[noreturn]] void recomp::TailCallFromHostImport(addr_t target, addr_t argument) {
+  if (!target) fail("missing import tail-call target", target);
+  throw ImportTailCall{target, argument};
+}
 static void add_guest_hook(addr_t address, std::function<void(State &)> bridge, bool probe,
                            std::function<addr_t(State &)> redirect = {}, recomp::Entry direct = nullptr) {
   if (!bridge && !redirect && !direct) fail("guest override requires a bridge", address);
@@ -649,7 +667,7 @@ Memory *recomp::Runtime::Dispatch(State &state, addr_t address, Memory *memory) 
       state.gpr.pc.qword = target;
       return Dispatch(state, target, memory);
     }
-    if (!hook->probe) return invoke_host_bridge(state, hook->bridge, memory);
+    if (!hook->probe) return invoke_host_bridge(*this, state, hook->bridge, memory);
     hook->bridge(state);
     if (auto found = traces_.find(address); found != traces_.end()) return found->second(state, address, memory);
   }
@@ -666,7 +684,7 @@ Memory *recomp::Runtime::Dispatch(State &state, addr_t address, Memory *memory) 
         }
       } else if (hit & 1) {
         auto *node = reinterpret_cast<ImportNode *>(hit & ~uintptr_t(1));
-        if (node->first == address) return invoke_host_bridge(state, node->second, memory);
+        if (node->first == address) return invoke_host_bridge(*this, state, node->second, memory);
       } else if (auto *node = reinterpret_cast<TraceNode *>(hit); node->first == address) {
         return node->second(state, address, memory);
       }
@@ -678,7 +696,7 @@ Memory *recomp::Runtime::Dispatch(State &state, addr_t address, Memory *memory) 
   }
   if (auto found = imports_.find(address); found != imports_.end()) {
     if (slot) slot->store(reinterpret_cast<uintptr_t>(&*found) | 1, std::memory_order_release);
-    return invoke_host_bridge(state, found->second, memory);
+    return invoke_host_bridge(*this, state, found->second, memory);
   }
   std::fprintf(stderr, "recomp: unresolved indirect context target=%#llx StatePC=%#llx LR=%#llx SP=%#llx\n", static_cast<unsigned long long>(address), static_cast<unsigned long long>(state.gpr.pc.qword), static_cast<unsigned long long>(state.gpr.x30.qword), static_cast<unsigned long long>(state.gpr.sp.qword));
   fail("unresolved indirect target", address);

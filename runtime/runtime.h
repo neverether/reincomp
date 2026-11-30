@@ -42,6 +42,9 @@ bool WithGuestMemoryMutation(addr_t address, size_t size,
 std::vector<State *> CurrentExecutionFrames(State &top);
 bool IsOnlyExecutionState(const State &state) noexcept;
 State *CurrentExecutionState() noexcept;
+// Leave a native import and enter a non-returning guest function with X0 set.
+// Its unwinder must see the original guest caller's LR and stack.
+[[noreturn]] void TailCallFromHostImport(addr_t target, addr_t argument);
 
 // Replace a guest function entry with a host bridge, like an import: the bridge
 // reads arguments from State, writes results, and execution returns to X30.

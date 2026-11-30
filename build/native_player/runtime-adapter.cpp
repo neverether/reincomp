@@ -491,6 +491,7 @@ extern "C" __declspec(dllexport) void il2cpp_thread_detach(P thread) {
     invoke("il2cpp_thread_detach",thread);
 }
 R1(il2cpp_thread_get_all_attached_threads,P,size_t *)
+FORWARD1(il2cpp_raise_exception,P)
 R1(il2cpp_get_exception_argument_null,P,const char *)
 R3(il2cpp_format_exception,void,P,char *,int)
 R3(il2cpp_format_stack_trace,void,P,char *,int)

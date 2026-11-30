@@ -16,6 +16,9 @@ flags=(-std=c++17 -O2 -pthread -DADDRESS_SIZE_BITS=64 -Ithird_party/remill-inclu
 "$cxx" "${flags[@]}" recompiler/tests/linux-il2cpp.cpp -L"$out" -lil2cpp-test \
     '-Wl,-rpath,$ORIGIN' -o "$out/test-il2cpp"
 "$out/test-il2cpp"
+"$cxx" "${flags[@]}" recompiler/tests/import-tail-call.cpp -L"$out" -lil2cpp-test \
+    '-Wl,-rpath,$ORIGIN' -o "$out/test-import-tail-call"
+"$out/test-import-tail-call"
 "$cxx" "${flags[@]}" -Ihost recompiler/tests/linux-pthreads.cpp host/signal_host.cpp -L"$out" -lil2cpp-test \
     '-Wl,-rpath,$ORIGIN' -o "$out/test-pthreads"
 "$out/test-pthreads"

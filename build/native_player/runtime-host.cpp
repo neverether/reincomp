@@ -676,6 +676,13 @@ extern "C" __declspec(dllexport) uint64_t InvokeManaged(const uint64_t *argument
 }
 extern "C" __declspec(dllexport) uint64_t InvokeOriginal(const char *name, const uint64_t *arguments, size_t count) {
     if(count>8)std::abort();
+    // A Unity binding can raise while servicing a translated managed call.
+    // A nested threads->Run would put a host return marker between the throw
+    // and the game's catch. Unwind the native binding, then raise in its caller.
+    if(count==1 && !std::strcmp(name,"il2cpp_raise_exception") && recomp::CurrentExecutionState()){
+        static const auto raise=modules->Symbol(handle,"il2cpp_raise_exception");
+        recomp::TailCallFromHostImport(raise,arguments[0]);
+    }
     if(!std::strcmp(name,"il2cpp_shutdown"))download_menu::shutdown();
     auto &thread=enterPlayerCallback(name);
     native_gc::GuestScope guestScope(thread);
