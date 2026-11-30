@@ -353,8 +353,10 @@ extern "C" __declspec(dllexport) P il2cpp_runtime_invoke(P method,P object,P *ar
         desktop_header_update(object);
         fitOutgameHeader();
     }
-    if(method && method==battleHudUpdate.load(std::memory_order_acquire) && (!exception || !*exception))
+    if(method && method==battleHudUpdate.load(std::memory_order_acquire) && (!exception || !*exception)){
+        battleHudUpdated=true;
         desktop_battle_update(object);
+    }
 #endif
     if(recordRender)frame_cpu::finishRender();
     if(walk && !autoDelivered && method && method==walkCallback && (!exception || !*exception)){

@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <chrono>
 #include <memory>
+#include <utility>
 #include <vector>
 #include "inspect-player-scene.h"
 #include "player-window.h"
@@ -101,6 +102,7 @@ static void showBunkerFromHeader(){
 }
 static bool desktopHeaderReady=false;
 static std::atomic<P> campaignBadgeUpdate{},headerStart{},headerUpdate{},flyingMomUpdate{},battleHudUpdate{};
+static bool battleHudUpdated=false; // Both Unity updates run on the main thread.
 static size_t campaignBadgeLabelOffset;
 static void prepareBunkerMenuCallbacks(){
     if(campaignBadgeUpdate.load(std::memory_order_relaxed) && headerStart.load(std::memory_order_relaxed))return;
@@ -217,12 +219,15 @@ static int desktopIdleTarget(int fps,int &interval,bool shortcut){
     invoke("il2cpp_field_static_get_value",battle.instance,&counter);
     if(counter)std::memcpy(&context,static_cast<char *>(counter)+battle.context,sizeof(context));
     if(context)std::memcpy(&game,static_cast<char *>(context)+battle.game,sizeof(game));
+    // Story fights can run without the mobile frame counter's _game. The
+    // desktop battle HUD also tracks the live BattleContext across waves.
+    const bool inBattle=std::exchange(battleHudUpdated,false) || game || battle_mods_context();
     static RenderPace pace{};
     // Keep the game's own power-saving interval and repair its old 30 Hz
     // preset. Never publish the desktop idle divisor to OnDemandRendering:
     // Unity decides whether to run cameras before it queries the interval
     // again for later rendering stages.
-    const int gameInterval=render_pace_decide(&pace,fps,interval,delta(),shortcut || touch(),game!=nullptr,0,0,0);
+    const int gameInterval=render_pace_decide(&pace,fps,interval,delta(),shortcut || touch(),inBattle,0,0,0);
     if(gameInterval!=interval)apply(gameInterval);
     interval=gameInterval;
     // Pace whole frames. A slow update uses up its share of the 30 Hz period
