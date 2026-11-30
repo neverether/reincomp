@@ -1,13 +1,13 @@
 {
   "portable": {
     "bunkerVersion": "1.12.29",
-    "runtimeManifestSHA256": "337960bcc2adad1d93a2c939ae97f90c548c402b3f50f256f3235c0c6ff84b95",
-    "sha256": "728a3a17e520c41d58893423137ea18a8c3915cd88d52f7c586181e5493c99e6",
-    "size": 1059100092,
+    "runtimeManifestSHA256": "88f984171feca539a98afac75c79ce5fd57cea73f340a88997f93cabdd47ea7c",
+    "sha256": "aaa5e4f25d9522c0c5557a1f0ef3050338bee3830a4192fa0ae6e5b48d18883c",
+    "size": 1059101151,
     "playerMembers": {
       "game/EngineCalls.dll": "9692092ee47d02ad3a99f7d06581860aee5b56253c8306cf63f3900bed3bd433",
       "game/Fsr31.dll": "0f74d7dcbeba57d8870a34eb594edd1ba88f3b751a12e226af7899cab2246884",
-      "game/GameAssembly.dll": "1c5499f6af19250cb430bf94757f8f16d3f02187e80bdee1887648b8626cf37a",
+      "game/GameAssembly.dll": "250573074df5fd88499559a26d3d34e29adc719dde1ad13ce7853d9cdb28f245",
       "game/WindowsPlayer.exe": "1d2a5afd032eee54d4064719904365f003ed02db8eb75d8476dd55cd6385cafe",
       "game/archive-media.exe": "4d80d62db19351833a353e82d6f42d854ba1746373a9a602a66b0383775a072d",
       "game/bunker_icon.py": "cc881470a8c2573943345eb50d03314de1d0c5ee205b4e2964a3df5ec6020b63",
@@ -17,13 +17,13 @@
       "game/desktop_shader.py": "6aafa414fdea86766c16e0d53e38116d7f622ee237dfb5708487d1fbff35ae33",
       "game/octo_cache.py": "114b2ac513e9ab414b004ca48ed5268cae3cef400fcfbf4a7ee1c0852958a2b0",
       "game/package_assets.py": "ae7616f2369bdf0ef6e1a066a713e2e74b1ffd39c17d54f7a8a3314b10b0dde3",
-      "game/portable-emblem.json": "675cf9dda53deb5457ae4a2f2ea5a2a911f0239c12a3fe33e690b4d3f69a5618",
+      "game/portable-emblem.json": "e9f58b8848549ab9b080777d5e5996732269c8eadf1cc34bfe6592b940f19e07",
       "game/resource-setup.css": "ea99b4a939d06b18541ac00386f8396bd1ebf6dcadea418577709b4446f9241d",
       "game/resource-setup.html": "92b6943cfb755df94904708b96e958d3318db20a989e6851eed64bd394c74955",
       "game/resource-window.exe": "355db0f63439858c67bb41aeab51f0810df2eedf681e0d87dd5331154f888dde",
       "game/resource_setup.py": "5d228fc9cb1beef03cd41fc3bf559fdcddde1d8105e68b3fac67577be91bd4ea",
       "game/unity-common-strings.json": "95e341b96c4980f351359cd2cf93321a26a7547c138de6621e0d3317c894cec0",
-      "launcher.exe": "cac418a3583bf671170cc6cbdbc65a446074db525c2d723e37a00921e1aee4a4",
+      "launcher.exe": "63947121e2b83a36cf224d3ca723ab2a3d1b2c79f260bfafba800b849be917c4",
       "pods/VERSION": "16f48befb0317ecfdf13659e0edfea828f66265634d7921c3967c3b2f94bcfd8",
       "pods/app/android_arena.py": "a2968a8c79918fb8cc7918fffcd60598db46049d29241a487a9d40b497fa5be2",
       "pods/app/android_calendar.py": "a9a0640e6704346167c2065ed991b22e6d01c25ffa0d0ad32339d0d40c2ef5bc",
@@ -93,14 +93,15 @@
       "elfload.o": "fdf5f845833ba3cf9556fa7f40ff88106ec00946eacef87d5b9150a8f2ebdd93",
       "embedded-bootstrap.o": "c3667239da96997d58f0978784bddd8bc32635f2c024f8be31d11870ecab246d",
       "host-033.o": "7765858258bb376eacc1eeef9945eccca5317e7b5bf8cb1b0b9926c8b2cb43b3",
-      "runtime-host.o": "291d460a305513d7234a5d5713b15372b5d785c08727bfc73020228d6816bbe1"
+      "host-042.o": "23babff07432900a0b1f4f1066e8d0c5e17b65836b2e9774bbc9a77ec26881c9",
+      "runtime-host.o": "6ac575a669ecc16771cad26617feebdb23761f644ff68b19152f3fae6f328230"
     }
   },
   "linuxRuntime": {
     "bunkerVersion": "1.12.29",
-    "asset": "reincomp-linux-x86_64-0.5.1.tar.gz",
-    "sha256": "047efa96d66f3de6c11a1305bb27d109e176539004cc768ae260d41861d063f8",
-    "size": 376990251
+    "asset": "reincomp-linux-x86_64-0.5.2.tar.gz",
+    "sha256": "a4e11193957f50f3f6cd286a85b4d80ee62525df8b5817eae047f647386ca520",
+    "size": 376990823
   },
   "toolchain": {
     "url": "https://github.com/veritr1x/reincomp/releases/download/v0.1.0/reincomp-toolchain-0.1.0-windows-x86_64.zip",

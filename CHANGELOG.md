@@ -3,6 +3,12 @@
 What changed, newest first, by date and area. A release's heading comes
 above the dated sections it holds.
 
+## 0.5.2 (2026-11-30)
+
+- On Windows, **When idle** now paces complete frames at up to 30 fps. Input restores the selected frame rate immediately, and story battles keep that rate throughout the fight.
+- Fixed a Windows crash that could close the game during a scene change, including on the way to Mama’s Room after quest 21. The player now passes Unity exceptions back to the game so its own handlers can run.
+- The native Linux player includes the updated shared runtime and the 0.5.2 launcher.
+
 ## 0.5.1 (2026-11-30)
 
 - Built on Bunker 1.12.29, which now carries the server and Pod Programs changes that 0.5.0 applied on top of Bunker: the game-rule fixes, the Pod Programs fixes and the Archive, save and menu speed work. Windows and Linux behave as in 0.5.0; the Linux server gains the changes that only the Windows server had.
