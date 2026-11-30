@@ -185,9 +185,10 @@ static void applyBunkerEffects(){
     if(ready && !result && titleStarted.time_since_epoch().count())
         result=render_effects_apply();
 }
-static int applyBunkerIdle(int fps,int interval){
+// A zero target leaves the normal desktop frame limiter in control.
+static int desktopIdleTarget(int fps,int &interval,bool shortcut){
     static const bool enabled=std::getenv("REINCOMP_BUNKER_IDLE")!=nullptr;
-    if(!enabled || fps<=30 || !interval || !titleStarted.time_since_epoch().count())return interval;
+    if(!enabled || fps<=30 || !interval || !titleStarted.time_since_epoch().count())return 0;
     // Bunker keeps battles at full speed. Resolve the same live battle fields
     // as its mobile render_pace module, against the original class metadata.
     struct Battle {P instance;size_t context,game;};
@@ -207,19 +208,28 @@ static int applyBunkerIdle(int fps,int interval){
         P game=find("Adam.Framework.GameKit.TurnBattle","BattleContext","_game");
         return field && context && game?Battle{field,il2cpp_field_get_offset(context),il2cpp_field_get_offset(game)}:Battle{};
     }();
-    if(!battle.instance)return interval;
+    if(!battle.instance)return 0;
     static auto touch=reinterpret_cast<bool(*)()>(GetProcAddress(GetModuleHandleW(L"EngineCalls.dll"),"DesktopTouchActive"));
     static auto apply=reinterpret_cast<void(*)(int)>(GetProcAddress(GetModuleHandleW(L"GuestRuntime.dll"),"NativeSetRenderInterval"));
     static auto delta=reinterpret_cast<float(*)()>(registry.at("UnityEngine.Time::get_unscaledDeltaTime"));
-    if(!touch || !apply)return interval;
+    if(!touch || !apply)return 0;
     P counter=nullptr,context=nullptr,game=nullptr;
     invoke("il2cpp_field_static_get_value",battle.instance,&counter);
     if(counter)std::memcpy(&context,static_cast<char *>(counter)+battle.context,sizeof(context));
     if(context)std::memcpy(&game,static_cast<char *>(context)+battle.game,sizeof(game));
     static RenderPace pace{};
-    const int next=render_pace_decide(&pace,fps,interval,delta(),touch(),game!=nullptr,0,1,0);
-    if(next!=interval)apply(next);
-    return next;
+    // Keep the game's own power-saving interval and repair its old 30 Hz
+    // preset. Never publish the desktop idle divisor to OnDemandRendering:
+    // Unity decides whether to run cameras before it queries the interval
+    // again for later rendering stages.
+    const int gameInterval=render_pace_decide(&pace,fps,interval,delta(),shortcut || touch(),game!=nullptr,0,0,0);
+    if(gameInterval!=interval)apply(gameInterval);
+    interval=gameInterval;
+    // Pace whole frames. A slow update uses up its share of the 30 Hz period
+    // automatically, without skipping another N updates at the selected fps.
+    // A game preset that already draws at 30 Hz or slower needs no extra cap.
+    if(pace.idle<RENDER_PACE_IDLE_SECONDS || interval>(fps-1)/30)return 0;
+    return 30*interval;
 }
 #endif
 static double mainThreadMilliseconds(){
@@ -308,13 +318,16 @@ static void observePlayerFrame(){
     static auto desktopInput=reinterpret_cast<void(*)()>(GetProcAddress(GetModuleHandleW(L"EngineCalls.dll"),"AdvanceDesktopInput"));
     if(desktopInput)desktopInput();
     static auto skipPressed=reinterpret_cast<bool(*)()>(GetProcAddress(GetModuleHandleW(L"EngineCalls.dll"),"ConsumeDesktopSkip"));
-    if(skipPressed && skipPressed())desktop_skip::press(desktop_skip::Action::Skip,width(),height());
+    const bool skip=skipPressed && skipPressed();
+    if(skip)desktop_skip::press(desktop_skip::Action::Skip,width(),height());
     static auto autoRunPressed=reinterpret_cast<bool(*)()>(GetProcAddress(GetModuleHandleW(L"EngineCalls.dll"),"ConsumeDesktopAutoRun"));
-    if(autoRunPressed && autoRunPressed())desktop_skip::press(desktop_skip::Action::AutoRun,width(),height());
+    const bool autoRun=autoRunPressed && autoRunPressed();
+    if(autoRun)desktop_skip::press(desktop_skip::Action::AutoRun,width(),height());
     if(frame_cpu::enabled)frame_cpu::begin(id);
     int renderInterval=checkpoint && applyInterval ? applyInterval(requestedRate) : 0;
+    int idleTarget=0;
 #ifdef REINCOMP_BUNKER_MODULES
-    renderInterval=applyBunkerIdle(requestedRate,renderInterval);
+    idleTarget=desktopIdleTarget(requestedRate,renderInterval,skip || autoRun);
 #endif
     if(routeTitleHandle){
         static auto ready=reinterpret_cast<bool(*)()>(GetProcAddress(GetModuleHandleW(L"GuestRuntime.dll"),"NativeTitleReady"));
@@ -343,8 +356,11 @@ static void observePlayerFrame(){
             if(width()!=desiredW || height()!=desiredH || (lastFrame<0 && fullScreenMode()!=desiredMode))
                 setSize(desiredW,desiredH,desiredMode,0);
         }
-        int desired=requestedRate;
-        if(renderInterval==1 && desired>120 && desired<165 && actor && (actor()&13)==13 &&
+    }
+    static int previousIdleTarget=0;
+    if(checkpoint && (idleTarget || idleTarget!=previousIdleTarget || lastFrame<0 || id%120==0)){
+        int desired=idleTarget?idleTarget:requestedRate;
+        if(!idleTarget && renderInterval==1 && desired>120 && desired<165 && actor && (actor()&13)==13 &&
            std::getenv("REINCOMP_NATIVE_PRESENT_RATE")){
             // The render-thread pacer provides the requested rate only in
             // foreground play. Keep Unity's own cap when that pacer is idle.
@@ -354,6 +370,12 @@ static void observePlayerFrame(){
         if(desired && target()!=desired)setTarget(desired);
         if(desired && vsync())setVsync(0);
     }
+    if(idleTarget!=previousIdleTarget && log){
+        std::fprintf(log,"Idle pacing frame=%d idleTarget=%d targetFps=%d renderInterval=%d\n",
+                     id,idleTarget,target(),renderInterval);
+        std::fflush(log);
+    }
+    previousIdleTarget=idleTarget;
     auto now=Clock::now();
     int handle=-1;
     scene(&handle);
