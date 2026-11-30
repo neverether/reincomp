@@ -14,6 +14,7 @@
 #include <mutex>
 #include <shared_mutex>
 #include <stdexcept>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <sys/stat.h>
@@ -23,6 +24,7 @@
 
 #include "filesystem.h"
 #include "octo_cache_file.h"
+#include "octo_stat_cache.h"
 #include "provider_memory.h"
 #include "growdown_memory.h"
 #include "unicode.h"
@@ -111,6 +113,17 @@ bool Within(const fs::path &root, const fs::path &path) {
   for (; a != root.end(); ++a, ++b) if (b == path.end() || *a != *b) return false;
   return true;
 }
+bool DeviceAlias(std::string_view name) {
+  if (name.back() == '.' || name.back() == ' ') return true;
+  const auto stem = name.substr(0, name.find('.'));
+  if (stem.size() < 3 || stem.size() > 7) return false;
+  auto equal = [&](std::string_view word) {
+    return stem.size() == word.size() && _strnicmp(stem.data(), word.data(), word.size()) == 0;
+  };
+  return equal("CON") || equal("CONIN$") || equal("CONOUT$") || equal("PRN") || equal("AUX") || equal("NUL") ||
+      (stem.size() == 4 && stem[3] >= '1' && stem[3] <= '9' &&
+       (_strnicmp(stem.data(), "COM", 3) == 0 || _strnicmp(stem.data(), "LPT", 3) == 0));
+}
 int DirectoryError(DWORD error) {
   if(error==ERROR_INVALID_NAME)return 22;
   if(error==ERROR_FILENAME_EXCED_RANGE)return 36;
@@ -162,12 +175,33 @@ AndroidTimespec Timestamp(int64_t ticks) {
   if (remainder < 0) { --seconds; remainder += 10000000; }
   return {seconds, remainder * 100};
 }
+// FILE_STAT_INFORMATION is absent from older MinGW headers. Match the Win32
+// ABI without introducing a loader dependency on a recent Windows version.
+// https://learn.microsoft.com/windows/win32/api/winbase/nf-winbase-getfileinformationbyname
+struct FileStatInformation {
+  LARGE_INTEGER FileId, CreationTime, LastAccessTime, LastWriteTime, ChangeTime, AllocationSize, EndOfFile;
+  DWORD FileAttributes, ReparseTag, NumberOfLinks, EffectiveAccess;
+};
+static_assert(sizeof(FileStatInformation) == 72 && offsetof(FileStatInformation, NumberOfLinks) == 64);
+struct StatQuery {
+  FileStatInformation info{};
+  bool cacheable = false;
+};
+// FileStatByNameInfo is optional on older Windows versions and Wine. A
+// successful plain-file query supplies both the leaf check and the full stat.
+bool QueryStat(const wchar_t *path, FileStatInformation &info) {
+  using Query = BOOL (WINAPI *)(PCWSTR, int, PVOID, ULONG);
+  static const auto query = reinterpret_cast<Query>(
+      GetProcAddress(GetModuleHandleW(L"kernelbase.dll"), "GetFileInformationByName"));
+  return query && query(path, 0, &info, sizeof(info));
+}
 }  // namespace
 
 struct FileSystem::Impl {
   std::function<void(const char *, int)> open_observer;
   struct Mount { std::string guest; fs::path host; bool directory, writable; uint64_t device; };
   struct OpenDescription {
+    OctoStatCache::Writer writer;
     std::mutex io;int flags;bool writable;uint64_t device;
     OpenDescription(int f,bool w,uint64_t d):flags(f&~linux_flags::close_on_exec),writable(w),device(d){}
   };
@@ -183,6 +217,7 @@ struct FileSystem::Impl {
     int StatusFlags()const override{return description->flags;}
   };
   struct Stream {
+    OctoStatCache::Writer writer;
     std::mutex io;FILE *native;bool writable;uint64_t device;bool io_started=false;
     Stream(FILE *n,bool w,uint64_t d):native(n),writable(w),device(d){}
     ~Stream(){if(native)std::fclose(native);}
@@ -207,7 +242,7 @@ struct FileSystem::Impl {
     }
     ~MappingLease(){pins->uses.fetch_sub(1,std::memory_order_release);}
   };
-  struct Mapping { void *native; HANDLE object; uint64_t rounded_length; bool file, private_file; uint64_t generation;std::shared_ptr<MappingPins> pins;GrowdownMemory::Control *grow=nullptr; };
+  struct Mapping { void *native; HANDLE object; uint64_t rounded_length; bool file, private_file; uint64_t generation;std::shared_ptr<MappingPins> pins;GrowdownMemory::Control *grow=nullptr;OctoStatCache::Writer writer; };
   std::shared_ptr<GuestDescriptors> descriptor_table=std::make_shared<GuestDescriptors>();
   std::recursive_mutex &mutex=descriptor_table->mutex;
   std::vector<Mount> mounts;
@@ -224,6 +259,7 @@ struct FileSystem::Impl {
   // Host directory -> canonical form, for existing directories (see Resolve).
   std::map<std::wstring, fs::path> canonical_directories;
   std::mutex canonical_mutex;
+  OctoStatCache stat_cache;
   std::string cwd = "/";
   int64_t next_descriptor = 1000;
   addr_t next_stream = 0x7ff700000000ULL, marker_base;
@@ -261,6 +297,8 @@ struct FileSystem::Impl {
   void WinError() { Error(GuestWinError(GetLastError())); }
   std::string Normalize(const std::string &raw) {
     if (raw.empty() || raw.find_first_of("\\:") != std::string::npos) { Error(22); return {}; }
+    if (raw.front() == '/' && raw.back() != '/' && raw.back() != '.' && raw.find("//") == raw.npos &&
+        raw.find("/./") == raw.npos && raw.find("/../") == raw.npos) return raw;
     auto path = raw.front() == '/' ? raw : cwd + "/" + raw;
     std::vector<std::string> parts;
     size_t start = 0;
@@ -278,7 +316,11 @@ struct FileSystem::Impl {
   bool Resolve(const char *raw, bool writing, fs::path &result, const Mount *&mount, bool no_follow = false, bool directory_create = false) {
     if (!raw) { Error(14); return false; }
     std::string snapshot;if(!SnapshotString(raw,snapshot,4096)){Error(36);return false;}
-    auto normalized = Normalize(snapshot); if (normalized.empty()) return false;
+    return ResolveNormalized(Normalize(snapshot), writing, result, mount, no_follow, directory_create);
+  }
+  bool ResolveNormalized(const std::string &normalized, bool writing, fs::path &result, const Mount *&mount,
+                         bool no_follow, bool directory_create, StatQuery *stat = nullptr) {
+    if (normalized.empty()) return false;
     mount = nullptr;
     for (const auto &candidate : mounts) {
       bool match = normalized == candidate.guest || (candidate.directory && normalized.size() > candidate.guest.size() &&
@@ -291,13 +333,11 @@ struct FileSystem::Impl {
     result = mount->host;
     if (!suffix.empty()) result /= fs::u8path(suffix);
     // Block Windows device/ADS/path aliases; guest asset names use POSIX names.
-    for (auto &part : fs::u8path(suffix)) {
-      auto value = part.u8string();
-      if (!value.empty() && (value.back() == '.' || value.back() == ' ')) { Error(22); return false; }
-      auto stem = value.substr(0, value.find('.'));
-      std::transform(stem.begin(), stem.end(), stem.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
-      if (stem == "CON" || stem == "CONIN$" || stem == "CONOUT$" || stem == "PRN" || stem == "AUX" || stem == "NUL" ||
-          (stem.size() == 4 && (stem.compare(0, 3, "COM") == 0 || stem.compare(0, 3, "LPT") == 0) && stem[3] >= '1' && stem[3] <= '9')) { Error(22); return false; }
+    for (std::string_view parts(suffix); !parts.empty();) {
+      auto slash = parts.find('/');
+      if (DeviceAlias(parts.substr(0, slash))) { Error(22); return false; }
+      if (slash == parts.npos) break;
+      parts.remove_prefix(slash+1);
     }
     if(directory_create){
       // Check existing ancestors explicitly: Win32 otherwise often reports
@@ -313,7 +353,9 @@ struct FileSystem::Impl {
       if(GetFileAttributesW(result.c_str())!=INVALID_FILE_ATTRIBUTES){Error(17);return false;}
     }
     std::error_code error;
-    auto attributes = GetFileAttributesW(result.c_str());
+    const bool queried = stat && QueryStat(result.c_str(), stat->info);
+    auto attributes = queried ? stat->info.FileAttributes : GetFileAttributesW(result.c_str());
+    if (stat && !queried) stat->info.FileAttributes = 0;
     if (no_follow && attributes != INVALID_FILE_ATTRIBUTES && attributes & FILE_ATTRIBUTE_REPARSE_POINT) { Error(95); return false; }
     fs::path canonical;
     const auto absent = attributes == INVALID_FILE_ATTRIBUTES ? GetLastError() : ERROR_SUCCESS;
@@ -348,11 +390,25 @@ struct FileSystem::Impl {
     }
     if (error) { Error(GuestWinError(error.value())); return false; }
     if (mount->directory ? !Within(mount->host, canonical) : canonical != mount->host) { Error(13); return false; }
+    if (stat) {
+      stat->cacheable = attributes != INVALID_FILE_ATTRIBUTES && plain_leaf && canonical == result;
+      if (!stat->cacheable) stat->info.FileAttributes = 0;
+    }
+    // Octo stats the asset directory just before opening .meta and its payload.
+    // Reuse this verified directory as their parent on the following lookups.
+    if (plain_leaf && attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY)) {
+      std::lock_guard cache(canonical_mutex);
+      if (canonical_directories.size() > 65536) canonical_directories.clear();
+      canonical_directories.emplace(result.native(), canonical);
+    }
     result = canonical;
     return true;
   }
   bool RandomPath(const char *raw){
-    std::string snapshot;if(!SnapshotString(raw,snapshot,4096)||Normalize(snapshot)!="/dev/urandom")return false;
+    std::string snapshot;return SnapshotString(raw,snapshot,4096) && RandomName(Normalize(snapshot));
+  }
+  bool RandomName(const std::string &normalized) {
+    if(normalized!="/dev/urandom")return false;
     // Explicit mounts keep their previous authority, including a mounted /dev.
     for(const auto &mount:mounts)if(mount.guest=="/dev/urandom" ||
         (mount.directory&&(mount.guest=="/"||mount.guest=="/dev")))return false;
@@ -400,7 +456,8 @@ struct FileSystem::Impl {
     if(final!=std::string::npos&&snapshot[final]=='.'&&(final==0||snapshot[final-1]=='/')){Error(22);return -1;}
     const auto removed=directory?RemoveDirectoryW(host.c_str()):DeleteFileW(host.c_str());
     if(!removed){auto error=GetLastError();Error(error==ERROR_DIR_NOT_EMPTY?39:DirectoryError(error));return -1;}
-    if(directory)canonical_directories.clear();
+    stat_cache.Invalidate();
+    if(directory){std::lock_guard cache(canonical_mutex);canonical_directories.clear();}
     return 0;
   }
   int NativeFlags(int flags) {
@@ -415,19 +472,25 @@ struct FileSystem::Impl {
     if (flags & linux_flags::append) native |= _O_APPEND;
     return native;
   }
-  bool Fill(HANDLE handle, uint64_t device, bool writable, AndroidStat *output) {
-    if (!output) { Error(14); return false; }
+  bool ReadStat(HANDLE handle, FileStatInformation &stat) {
     BY_HANDLE_FILE_INFORMATION info{}; FILE_BASIC_INFO times{};
     if (!GetFileInformationByHandle(handle, &info) || !GetFileInformationByHandleEx(handle, FileBasicInfo, &times, sizeof(times))) { WinError(); return false; }
+    stat.FileId.HighPart = info.nFileIndexHigh; stat.FileId.LowPart = info.nFileIndexLow;
+    stat.EndOfFile.HighPart = info.nFileSizeHigh; stat.EndOfFile.LowPart = info.nFileSizeLow;
+    stat.FileAttributes = info.dwFileAttributes; stat.NumberOfLinks = info.nNumberOfLinks;
+    stat.LastAccessTime = times.LastAccessTime; stat.LastWriteTime = times.LastWriteTime; stat.ChangeTime = times.ChangeTime;
+    return true;
+  }
+  static AndroidStat GuestStat(const FileStatInformation &info, uint64_t device, bool writable) {
     AndroidStat value{};
-    value.device = device; value.inode = (static_cast<uint64_t>(info.nFileIndexHigh) << 32) | info.nFileIndexLow;
-    bool directory = info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY;
+    value.device = device; value.inode = info.FileId.QuadPart;
+    bool directory = info.FileAttributes & FILE_ATTRIBUTE_DIRECTORY;
     value.mode = (directory ? 0040000 : 0100000) | (directory ? (writable ? 0755 : 0555) : (writable ? 0644 : 0444));
-    value.links = info.nNumberOfLinks; value.uid = value.gid = 10000;
-    value.size = directory ? 0 : static_cast<int64_t>((static_cast<uint64_t>(info.nFileSizeHigh) << 32) | info.nFileSizeLow);
+    value.links = info.NumberOfLinks; value.uid = value.gid = 10000;
+    value.size = directory ? 0 : info.EndOfFile.QuadPart;
     value.block_size = 4096; value.blocks = value.size / 512 + (value.size % 512 != 0);
-    value.access_time = Timestamp(times.LastAccessTime.QuadPart); value.modification_time = Timestamp(times.LastWriteTime.QuadPart); value.change_time = Timestamp(times.ChangeTime.QuadPart);
-    recomp::WriteGuestMemory(reinterpret_cast<addr_t>(output),&value,sizeof(value)); return true;
+    value.access_time = Timestamp(info.LastAccessTime.QuadPart); value.modification_time = Timestamp(info.LastWriteTime.QuadPart); value.change_time = Timestamp(info.ChangeTime.QuadPart);
+    return value;
   }
 };
 
@@ -440,6 +503,7 @@ void FileSystem::MountFile(const std::string &guest, const fs::path &host, bool 
   if (normalized.empty() || guest.front() != '/' || !fs::is_regular_file(host)) throw std::invalid_argument("invalid file mount");
   for (auto &mount : impl_->mounts) if (mount.guest == normalized) throw std::invalid_argument("duplicate mount");
   impl_->mounts.push_back({normalized, fs::canonical(host), false, writable, impl_->mounts.size() + 1});
+  impl_->stat_cache.Invalidate();
 }
 void FileSystem::MountDirectory(const std::string &guest, const fs::path &host, bool writable) {
   std::unique_lock names(impl_->namespace_mutex);
@@ -448,6 +512,7 @@ void FileSystem::MountDirectory(const std::string &guest, const fs::path &host, 
   if (normalized.empty() || guest.front() != '/' || !fs::is_directory(host)) throw std::invalid_argument("invalid directory mount");
   for (auto &mount : impl_->mounts) if (mount.guest == normalized) throw std::invalid_argument("duplicate mount");
   impl_->mounts.push_back({normalized, fs::canonical(host), true, writable, impl_->mounts.size() + 1});
+  impl_->stat_cache.Invalidate();
 }
 void FileSystem::SetWorkingDirectory(const std::string &guest) {
   std::unique_lock names(impl_->namespace_mutex);
@@ -525,6 +590,7 @@ int FileSystem::Open(const char *path, int flags, uint32_t mode) {
     return id;
   };
   if(writing){registry.lock();if(next()>INT32_MAX){impl_->Error(24);return -1;}}
+  auto writer = writing ? impl_->stat_cache.BeginWrite() : nullptr;
   int native = OpenGuestFile(host, native_flags, mode & 0200 ? _S_IREAD | _S_IWRITE : _S_IREAD);
   if (native < 0) { impl_->CrtError(); return -1; }
   ScopedDescriptor unpublished(native);
@@ -533,6 +599,7 @@ int FileSystem::Open(const char *path, int flags, uint32_t mode) {
   if(candidate>INT32_MAX){impl_->Error(24);return -1;}
   try{
     auto file=std::make_shared<Impl::Descriptor>(native,flags,mount->writable,mount->device);unpublished.Release();
+    if (flags & 3) file->description->writer = std::move(writer);
     const int guest=static_cast<int>(candidate);
     if(!impl_->descriptors.emplace(guest,std::move(file)).second)throw std::logic_error("open descriptor publication collision");
     impl_->next_descriptor=candidate+1;return guest;
@@ -657,11 +724,31 @@ int64_t FileSystem::Seek(int descriptor, int64_t offset, int whence) {
 int FileSystem::Stat(const char *path, AndroidStat *result, bool no_follow) {
   RandomEnvironment environment;
   std::shared_lock names(impl_->namespace_mutex); fs::path host; const Impl::Mount *mount;
-  if(impl_->RandomPath(path)){environment.Activate();return impl_->RandomStat(result)?0:-1;}
-  if (!impl_->Resolve(path, false, host, mount, no_follow)) return -1;
-  HANDLE file = CreateFileW(host.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
-  if (file == INVALID_HANDLE_VALUE) { impl_->WinError(); return -1; }
-  bool filled = impl_->Fill(file, mount->device, mount->writable, result); CloseHandle(file); return filled ? 0 : -1;
+  if (!path) { impl_->Error(14); return -1; }
+  std::string snapshot;
+  if (!SnapshotString(path, snapshot, 4096)) { impl_->Error(36); return -1; }
+  const auto normalized = impl_->Normalize(snapshot);
+  if(impl_->RandomName(normalized)){environment.Activate();return impl_->RandomStat(result)?0:-1;}
+  const bool octo = normalized.find("/files/octo/v1/") != normalized.npos;
+  OctoStatCache::Lookup lookup{};
+  AndroidStat value{};
+  if (!octo || !impl_->stat_cache.Find(normalized, lookup, value)) {
+    StatQuery stat;
+    if (!impl_->ResolveNormalized(normalized, false, host, mount, no_follow, false, &stat)) return -1;
+    if (!stat.info.FileAttributes) {
+      HANDLE file = CreateFileW(host.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+      if (file == INVALID_HANDLE_VALUE) { impl_->WinError(); return -1; }
+      bool filled = impl_->ReadStat(file, stat.info);
+      CloseHandle(file);
+      if (!filled) return -1;
+    }
+    value = Impl::GuestStat(stat.info, mount->device, mount->writable);
+    if (octo && stat.cacheable) impl_->stat_cache.Remember(normalized, lookup, value);
+  }
+  if (!result) { impl_->Error(14); return -1; }
+  recomp::WriteGuestMemory(reinterpret_cast<addr_t>(result), &value, sizeof(value));
+  return 0;
 }
 int FileSystem::FStat(int descriptor, AndroidStat *result) {
   RandomEnvironment environment;
@@ -671,7 +758,12 @@ int FileSystem::FStat(int descriptor, AndroidStat *result) {
   if(file->IsRandom())environment.Activate();
   if(!file->IsOpen()){impl_->Error(9);return -1;}
   if(file->IsRandom())return impl_->RandomStat(result)?0:-1;
-  return impl_->Fill(reinterpret_cast<HANDLE>(_get_osfhandle(file->native)),file->description->device,file->description->writable,result)?0:-1;
+  if (!result) { impl_->Error(14); return -1; }
+  FileStatInformation stat{};
+  if (!impl_->ReadStat(reinterpret_cast<HANDLE>(_get_osfhandle(file->native)), stat)) return -1;
+  const auto value = Impl::GuestStat(stat, file->description->device, file->description->writable);
+  recomp::WriteGuestMemory(reinterpret_cast<addr_t>(result), &value, sizeof(value));
+  return 0;
 }
 int FileSystem::Access(const char *path, int mode) {
   RandomEnvironment environment;
@@ -707,6 +799,7 @@ int FileSystem::Mkdir(const char *path,uint32_t mode) {
   }catch(const fs::filesystem_error &){impl_->Error(22);return -1;}
   auto error=CreatePrivateDirectory(host);
   if(error){impl_->Error(error);return -1;}
+  impl_->stat_cache.Invalidate();
   return 0;
 }
 int FileSystem::Unlink(const char *path){return impl_->Remove(path,false);}
@@ -748,11 +841,12 @@ int FileSystem::Rename(const char *source,const char *destination){
   if(absent_error!=ERROR_FILE_NOT_FOUND&&absent_error!=ERROR_PATH_NOT_FOUND){impl_->Error(DirectoryError(absent_error));return -1;}
   // No COPY_ALLOWED or replacement flags: the OS must perform one real move.
   if(!MoveFileExW(paths[0].c_str(),paths[1].c_str(),0)){const auto error=GetLastError();impl_->Error(error==ERROR_NOT_SAME_DEVICE?18:DirectoryError(error));return -1;}
-  if(source_attributes&FILE_ATTRIBUTE_DIRECTORY)impl_->canonical_directories.clear();
+  impl_->stat_cache.Invalidate();
+  if(source_attributes&FILE_ATTRIBUTE_DIRECTORY){std::lock_guard cache(impl_->canonical_mutex);impl_->canonical_directories.clear();}
   return 0;
 }
 addr_t FileSystem::OpenDir(const char *path){
-  std::lock_guard lock(impl_->mutex);
+  std::shared_lock names(impl_->namespace_mutex);
   if(!path){impl_->Error(14);return 0;}
   std::string snapshot;
   if(!SnapshotString(path,snapshot,4096)){impl_->Error(36);return 0;}
@@ -760,27 +854,33 @@ addr_t FileSystem::OpenDir(const char *path){
   fs::path host;const Impl::Mount *mount;
   try{
     Utf16(snapshot); // Reject unrepresentable byte paths, never silently replace.
-    if(!impl_->Resolve(snapshot.c_str(),false,host,mount,true))return 0;
+    if(!impl_->ResolveNormalized(impl_->Normalize(snapshot),false,host,mount,true,false))return 0;
   }catch(const std::invalid_argument &){impl_->Error(84);return 0;}
   catch(const fs::filesystem_error &){impl_->Error(22);return 0;}
-  if(mount->directory){
-    fs::path parent=mount->host;const auto relative=host.lexically_relative(parent);
-    for(auto at=relative.begin();at!=relative.end();++at){
-      auto next=at;++next;if(next==relative.end())break;
-      parent/=*at;auto attributes=GetFileAttributesW(parent.c_str());
-      if(attributes==INVALID_FILE_ATTRIBUTES){impl_->Error(DirectoryError(GetLastError()));return 0;}
-      if(!(attributes&FILE_ATTRIBUTE_DIRECTORY)){impl_->Error(20);return 0;}
-    }
-  }
   struct OwnedHandle{HANDLE value=INVALID_HANDLE_VALUE;~OwnedHandle(){if(value!=INVALID_HANDLE_VALUE)CloseHandle(value);}}handle;
   handle.value=CreateFileW(host.c_str(),FILE_LIST_DIRECTORY|FILE_READ_ATTRIBUTES,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_FLAG_BACKUP_SEMANTICS|FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
-  if(handle.value==INVALID_HANDLE_VALUE){impl_->Error(DirectoryError(GetLastError()));return 0;}
+  if(handle.value==INVALID_HANDLE_VALUE){
+    const auto error=GetLastError();
+    // A successful handle already establishes that every ancestor is a
+    // directory. Only walk a failed path to distinguish ENOTDIR from ENOENT.
+    if(mount->directory){
+      fs::path parent=mount->host;const auto relative=host.lexically_relative(parent);
+      for(auto at=relative.begin();at!=relative.end();++at){
+        auto next=at;++next;if(next==relative.end())break;
+        parent/=*at;auto attributes=GetFileAttributesW(parent.c_str());
+        if(attributes==INVALID_FILE_ATTRIBUTES){impl_->Error(DirectoryError(GetLastError()));return 0;}
+        if(!(attributes&FILE_ATTRIBUTE_DIRECTORY)){impl_->Error(20);return 0;}
+      }
+    }
+    impl_->Error(DirectoryError(error));return 0;
+  }
   BY_HANDLE_FILE_INFORMATION info{};
   if(!GetFileInformationByHandle(handle.value,&info)){impl_->WinError();return 0;}
   if(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT){impl_->Error(95);return 0;}
   if(!(info.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY)){impl_->Error(20);return 0;}
   try{
     auto directory=std::make_shared<Impl::Directory>(handle.value);handle.value=INVALID_HANDLE_VALUE;
+    std::lock_guard lock(impl_->mutex);
     auto token=impl_->OpaqueToken();if(!token)return 0;
     impl_->directories.emplace(token,std::move(directory));return token;
   }catch(const std::bad_alloc &){impl_->Error(12);return 0;}
@@ -854,12 +954,19 @@ addr_t FileSystem::FOpen(const char *path, const char *mode) {
   if (exclusive) flags |= linux_flags::exclusive;
   fs::path host; const Impl::Mount *mount;
   if (!impl_->Resolve(path, *mode != 'r' || plus, host, mount)) return 0;
+  auto writer = (*mode != 'r' || plus) ? impl_->stat_cache.BeginWrite() : nullptr;
   int native = OpenGuestFile(host, impl_->NativeFlags(flags), _S_IREAD | _S_IWRITE);
   if (native < 0) { impl_->CrtError(); return 0; }
   std::wstring native_mode(1, static_cast<wchar_t>(*mode)); if (plus) native_mode += L'+'; native_mode += L'b';
   FILE *file = _wfdopen(native, native_mode.c_str());
   if (!file) { impl_->CrtError(); _close(native); return 0; }
-  auto handle=impl_->OpaqueToken();if(!handle){std::fclose(file);return 0;}impl_->streams.emplace(handle,std::make_shared<Impl::Stream>(file,mount->writable,mount->device));return handle;
+  std::unique_ptr<FILE, decltype(&std::fclose)> unpublished(file, &std::fclose);
+  auto stream = std::make_shared<Impl::Stream>(file, mount->writable, mount->device);
+  unpublished.release();
+  stream->writer = std::move(writer);
+  auto handle = impl_->OpaqueToken();
+  if (handle) impl_->streams.emplace(handle, std::move(stream));
+  return handle;
 }
 int FileSystem::FClose(addr_t stream) {
   std::shared_ptr<Impl::Stream> file;
@@ -1111,7 +1218,10 @@ addr_t FileSystem::Mmap(addr_t address, uint64_t length, int protection, int fla
   auto pointer = reinterpret_cast<addr_t>(view) + delta;
   DWORD previous;
   if (!VirtualProtect(reinterpret_cast<void *>(pointer), length, Protection(protection, private_file), &previous)) { impl_->WinError(); UnmapViewOfFile(view); CloseHandle(object); return kMapFailed; }
-  recomp::InvalidateGuestMemory(pointer,rounded);impl_->mappings.emplace(pointer, Impl::Mapping{view, object, rounded, true, private_file,generation,pins}); return pointer;
+  recomp::InvalidateGuestMemory(pointer,rounded);
+  impl_->mappings.emplace(pointer, Impl::Mapping{view, object, rounded, true, private_file, generation, pins,
+                                               nullptr, private_file ? nullptr : file->description->writer});
+  return pointer;
 }
 int FileSystem::Munmap(addr_t address, uint64_t length) {
   std::lock_guard lock(impl_->mutex); auto found = impl_->mappings.find(address);

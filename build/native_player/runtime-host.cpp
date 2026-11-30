@@ -361,6 +361,7 @@ extern "C" void __wrap__ZN6recomp21PublishGuestOverridesEv(){
         const auto profile=std::getenv("REINCOMP_BENCH_PROFILE");
         if(!profile || !std::strcmp(profile,"native-checkpoint-field")){
             recomp::AddGuestDirectEntry(0x83da6318,field_load_queue::canExecute);
+            recomp::AddGuestDirectEntry(0x83d8edcc,field_load_queue::prepare);
         }
     }
     if(std::getenv("REINCOMP_TRACE_METHOD_INFLATION"))traceMethodInflation();
@@ -409,6 +410,7 @@ extern "C" void __wrap__ZN6recomp21PublishGuestOverridesEv(){
             {0x82f11ca4,"Title.MovieButton"},{0x82f11d58,"Title.Tap"}};
         for(auto p:points)recomp::AddGuestProbe(p.pc,[p,count=0u](State &s) mutable {
             if(p.pc==0x82f102e4)waitingAtTitle=GetTickCount64();
+            if(p.pc==0x82f11d58 && GetCurrentThreadId()==owner)field_load_queue::titleLoad=true;
             if(p.pc==0x8306e628){
                 loadingOut=0;
                 if(GetCurrentThreadId()==owner){
@@ -420,6 +422,7 @@ extern "C" void __wrap__ZN6recomp21PublishGuestOverridesEv(){
                 loadingOut=GetTickCount64();
                 if(GetCurrentThreadId()==owner){
                     field_load_queue::loading=false;
+                    field_load_queue::titleLoad=false;
                     field_metadata::loading=false;
                 }
             }
@@ -766,6 +769,7 @@ extern "C" __declspec(dllexport) unsigned NativeActorConditions(){
 }
 extern "C" __declspec(dllexport) int NativeRenderInterval(int target){
     namespace rate=bunker::windows::frame_rate;
+    if(GetCurrentThreadId()==owner)field_load_queue::prepareTicks=0;
     download_menu::poll();
     if(!target)return 0; // The game's own frame rate still services menu completion.
     field_metadata::prepareNext();
