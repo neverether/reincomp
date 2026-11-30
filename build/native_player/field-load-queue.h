@@ -5,6 +5,33 @@ namespace field_load_queue {
 static bool loading;
 static bool titleLoad;
 static int64_t prepareTicks;
+// Octo first enumerates cache shards and signals its startup waiter. Its next
+// loop inventories every asset directory for eviction. Foreground requests
+// can resolve their own entries while that maintenance runs.
+static std::atomic<ULONGLONG> titleScanDeadline{};
+constexpr ULONGLONG maxTitleScanPacingMs = 3 * 60 * 1000;
+static void prewarm(bool titleTapped){
+    using Start=void(*)(bool);
+    auto start=reinterpret_cast<Start>(GetProcAddress(GetModuleHandleW(L"EngineCalls.dll"),"StartOctoLoginPrewarm"));
+    if(start)start(titleTapped);
+}
+static void finishPrewarm(){
+    using Finish=void(*)();
+    auto finish=reinterpret_cast<Finish>(GetProcAddress(GetModuleHandleW(L"EngineCalls.dll"),"FinishOctoLoginPrewarm"));
+    if(finish)finish();
+}
+extern "C" Memory *sub_83d9921c(State &,addr_t,Memory *);
+static Memory *paceInventory(State &s,addr_t pc,Memory *memory){
+    constexpr addr_t inventoryLoop=0x83d98904;
+    const auto deadline = titleScanDeadline.load(std::memory_order_relaxed);
+    if(deadline && s.gpr.x30.qword==inventoryLoop && GetCurrentThreadId()!=owner &&
+       GetTickCount64()<deadline){
+        // This check is between entries, before Octo takes its storage lock.
+        // Keep the scan progressing even if a title flow waits for completion.
+        Sleep(32);
+    }
+    return sub_83d9921c(s,pc,memory);
+}
 extern "C" Memory *sub_83d8edcc(State &,addr_t,Memory *);
 // Request starts AssetBundleLoadRequest.Prepare as a Unity coroutine before
 // LateUpdate can budget its execution. A fresh iterator has a null Current

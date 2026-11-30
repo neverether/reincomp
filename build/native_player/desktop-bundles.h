@@ -241,6 +241,7 @@ static std::filesystem::path convertBundleStream(P stream,unsigned crc){
             try {cached=verifiedBundle(stream,klass,length,candidate);}
             catch(const std::filesystem::filesystem_error &e){bundleLog(e.what(),type,length,crc);}
             if(!cached.empty()){
+                octo_login_prewarm::observe(candidate.path,cached);
                 static const bool trace=std::getenv("REINCOMP_NATIVE_RENDER_TIMING")!=nullptr;
                 if(trace){
                     static std::atomic<unsigned> hits{};
@@ -275,6 +276,7 @@ static std::filesystem::path convertBundleStream(P stream,unsigned crc){
         restore();
         auto path=prepareDesktopBundle(bytes,crc);
         rememberBundle(candidate,path);
+        octo_login_prewarm::observe(candidate.path,path);
         return path;
     }catch(const std::exception &e){
         if(touched)restore();

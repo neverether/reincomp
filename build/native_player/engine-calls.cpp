@@ -32,6 +32,7 @@
 #include "../../host/keyboard_touch.h"
 #include "../../host/bunker_ports.h"
 #include "../../host/web_controller.h"
+#include "octo-login-prewarm.h"
 namespace {
 using P=void *;
 using Call=void(*)(State &,void *);
@@ -356,6 +357,15 @@ extern "C" __declspec(dllexport) bool ConsumeDesktopAutoRun(){
 }
 extern "C" __declspec(dllexport) void DesktopGamepadsChanged(){desktop_gamepad::devicesChanged.store(true);}
 extern "C" __declspec(dllexport) void ShutdownDesktopGamepads(){desktop_gamepad::shutdown();}
+extern "C" __declspec(dllexport) void StartOctoLoginPrewarm(bool titleTapped){
+    if(!GetEnvironmentVariableW(L"REINCOMP_DESKTOP_BUNDLES",nullptr,0))return;
+    try { octo_login_prewarm::begin(privateClient(),titleTapped); }
+    catch(const std::exception &){ /* Disk hints are optional. */ }
+}
+extern "C" __declspec(dllexport) void FinishOctoLoginPrewarm(){
+    try { octo_login_prewarm::finish(); }
+    catch(const std::exception &){ /* The next login can use the previous hints. */ }
+}
 extern "C" __declspec(dllexport) void FlushCheckpointPreferences(){
     std::lock_guard guard(checkpoint_prefs::mutex);
     if (!checkpoint_prefs::dirty) return;

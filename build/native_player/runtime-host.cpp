@@ -362,6 +362,7 @@ extern "C" void __wrap__ZN6recomp21PublishGuestOverridesEv(){
         if(!profile || !std::strcmp(profile,"native-checkpoint-field")){
             recomp::AddGuestDirectEntry(0x83da6318,field_load_queue::canExecute);
             recomp::AddGuestDirectEntry(0x83d8edcc,field_load_queue::prepare);
+            recomp::AddGuestDirectEntry(0x83d9921c,field_load_queue::paceInventory);
         }
     }
     if(std::getenv("REINCOMP_TRACE_METHOD_INFLATION"))traceMethodInflation();
@@ -409,8 +410,14 @@ extern "C" void __wrap__ZN6recomp21PublishGuestOverridesEv(){
             {0x8321cba8,"PreTitle.PlayMovieAsync"},{0x8321ce40,"PreTitle.Play"},{0x8321ce34,"PreTitle.Skip"},
             {0x82f11ca4,"Title.MovieButton"},{0x82f11d58,"Title.Tap"}};
         for(auto p:points)recomp::AddGuestProbe(p.pc,[p,count=0u](State &s) mutable {
+            if(p.pc==0x82f10440 && GetCurrentThreadId()==owner)field_load_queue::prewarm(false);
             if(p.pc==0x82f102e4)waitingAtTitle=GetTickCount64();
-            if(p.pc==0x82f11d58 && GetCurrentThreadId()==owner)field_load_queue::titleLoad=true;
+            if(p.pc==0x82f11d58 && GetCurrentThreadId()==owner){
+                field_load_queue::prewarm(true);
+                field_load_queue::titleLoad=true;
+                field_load_queue::titleScanDeadline.store(GetTickCount64()+field_load_queue::maxTitleScanPacingMs,
+                                                         std::memory_order_relaxed);
+            }
             if(p.pc==0x8306e628){
                 loadingOut=0;
                 if(GetCurrentThreadId()==owner){
@@ -422,7 +429,9 @@ extern "C" void __wrap__ZN6recomp21PublishGuestOverridesEv(){
                 loadingOut=GetTickCount64();
                 if(GetCurrentThreadId()==owner){
                     field_load_queue::loading=false;
+                    if(field_load_queue::titleLoad)field_load_queue::finishPrewarm();
                     field_load_queue::titleLoad=false;
+                    field_load_queue::titleScanDeadline.store(0,std::memory_order_relaxed);
                     field_metadata::loading=false;
                 }
             }
