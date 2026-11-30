@@ -1,13 +1,18 @@
 #include <algorithm>
-// These three TableBase<T>.All consumers filter on an integer master-data key.
+#include <unordered_map>
+// These TableBase<T>.All consumers filter on an integer master-data key.
 // Restrict their enumerator bounds before running the original LINQ predicates.
 namespace master_table_queries {
 extern "C" Memory *sub_847c006c(State &,addr_t,Memory *);
 extern "C" Memory *sub_827bf094(State &,addr_t,Memory *);
+extern "C" Memory *sub_8307e034(State &,addr_t,Memory *);
 constexpr addr_t firstRow=0x827bf158,groupRows=0x827bf21c;
 // CalculatorQuest.IsValidEventQuestTerm filters schedule rows by QuestId,
 // then evaluates the date and cron rules for all matching rows.
 constexpr addr_t eventQuestSchedule=0x8273de30;
+// MainStoryHierarchy.GenerateQuestAndSceneTable filters EntityMQuestScene
+// by QuestId (row+0x14) for the EntityMQuest captured by its delegate in x22.
+constexpr addr_t scenesForQuest=0x8307e2a0;
 static thread_local bool compareOriginal=false;
 static const bool checking=std::getenv("REINCOMP_VERIFY_WEAPON_QUERY")!=nullptr;
 static thread_local uint64_t originalRows=0,candidateRows=0;
@@ -16,15 +21,69 @@ static thread_local std::vector<int32_t> verifyIds;
 struct Range { addr_t array; int32_t first,last; uint8_t ascending,hasValue; };
 template<class T> static T read(addr_t at){T v;std::memcpy(&v,reinterpret_cast<void *>(at),sizeof(v));return v;}
 
+struct Bounds { int32_t first=0,last=-1; };
+static void setBounds(addr_t destination,Bounds bounds){
+    const uint8_t hasValue=bounds.last>=bounds.first;
+    std::memcpy(reinterpret_cast<void *>(destination+8),&bounds.first,sizeof(bounds.first));
+    std::memcpy(reinterpret_cast<void *>(destination+12),&bounds.last,sizeof(bounds.last));
+    std::memcpy(reinterpret_cast<void *>(destination+0x11),&hasValue,1);
+}
+
+// The scene table is immutable throughout this synchronous hierarchy build.
+// Store only positions, and discard them when the original method returns.
+struct SceneIndex {
+    inline static thread_local SceneIndex *current=nullptr;
+    SceneIndex *previous=current;
+    addr_t array=0;
+    int32_t last=-1;
+    bool valid=false;
+    std::unordered_map<int32_t,Bounds> byQuest;
+
+    SceneIndex(){current=this;}
+    ~SceneIndex(){current=previous;}
+    SceneIndex(const SceneIndex &)=delete;
+    SceneIndex &operator=(const SceneIndex &)=delete;
+
+    void narrow(addr_t destination,const Range &view,int32_t quest){
+        if(view.array!=array || view.last!=last){
+            array=view.array;
+            last=view.last;
+            byQuest.clear();
+            valid=true;
+            for(size_t i=0;i<=size_t(last);++i){
+                const auto row=read<addr_t>(array+0x20+sizeof(addr_t)*i);
+                if(!row){valid=false;break;} // Preserve the managed predicate's exception.
+                auto &bounds=byQuest[read<int32_t>(row+0x14)];
+                if(bounds.last<0)bounds.first=int32_t(i);
+                bounds.last=int32_t(i);
+            }
+        }
+        if(valid){
+            const auto match=byQuest.find(quest);
+            setBounds(destination,match==byQuest.end()?Bounds{}:match->second);
+        }
+    }
+};
+static Memory *generateScenes(State &s,addr_t pc,Memory *memory){
+    SceneIndex index;
+    return sub_8307e034(s,pc,memory);
+}
+
 static Memory *all(State &s,addr_t pc,Memory *memory){
     const auto caller=s.gpr.x30.qword;
     const bool weaponQuery=caller==firstRow || caller==groupRows;
-    if(caller!=eventQuestSchedule && (!weaponQuery || compareOriginal))return sub_847c006c(s,pc,memory);
-    const auto destination=s.gpr.x8.qword,closure=s.gpr.x19.qword;
+    const bool story=caller==scenesForQuest;
+    if(!story && caller!=eventQuestSchedule && (!weaponQuery || compareOriginal))return sub_847c006c(s,pc,memory);
+    const auto destination=s.gpr.x8.qword,closure=story?s.gpr.x22.qword:s.gpr.x19.qword;
     auto result=sub_847c006c(s,pc,memory);
     if(s.gpr.pc.qword!=caller || !destination || !closure)return result;
     auto view=read<Range>(destination);
     if(!view.array || !view.hasValue || !view.ascending || view.first!=0 || view.last<0)return result;
+    if(story){
+        const auto quest=read<addr_t>(closure+0x10);
+        if(SceneIndex::current && quest)SceneIndex::current->narrow(destination,view,read<int32_t>(quest+0x10));
+        return result;
+    }
     const bool first=caller==firstRow;
     const auto keyObject=caller==groupRows?read<addr_t>(closure+0x18):closure;
     if(!keyObject)return result;
@@ -54,12 +113,7 @@ static Memory *all(State &s,addr_t pc,Memory *memory){
         originalRows+=uint64_t(view.last)+1;
         if(view.hasValue)candidateRows+=uint64_t(right-left)+1;
     }
-    view.first=view.hasValue?left:0;
-    view.last=right;
-    // Update only the bounds and hasValue; the original getter owns the rest.
-    std::memcpy(reinterpret_cast<void *>(destination+8),&view.first,sizeof(view.first));
-    std::memcpy(reinterpret_cast<void *>(destination+12),&view.last,sizeof(view.last));
-    std::memcpy(reinterpret_cast<void *>(destination+0x11),&view.hasValue,1);
+    setBounds(destination,{view.hasValue?left:0,right});
     return result;
 }
 
@@ -98,6 +152,7 @@ static Memory *verify(State &s,addr_t pc,Memory *memory){
     return result;
 }
 static void install(){
+    recomp::AddGuestDirectEntry(0x8307e034,generateScenes);
     recomp::AddGuestDirectEntry(0x847c006c,all);
     if(checking)recomp::AddGuestDirectEntry(0x827bf094,verify);
 }

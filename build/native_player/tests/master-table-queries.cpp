@@ -4,18 +4,20 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <initializer_list>
 #include <vector>
 
 using addr_t = uintptr_t;
 struct Memory {};
 union Register { addr_t qword; int32_t dword; };
-struct State { struct { Register x0, x8, x19, x30, pc; } gpr; };
+struct State { struct { Register x0, x8, x19, x22, x30, pc; } gpr; };
 namespace recomp {
 using Entry = Memory *(*)(State &, addr_t, Memory *);
-static Entry getAll;
+static Entry getAll, generate;
 static void AddGuestDirectEntry(addr_t address, Entry entry) {
     if (address == 0x847c006c) getAll = entry;
+    if (address == 0x8307e034) generate = entry;
 }
 }
 static DWORD owner;
@@ -30,6 +32,11 @@ extern "C" Memory *sub_847c006c(State &state, addr_t, Memory *memory) {
     return memory;
 }
 extern "C" Memory *sub_827bf094(State &, addr_t, Memory *memory) { return memory; }
+static std::function<void()> buildHierarchy;
+extern "C" Memory *sub_8307e034(State &, addr_t, Memory *memory) {
+    buildHierarchy();
+    return memory;
+}
 
 int main() {
     install();
@@ -60,4 +67,42 @@ int main() {
     assert(query(7, 0x1234).last == 3);
     table.items[2] = nullptr;
     assert(query(11).first == 0 && query(11).last == 3);
+
+    struct Scene { addr_t header[2]; int32_t sceneId, questId; };
+    Scene firstScene{{}, 11, 100}, otherScene{{}, 12, 11}, lastScene{{}, 13, 100};
+    struct SceneArray { addr_t header[3], length; Scene *items[3]; };
+    SceneArray scenes{{}, 3, {&firstScene, &otherScene, &lastScene}};
+    original = {reinterpret_cast<addr_t>(&scenes), 0, 2, 1, 1};
+    Row quest{{}, 100};
+    struct Closure { addr_t header[2]; Row *quest; } captured{{}, &quest};
+    auto storyRange = [&]() {
+        Range result{};
+        State state{};
+        state.gpr.x8.qword = reinterpret_cast<addr_t>(&result);
+        state.gpr.x22.qword = reinterpret_cast<addr_t>(&captured);
+        state.gpr.x30.qword = scenesForQuest;
+        recomp::getAll(state, 0x847c006c, nullptr);
+        assert(state.gpr.pc.qword == scenesForQuest && result.array == original.array);
+        return result;
+    };
+    State state{};
+    buildHierarchy = [&] {
+        assert(storyRange().first == 0 && storyRange().last == 2);
+        quest.quest = 11;
+        assert(storyRange().first == 1 && storyRange().last == 1);
+        quest.quest = 13;
+        assert(!storyRange().hasValue);
+        captured.quest = nullptr;
+        assert(storyRange().hasValue && storyRange().last == 2);
+        captured.quest = &quest;
+    };
+    assert(recomp::generate);
+    recomp::generate(state, 0x8307e034, nullptr);
+    assert(storyRange().hasValue && storyRange().last == 2); // Outside the build.
+    otherScene.questId = 13;
+    buildHierarchy = [&] { assert(storyRange().first == 1 && storyRange().last == 1); };
+    recomp::generate(state, 0x8307e034, nullptr);
+    scenes.items[1] = nullptr;
+    buildHierarchy = [&] { assert(storyRange().hasValue && storyRange().last == 2); };
+    recomp::generate(state, 0x8307e034, nullptr);
 }
