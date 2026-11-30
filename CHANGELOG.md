@@ -3,6 +3,12 @@
 What changed, newest first, by date and area. A release's heading comes
 above the dated sections it holds.
 
+## 0.5.3 (2026-12-01)
+
+- Windows starts the game while it indexes the imported library. On a mechanical drive, the first-launch cache check dropped from 32 minutes to a median of 53 milliseconds. Existing private files keep their contents, and matching new downloads share storage with the import.
+- Windows reuses recent Octo file lookups, preloads frequently used login assets during the splash screen on hard drives, and builds the story scene index once during loading.
+- Windows and Linux include Bunker 1.12.31. Photo spots now appear in the Photo App after a visit. This update also includes the campaign quest-skip and Arena opponent force fixes from Bunker 1.12.30.
+
 ## 0.5.2 (2026-11-30)
 
 - On Windows, **When idle** now paces complete frames at up to 30 fps. Input restores the selected frame rate immediately, and story battles keep that rate throughout the fight.

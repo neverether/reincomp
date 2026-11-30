@@ -1,20 +1,20 @@
 {
   "bunker": {
     "repository": "https://github.com/veritr1x/bunker",
-    "release": "v1.12.29",
-    "commit": "bc6e911feae7413e727d6f6cb0fc8b9f383e560b",
+    "release": "v1.12.31",
+    "commit": "ae451ce8f31eb40c36d1ab78209b47c1284f7d97",
     "browserKit": {
-      "file": "bunker-windows-browser-1.12.29-reincomp-0.5.2.zip",
-      "sha256": "d6131e717ba6ba3b45eceab9db94300086fd2cb26a3e0cf8dbbc6b348b9ee15d"
+      "file": "bunker-windows-browser-1.12.31-reincomp-0.5.3.zip",
+      "sha256": "5710d287de85380ab5265b3c3302e5d6d4012231b196139eeeeacb1260f83dc4"
     },
     "server": {
       "linux-x86_64": {
-        "file": "bunker-server-1.12.29-linux-x86_64",
-        "sha256": "b7d94f6c7b1f31850ef12eb477f9f449908fc26299cb45fbe82fd670d5211ef0"
+        "file": "bunker-server-1.12.31-linux-x86_64",
+        "sha256": "87a0e8532876d47fca44d95fb7b5b00845469a1b49c2ed8026e65aa7f7f901d2"
       },
       "windows-x86_64": {
-        "file": "bunker-server-1.12.29-windows-x86_64.exe",
-        "sha256": "065b01795013cf3f67c727d97d251bea46f28d31359a366705b07f50c09e2554"
+        "file": "bunker-server-1.12.31-windows-x86_64.exe",
+        "sha256": "3951869f7b7fcddd71a3eb87ce6b07900599fedbcd76ae610be6fe49c13925b8"
       }
     }
   }
