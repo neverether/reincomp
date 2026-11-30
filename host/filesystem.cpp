@@ -24,6 +24,7 @@
 
 #include "filesystem.h"
 #include "octo_cache_file.h"
+#include "octo_library.h"
 #include "octo_stat_cache.h"
 #include "provider_memory.h"
 #include "growdown_memory.h"
@@ -260,6 +261,7 @@ struct FileSystem::Impl {
   std::map<std::wstring, fs::path> canonical_directories;
   std::mutex canonical_mutex;
   OctoStatCache stat_cache;
+  OctoLibrary octo_library;
   std::string cwd = "/";
   int64_t next_descriptor = 1000;
   addr_t next_stream = 0x7ff700000000ULL, marker_base;
@@ -841,6 +843,8 @@ int FileSystem::Rename(const char *source,const char *destination){
   if(absent_error!=ERROR_FILE_NOT_FOUND&&absent_error!=ERROR_PATH_NOT_FOUND){impl_->Error(DirectoryError(absent_error));return -1;}
   // No COPY_ALLOWED or replacement flags: the OS must perform one real move.
   if(!MoveFileExW(paths[0].c_str(),paths[1].c_str(),0)){const auto error=GetLastError();impl_->Error(error==ERROR_NOT_SAME_DEVICE?18:DirectoryError(error));return -1;}
+  if (!(source_attributes & FILE_ATTRIBUTE_DIRECTORY))
+    impl_->octo_library.shareDownload(paths[0], paths[1]);
   impl_->stat_cache.Invalidate();
   if(source_attributes&FILE_ATTRIBUTE_DIRECTORY){std::lock_guard cache(impl_->canonical_mutex);impl_->canonical_directories.clear();}
   return 0;

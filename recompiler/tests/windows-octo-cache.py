@@ -5,6 +5,7 @@ import os
 import hashlib
 import io
 import shutil
+import stat
 from pathlib import Path
 import sys
 import tempfile
@@ -57,6 +58,75 @@ class OctoCacheTest(unittest.TestCase):
             self.assertEqual((dest.parent / ".meta").stat().st_size, 8)
             seed(self.data, self.assets)
             self.assertTrue(dest.samefile(source))
+
+    def test_indexing_a_new_install_does_not_touch_bundle_payloads(self):
+        dest = self.entry(2, "hqA3", "ui)title", b"original")
+        dest.parent.parent.mkdir(parents=True)
+        pending = self.data / (octo_cache.INDEX + ".tmp")
+        pending.write_bytes(b"interrupted")
+        with patch("octo_cache.digest", side_effect=AssertionError("read a payload")):
+            self.assertTrue(octo_cache.prepare_index(self.data, self.assets))
+        self.assertFalse(dest.parent.exists())
+        self.assertFalse(pending.exists())
+        index = self.data / octo_cache.INDEX
+        first = index.read_bytes()
+        self.assertIn(f"{dest.parent.name}\t{dest.name}\tbase\tassetbundle/ui/title.assetbundle\n".encode(), first)
+        with patch("octo_cache.catalog_entries", side_effect=AssertionError("parsed an unchanged catalog")):
+            self.assertTrue(octo_cache.prepare_index(self.data, self.assets))
+        self.entry(4, "new", "cutscene.mp4", b"movie")
+        self.assertTrue(octo_cache.prepare_index(self.data, self.assets))
+        self.assertNotEqual(index.read_bytes(), first)
+
+    def test_existing_cache_starts_before_catalog_parse_and_preserves_private_files(self):
+        dest = self.entry(2, "hqA3", "ui)title", b"original")
+        dest.parent.mkdir(parents=True)
+        dest.write_bytes(b"private")
+        before = dest.stat()
+        receipt = self.data / octo_cache.RECEIPT
+        receipt.write_bytes(b"old receipt")
+        index = self.data / octo_cache.INDEX
+        index.write_bytes(b"outdated")
+        callback = []
+        def available():
+            self.assertEqual(index.read_bytes(), b"outdated")
+            self.assertTrue(index.with_suffix(".tsv.checking").exists())
+            callback.append(True)
+        parse = octo_cache.catalog_entries
+        def entries(raw):
+            self.assertEqual(callback, [True])
+            return parse(raw)
+        with patch("octo_cache.catalog_entries", side_effect=entries), \
+             patch("octo_cache.digest", side_effect=AssertionError("hashed cache")), \
+             patch.object(Path, "iterdir", side_effect=AssertionError("walked cache")):
+            self.assertTrue(octo_cache.prepare_index(self.data, self.assets, available))
+        self.assertFalse(index.with_suffix(".tsv.checking").exists())
+        self.assertTrue(os.path.samestat(before, dest.stat()))
+        self.assertEqual(dest.read_bytes(), b"private")
+        self.assertEqual(receipt.read_bytes(), b"old receipt")
+
+    def test_unlinkable_import_and_unknown_cache_version_use_local_downloads(self):
+        self.entry(2, "hqA3", "ui)title", b"original")
+        def unexpected():
+            self.fail("enabled cache sharing")
+        with patch("os.link", side_effect=OSError(errno.EXDEV, "different volumes")):
+            self.assertFalse(octo_cache.prepare_index(self.data, self.assets, unexpected))
+        self.cache.mkdir(parents=True)
+        (self.cache / "v").write_bytes(b"other version")
+        self.assertFalse(octo_cache.prepare_index(self.data, self.assets, unexpected))
+        self.assertFalse((self.data / octo_cache.INDEX).exists())
+
+    def test_interrupted_refresh_retries_with_a_readonly_catalog(self):
+        self.entry(4, "key", "tag.txt", b"original")
+        self.catalog.chmod(stat.S_IREAD)
+        self.addCleanup(self.catalog.chmod, stat.S_IREAD | stat.S_IWRITE)
+        with patch("octo_cache.catalog_entries", side_effect=OSError("interrupted")), self.assertRaises(OSError):
+            octo_cache.prepare_index(self.data, self.assets)
+        index = self.data / octo_cache.INDEX
+        self.assertFalse(index.exists())
+        self.assertTrue(index.with_suffix(".tsv.checking").exists())
+        self.assertTrue(octo_cache.prepare_index(self.data, self.assets))
+        self.assertTrue(index.exists())
+        self.assertFalse(index.with_suffix(".tsv.checking").exists())
 
     def test_wrong_content_and_unavailable_links(self):
         dest = self.entry(4, "x", "tag.txt", b"verified")

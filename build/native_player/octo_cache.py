@@ -1,5 +1,6 @@
 """Seed the Global Windows player's Octo cache from its verified Android resource library."""
 import hashlib
+from functools import lru_cache
 import os
 from pathlib import Path, PureWindowsPath
 import re
@@ -42,6 +43,13 @@ def fields(data):
         offset += size
 
 
+@lru_cache(maxsize=4096)
+def unsafe_component(part):
+    # Most paths in the catalog share directory and language names.
+    return (not part or part in (".", "..") or re.search(r'[\\/:*?"<>|\x00-\x1f]', part) is not None or
+            part.endswith((" ", ".")) or PureWindowsPath(part).is_reserved())
+
+
 def catalog_entries(catalog):
     for kind, message in fields(catalog):
         if kind not in (2, 4):
@@ -51,8 +59,7 @@ def catalog_entries(catalog):
         if not re.fullmatch(b"[A-Za-z0-9_-]{1,96}", key) or not re.fullmatch(b"[a-fA-F0-9]{32}", md5):
             continue
         parts = name.decode("utf-8").split(")")
-        if any(not p or p in (".", "..") or re.search(r'[\\/:*?"<>|\x00-\x1f]', p) or
-               p.endswith((" ", ".")) or PureWindowsPath(p).is_reserved() for p in parts):
+        if any(unsafe_component(part) for part in parts):
             continue
         hashed = md5.decode().lower()
         if kind == 2:
@@ -91,6 +98,8 @@ def create_once(path, data):
 # finished check lives beside the launcher's other state.
 RECEIPT = "octo-cache-linked-v1"
 WORK = "reincomp-link-"
+INDEX = "octo-library-v1.tsv"
+CACHE_VERSION = b"\x04\x08\x02\x00"
 
 
 def identity(*paths):
@@ -105,6 +114,78 @@ def linked_entry(source, dest):
         return False
 
 
+def prepare_index(data, assets, on_available=None):
+    """Index the import for future downloads without walking or changing the live game cache."""
+    data = data.resolve()
+    cache = data / "storage/files/octo"
+    version, app = cache / "v", cache / "v1/301"
+    index = data / INDEX
+    if cache.resolve() != cache or app.resolve() != app or version.resolve() != version or index.resolve() != index:
+        return False
+    if version.exists() and version.read_bytes() != CACHE_VERSION:
+        return False
+    base = assets / "assets/revisions/0"
+    data.mkdir(parents=True, exist_ok=True)
+    revisions = []
+    signature = hashlib.sha256()
+    available = []
+    device = data.stat().st_dev
+    for label, folder in (("android", base / "android"), ("base", base)):
+        try:
+            if (folder / "list.bin").stat().st_dev == device:
+                available.append((label, folder))
+        except OSError:
+            continue
+    if not available:
+        return False
+    # Until this launch has checked the catalog, a previous import's index
+    # may still occupy the published path. Downloads can stay private meanwhile.
+    checking = data / (INDEX + ".checking")
+    checking.unlink(missing_ok=True)
+    with checking.open("xb"):
+        pass
+    # Use private files for the capability check. A hardlink to a read-only
+    # catalog inherits that attribute and cannot be unlinked on Windows.
+    probe = data / (INDEX + ".probe")
+    probe.unlink(missing_ok=True)
+    try:
+        os.link(checking, probe)
+    except OSError:
+        checking.unlink()
+        return False
+    probe.unlink()
+    if on_available:
+        on_available()
+    for label, folder in available:
+        with (folder / "list.bin").open("rb") as stream:
+            stat = os.fstat(stream.fileno())
+            raw = stream.read()
+        signature.update(repr((label, str(folder.resolve()), stat.st_dev, stat.st_ino)).encode())
+        signature.update(raw)
+        revisions.append((label, raw))
+    header = (signature.hexdigest() + "\n").encode()
+    matched = False
+    if index.is_file():
+        with index.open("rb") as stream:
+            matched = stream.readline(len(header)) == header
+    if not matched:
+        # The launcher holds the cache lock. Reuse this reserved staging name
+        # so an interrupted index build cannot leave a catalog copy behind.
+        pending = data / (INDEX + ".tmp")
+        pending.unlink(missing_ok=True)
+        try:
+            with pending.open("xb") as output:
+                output.write(header)
+                for label, raw in revisions:
+                    for relative, key, _ in catalog_entries(raw):
+                        output.write(f"{key.parts[1]}\t{key.name}\t{label}\t{relative.as_posix()}\n".encode())
+            os.replace(pending, index)
+        finally:
+            pending.unlink(missing_ok=True)
+    checking.unlink()
+    return True
+
+
 def seed(data, assets):
     base = assets / "assets/revisions/0"
     catalogs = [(p.resolve(), (p / "list.bin").read_bytes()) for p in (base / "android", base)
@@ -117,8 +198,7 @@ def seed(data, assets):
     cache.mkdir(parents=True, exist_ok=True)
     cache = cache.resolve()
     version = cache / "v"
-    cache_version = b"\x04\x08\x02\x00"
-    if version.exists() and version.read_bytes() != cache_version:
+    if version.exists() and version.read_bytes() != CACHE_VERSION:
         return
     # The same catalog can be mounted from a different drive or replaced in place.
     # Include its filesystem identity so reimporting the dump revisits the links.
@@ -151,7 +231,7 @@ def seed(data, assets):
         if not available:
             return
         app.mkdir(parents=True, exist_ok=True)
-        create_once(version, cache_version)
+        create_once(version, CACHE_VERSION)
         # Octo's .meta is a little-endian DateTime.ToBinary() access time.
         ticks = 621355968000000000 + time.time_ns() // 100
         meta = struct.pack("<Q", ticks | (1 << 62))  # UTC
@@ -214,4 +294,8 @@ def seed(data, assets):
 
 
 if __name__ == "__main__":
-    seed(Path(sys.argv[1]), Path(sys.argv[2]))
+    data, assets = map(Path, sys.argv[1:3])
+    if "--on-demand" in sys.argv[3:]:
+        prepare_index(data, assets, lambda: print("Octo library indexing", flush=True))
+    else:
+        seed(data, assets)

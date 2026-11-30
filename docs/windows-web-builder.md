@@ -6,12 +6,14 @@ click **Build**. The browser verifies both files and assembles
 `Nier Reincarnation.exe` locally. Open the downloaded EXE and select the
 resource dump in Bunker's launcher.
 
-On first launch, Windows verifies the imported Android bundles and media against
-the original resource catalog. On the same NTFS volume, the game cache and
-library share those files through hardlinks. The launcher also links matching
-files in an existing cache. The game can still download missing or translated
-files from the local Bunker server. A library on a different volume uses the
-normal download path. Converted Windows bundles stay in their own cache.
+On Windows, the launcher checks whether the game cache and imported resources
+can share hardlinks, then starts the player. It checks or builds the resource
+catalog index in the background. Existing cache files keep their contents and
+any hardlinks they already have. When a scene needs a missing file, the game
+fetches it from the local Bunker server and may show a data-download prompt.
+Once the index is ready, the player links newly downloaded files to matching
+imported files on the same volume. Translated or modified files keep their own
+contents. Converted Windows bundles have a separate cache.
 
 ## Publishing a tested runtime
 

@@ -44,6 +44,10 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./octo-write.exe "$env:RUNNER_TEMP/octo-write"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $compiler -std=c++17 -static recompiler/tests/windows-octo-library.cpp -lbcrypt -o octo-library.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./octo-library.exe "$env:RUNNER_TEMP/octo-library"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & $compiler -std=c++17 -O2 -static build/native_player/tests/master-table-queries.cpp -o master-table-queries.exe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./master-table-queries.exe

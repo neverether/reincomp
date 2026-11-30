@@ -403,6 +403,7 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 		}
 	}
 
+	var octoLibrary string
 	if desktop {
 		helper := filepath.Join(root, "game", "octo_cache.py")
 		if regularFile(helper) {
@@ -427,10 +428,14 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 			}
 			defer notice.finish()
 			notice.update("Checking game files for cache sharing…")
-			cache := exec.Command(filepath.Join(root, "pods", "python", "python.exe"),
-				"-I", "-B", "-X", "utf8", helper, data, assets)
+			cacheArgs := []string{"-I", "-B", "-X", "utf8", helper, data, assets}
+			if !l.linux {
+				cacheArgs = append(cacheArgs, "--on-demand")
+			}
+			cache := exec.Command(filepath.Join(root, "pods", "python", "python.exe"), cacheArgs...)
 			hideHelperWindow(cache)
 			cache.Stderr = log
+			started := time.Now()
 			lines, err := cache.StdoutPipe()
 			if err == nil {
 				err = cache.Start()
@@ -438,11 +443,20 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 			if err != nil {
 				fmt.Fprintln(log, "Octo cache preparation:", err)
 			} else {
-				finished := make(chan error, 1)
+				ready := make(chan bool, 1)
+				finished := make(chan struct{})
 				go func() {
 					// Wait closes the pipe, so read every line first.
 					output := bufio.NewScanner(lines)
+					indexing := false
 					for output.Scan() {
+						if output.Text() == "Octo library indexing" {
+							if !indexing {
+								indexing = true
+								ready <- true
+							}
+							continue
+						}
 						status, ok := cacheProgress(output.Text())
 						if !ok {
 							fmt.Fprintln(log, output.Text())
@@ -454,25 +468,43 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 							notice.update(status)
 						}
 					}
-					finished <- cache.Wait()
-				}()
-				select {
-				case err := <-finished:
-					if err != nil {
+					if err := cache.Wait(); err != nil {
 						fmt.Fprintln(log, "Octo cache preparation:", err)
 					}
+					if !indexing {
+						ready <- false
+					}
+					close(finished)
+				}()
+				defer func() {
+					select {
+					case <-finished:
+					default:
+						_ = cache.Process.Kill()
+						<-finished
+					}
+				}()
+				// Indexing only reads the import and publishes launcher-owned files.
+				// Older helpers modify the live cache and must finish before play.
+				select {
+				case share := <-ready:
+					if share {
+						octoLibrary, _ = filepath.Abs(assets)
+					}
 				case <-closed:
-					cache.Process.Kill()
-					<-finished
 					return nil
 				case <-stop:
-					cache.Process.Kill()
-					<-finished
 					return setup.stopped(errStoppedFromLauncher, nil)
 				}
+				fmt.Fprintf(log, "Octo cache sharing preparation took %s before player startup\n", time.Since(started).Round(time.Millisecond))
 			}
 			// The game window comes next. The deferred call covers the early returns above.
 			notice.finish()
+			if setup != nil && !l.linux {
+				setup.mu.Lock()
+				setup.status = "Starting the game…"
+				setup.mu.Unlock()
+			}
 		}
 	}
 	if l.linux {
@@ -571,6 +603,9 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 			}
 		}
 		cmd.Env = append(cmd.Environ(), "REINCOMP_BUNKER_PORT_OFFSET="+portOffset)
+		if desktop && !l.linux {
+			cmd.Env = append(cmd.Env, "REINCOMP_OCTO_LIBRARY="+octoLibrary)
+		}
 		cmd.Stdout, cmd.Stderr = gameLog, gameLog
 		if !l.linux { // the Linux player runs in its prepared folder
 			cmd.Dir = dir
