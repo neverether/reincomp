@@ -61,6 +61,72 @@ func makePortable(t *testing.T, exe, version, extra string, corrupt bool) {
 	}
 }
 
+func TestPortableStartupCleansUpdateStages(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("requires Windows sharing and portable startup")
+	}
+	outer := t.TempDir()
+	exe := filepath.Join(outer, "player.exe")
+	makePortable(t, exe, "v1", "", false)
+	start := func() {
+		t.Helper()
+		inst, err := playerInstallation(exe)
+		if err != nil {
+			t.Fatal(err)
+		}
+		inst.close()
+	}
+	stage := func(files ...string) string {
+		t.Helper()
+		dir, err := os.MkdirTemp(outer, ".bunker-update-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, file := range files {
+			if err := os.WriteFile(filepath.Join(dir, file), []byte(file), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return dir
+	}
+	absent := func(dir string) {
+		t.Helper()
+		if _, err := os.Lstat(dir); !os.IsNotExist(err) {
+			t.Fatalf("expected %s to be gone, stat: %v", dir, err)
+		}
+	}
+	start()
+	legacy := stage("player.exe")
+	retired := stage("old.exe")
+	active := stage("player.exe", ".active")
+	locked := stage("old.exe")
+	unrelated := stage("notes.txt")
+	recovery := stage("player.exe", "old.exe")
+	handle, err := os.Open(filepath.Join(active, ".active"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer handle.Close()
+	held, err := os.Open(filepath.Join(locked, "old.exe"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	start()
+	absent(legacy)
+	absent(retired)
+	for _, file := range []string{filepath.Join(active, "player.exe"), filepath.Join(locked, "old.exe"), filepath.Join(unrelated, "notes.txt"), filepath.Join(recovery, "old.exe")} {
+		if !regularFile(file) {
+			t.Fatalf("startup removed %s", file)
+		}
+	}
+	held.Close()
+	handle.Close()
+	start()
+	absent(active)
+	absent(locked)
+}
+
 func TestPortableInstallAndRetry(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("uses Windows player instance locking")

@@ -257,7 +257,74 @@ try {
     return expected
 
 
-def apply_update(stage, exe, digest, parent, args):
+RENAME_TIMEOUT = 60
+
+
+def rename_error(step, error):
+    code = getattr(error, "winerror", None)
+    if code in (32, 33):
+        reason = "Another program, such as antivirus, is holding the file open. Retry the update."
+    elif code == 5:
+        reason = "Access denied. Check that you can write to the player folder."
+    else:
+        reason = error.strerror or str(error)
+    return f"{step} failed (WinError {code}): {reason}" if code is not None else f"{step} failed: {error}"
+
+
+def retry_rename(step, operation):
+    deadline = time.monotonic() + RENAME_TIMEOUT
+    while True:
+        try:
+            operation()
+            return
+        except OSError as error:
+            if getattr(error, "winerror", None) not in (32, 33) or time.monotonic() >= deadline:
+                raise RuntimeError(rename_error(step, error)) from error
+            time.sleep(.25)
+
+
+def restore_player_name(old, exe):
+    """Recover even if a scanner permits reading old.exe but denies renaming it."""
+    try:
+        os.link(old, exe)
+    except FileExistsError:
+        raise
+    except OSError:
+        # Filesystems without hard links can still publish a complete copy.
+        recovery = old.with_name("restore.exe")
+        shutil.copy2(old, recovery)
+        os.rename(recovery, exe)
+
+
+def swap_player(stage, exe):
+    old = stage.parent / "old.exe"
+
+    def install():
+        # Windows permits moving a running image to a free name. Never replace
+        # an existing backup or a file another process created at the target.
+        retry_rename("move old aside", lambda: os.rename(exe, old))
+        try:
+            os.rename(stage, exe)
+        except OSError as install_error:
+            # Restore the launchable name *before* waiting for the next attempt.
+            try:
+                retry_rename("rollback", lambda: os.rename(old, exe))
+            except RuntimeError as rollback_error:
+                try:
+                    restore_player_name(old, exe)
+                except OSError as recovery_error:
+                    raise RuntimeError(f"{rename_error('move new in', install_error)}\n{rollback_error}\n"
+                                       f"Original player kept at {old}. {recovery_error}") from recovery_error
+                with contextlib.suppress(OSError):
+                    stage.unlink()
+                raise RuntimeError(f"{rename_error('move new in', install_error)}\n{rollback_error}\n"
+                                   "The original player was restored.") from rollback_error
+            raise
+
+    retry_rename("move new in", install)
+
+
+def apply_update(stage, exe, digest, parent, args, guard=None):
     import ctypes
     from ctypes import wintypes
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -274,25 +341,24 @@ def apply_update(stage, exe, digest, parent, args):
     with stage.open("rb") as f:
         if hashlib.file_digest(f, "sha256").hexdigest() != digest:
             raise ValueError("The staged game update changed")
-    # Windows can keep the image mapped briefly after its process has exited.
-    deadline = time.monotonic() + 10
-    while True:
-        try:
-            os.replace(stage, exe)
-            break
-        except OSError as error:
-            if getattr(error, "winerror", None) not in (5, 32, 33):
-                raise
-            if time.monotonic() >= deadline:
-                raise PermissionError(
-                    f"Windows could not replace {exe.name}. Close other copies of the player "
-                    "and check that you can write to its folder before retrying the update."
-                ) from error
-            time.sleep(.25)
+    swap_player(stage, exe)
+    # Clear prior failures only after both renames succeed, before the new
+    # launcher can read an old error and display it as the current result.
+    data = exe.parent / ".bunker-player/data"
+    for name in ("update-error.txt", "last-update-error.log"):
+        with contextlib.suppress(OSError):
+            (data / name).unlink()
+    if guard is not None:
+        # CPython's standard streams do not own their underlying descriptors.
+        os.close(guard.fileno())
     if stage.parent.parent == exe.parent and stage.parent.name.startswith(".bunker-update-"):
         with contextlib.suppress(OSError):
+            (stage.parent / "old.exe").unlink()
+        with contextlib.suppress(OSError):
+            (stage.parent / ".active").unlink()
+        with contextlib.suppress(OSError):
             stage.parent.rmdir()
-    subprocess.Popen([exe, *args], cwd=exe.parent)
+    return subprocess.Popen([exe, *args], cwd=exe.parent)
 
 
 if __name__ == "__main__":
@@ -308,7 +374,7 @@ if __name__ == "__main__":
             print("VERIFIED " + rebuild(root, Path(args[0]), args[1], args[2], cancel=cancel,
                                         expected_exe=args[3], launcher_origin=args[4]), flush=True)
         elif mode == "apply":
-            apply_update(Path(args[0]), Path(args[1]), args[2], int(args[3]), args[4:])
+            apply_update(Path(args[0]), Path(args[1]), args[2], int(args[3]), args[4:], guard=sys.stdin)
         else:
             raise ValueError("Unknown update operation")
     except Exception as error:

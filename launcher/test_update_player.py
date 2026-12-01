@@ -5,6 +5,8 @@ import json
 import os
 from pathlib import Path
 import queue
+import shutil
+import subprocess
 import sys
 import tempfile
 from threading import Event
@@ -19,27 +21,108 @@ from update_player import apply_update, browser_job, rebuild
 
 @unittest.skipUnless(sys.platform == "win32", "requires Windows file sharing")
 class InstallUpdateTest(unittest.TestCase):
-    def test_temporary_lock_on_old_player(self):
-        with tempfile.TemporaryDirectory() as directory:
-            stage = Path(directory) / "player.new"
-            exe = Path(directory) / "player.exe"
-            exe.write_bytes(b"installed")
-            stage.write_bytes(b"verified update")
-            digest = hashlib.sha256(stage.read_bytes()).hexdigest()
-            replace = os.replace
-            with exe.open("rb") as held:
-                def release_after_first_attempt(source, target):
-                    try:
-                        replace(source, target)
-                    except PermissionError:
-                        held.close()
-                        raise
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.folder = Path(directory.name)
+        self.exe = self.folder / "custom player.exe"
+        self.exe.write_bytes(b"installed")
+        self.stage = self.folder / ".bunker-update-123/player.exe"
+        self.stage.parent.mkdir()
+        self.stage.write_bytes(b"verified update")
+        self.data = self.folder / ".bunker-player/data"
+        self.data.mkdir(parents=True)
+        self.error_log = self.data / "last-update-error.log"
+        self.error_log.write_text("earlier failure")
 
-                with patch("update_player.os.replace", side_effect=release_after_first_attempt), \
-                     patch("update_player.subprocess.Popen") as restart:
-                    apply_update(stage, exe, digest, 0, [])
-            self.assertEqual(exe.read_bytes(), b"verified update")
-            restart.assert_called_once_with([exe], cwd=exe.parent)
+    def apply(self, args=()):
+        digest = hashlib.sha256(self.stage.read_bytes()).hexdigest()
+        return apply_update(self.stage, self.exe, digest, 0, list(args))
+
+    def test_temporary_lock_on_old_player(self):
+        with self.exe.open("rb") as held, patch("update_player.subprocess.Popen") as restart:
+            with patch("update_player.time.sleep", side_effect=lambda _: held.close()) as retry:
+                self.apply(["-launcher"])
+            retry.assert_called_once()
+        self.assertEqual(self.exe.read_bytes(), b"verified update")
+        self.assertFalse(self.error_log.exists())
+        restart.assert_called_once_with([self.exe, "-launcher"], cwd=self.folder)
+
+    def test_permanent_failure_restores_old_player(self):
+        import ctypes
+        rename = os.rename
+        for code in (5, 32, 33):
+            with self.subTest(code=code):
+                def deny_stage(source, target):
+                    if source == self.stage:
+                        raise ctypes.WinError(code)
+                    rename(source, target)
+
+                with patch("update_player.os.rename", side_effect=deny_stage), patch("update_player.RENAME_TIMEOUT", 0), \
+                     patch("update_player.subprocess.Popen") as restart, self.assertRaises(RuntimeError) as caught:
+                    self.apply()
+                message = str(caught.exception)
+                self.assertIn(f"move new in failed (WinError {code})", message)
+                self.assertIn("write to" if code == 5 else "holding the file open", message)
+                self.assertEqual(self.exe.read_bytes(), b"installed")
+                self.assertEqual(self.stage.read_bytes(), b"verified update")
+                self.assertEqual(self.error_log.read_text(), "earlier failure")
+                restart.assert_not_called()
+
+    def test_stage_sharing_violation_keeps_old_name_during_retry(self):
+        with self.stage.open("rb") as held, patch("update_player.subprocess.Popen"):
+            def unlock(_):
+                self.assertEqual(self.exe.read_bytes(), b"installed")
+                held.close()
+
+            with patch("update_player.time.sleep", side_effect=unlock) as retry:
+                self.apply()
+            retry.assert_called_once()
+        self.assertEqual(self.exe.read_bytes(), b"verified update")
+
+    def test_access_denied_moving_old_names_step_and_preserves_log(self):
+        import ctypes
+        with patch("update_player.os.rename", side_effect=ctypes.WinError(5)), \
+             patch("update_player.time.sleep") as retry, self.assertRaises(RuntimeError) as caught:
+            self.apply()
+        self.assertIn("move old aside failed (WinError 5)", str(caught.exception))
+        self.assertIn("write to", str(caught.exception))
+        self.assertEqual(self.exe.read_bytes(), b"installed")
+        self.assertEqual(self.error_log.read_text(), "earlier failure")
+        retry.assert_not_called()
+
+    def test_rollback_sharing_violation_recovers_original(self):
+        import ctypes
+        rename = os.rename
+
+        def lock_both(source, target):
+            if source == self.stage or source.name == "old.exe":
+                raise ctypes.WinError(32)
+            rename(source, target)
+
+        with patch("update_player.os.rename", side_effect=lock_both), patch("update_player.RENAME_TIMEOUT", 0), \
+             self.assertRaises(RuntimeError) as caught:
+            self.apply()
+        self.assertIn("move new in failed (WinError 32)", str(caught.exception))
+        self.assertIn("rollback failed (WinError 32)", str(caught.exception))
+        self.assertEqual(self.exe.read_bytes(), b"installed")
+
+    def test_running_image_is_replaced_while_old_process_lives(self):
+        system = Path(os.environ["SystemRoot"]) / "System32"
+        shutil.copyfile(system / "ping.exe", self.exe)
+        shutil.copyfile(system / "cmd.exe", self.stage)
+        old = subprocess.Popen([self.exe, "-t", "127.0.0.1"], creationflags=subprocess.CREATE_NO_WINDOW,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            new = self.apply(["/d", "/c", "echo updated>restarted.txt"])
+            self.assertEqual(new.wait(timeout=10), 0)
+            result = self.folder / "restarted.txt"
+            self.assertEqual(result.read_text().strip(), "updated")
+            self.assertIsNone(old.poll())
+            self.assertEqual((self.stage.parent / "old.exe").read_bytes(), (system / "ping.exe").read_bytes())
+        finally:
+            old.terminate()
+            old.wait(timeout=10)
 
 
 class LauncherWebViewTest(unittest.TestCase):

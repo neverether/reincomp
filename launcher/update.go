@@ -133,6 +133,53 @@ func canUpdatePortable(root, exe string) bool {
 		regularFile(filepath.Join(root, "data", "game-sound.apk")) && regularFile(filepath.Join(root, "data", "original-master.bin.e"))
 }
 
+// Called under the portable package lock. An active apply helper inherits its
+// stage's .active handle before the launcher releases that lock. Older failed
+// updates have only player.exe. A successful swap can leave a mapped old.exe.
+func cleanUpdateStages(outer string) {
+	entries, _ := os.ReadDir(outer)
+	for _, entry := range entries {
+		id, ok := strings.CutPrefix(entry.Name(), ".bunker-update-")
+		if !ok || !entry.IsDir() || id == "" || strings.Trim(id, "0123456789") != "" {
+			continue
+		}
+		cleanUpdateStage(filepath.Join(outer, entry.Name()))
+	}
+}
+
+func cleanUpdateStage(stage string) {
+	members, err := os.ReadDir(stage)
+	if err != nil {
+		return
+	}
+	var image string
+	for _, member := range members {
+		if !member.Type().IsRegular() {
+			return
+		}
+		switch member.Name() {
+		case ".active":
+		case "player.exe", "old.exe":
+			// Both images together may be needed to recover an interrupted swap.
+			if image != "" {
+				return
+			}
+			image = filepath.Join(stage, member.Name())
+		default:
+			return
+		}
+	}
+	if err := os.Remove(filepath.Join(stage, ".active")); err != nil && !os.IsNotExist(err) {
+		return
+	}
+	if image != "" {
+		if err := os.Remove(image); err != nil {
+			return
+		}
+	}
+	_ = os.Remove(stage)
+}
+
 // During gameplay the window that accepted the update belongs to Unity.
 // Carry the checked release to the standalone launcher across that window's exit.
 type launcherUpdate struct {
@@ -218,6 +265,12 @@ func (w *resourceWindow) startPlayerUpdate(ctx context.Context, root, exe string
 			os.RemoveAll(stage)
 		}
 	}()
+	// Keep cleanup out of this directory across the build-to-apply handoff.
+	guard, err := os.Create(filepath.Join(stage, ".active"))
+	if err != nil {
+		return err
+	}
+	defer guard.Close()
 	python := filepath.Join(root, "pods", "python", "python.exe")
 	args := []string{"-I", "-B", "-u", "-X", "utf8", "-c", updateHelper}
 	origin := "http://" + w.server.Addr
@@ -272,6 +325,7 @@ func (w *resourceWindow) startPlayerUpdate(ctx context.Context, root, exe string
 	// before replacing it, including when it was launched with a custom name.
 	applyArgs := append(args, "apply", root, candidate, exe, digest, strconv.Itoa(os.Getpid()))
 	apply := exec.Command(python, append(applyArgs, os.Args[1:]...)...)
+	apply.Stdin = guard
 	hideHelperWindow(apply)
 	if err = apply.Start(); err != nil {
 		return err
