@@ -9,6 +9,7 @@
 // Windows they come from Bunker's native modules, which this player lacks.
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -45,6 +46,28 @@ Settings read(const char *path) {
     s.textureSkip=number("texture_skip",0,2);
     s.valid=true;
     return s;
+}
+
+// Field actors advance by one physics step per frame. Above the game's
+// 30 FPS cap, use the actual frame duration, as in Bunker's mobile players.
+void applyFieldStep(int fps) {
+    static float original=0;
+    if (fps<=30 && original==0) return;
+    static const auto delta=engine<float(*)()>("UnityEngine.Time::get_unscaledDeltaTime");
+    static const auto fixed=engine<float(*)()>("UnityEngine.Time::get_fixedDeltaTime");
+    static const auto setFixed=engine<void(*)(float)>("UnityEngine.Time::set_fixedDeltaTime");
+    if (!delta || !fixed || !setFixed) return;
+    if (fps<=30) {
+        setFixed(original);
+        original=0;
+        return;
+    }
+    const float elapsed=delta();
+    if (!std::isfinite(elapsed) || elapsed<=0) return;
+    const float previous=fixed();
+    if (!original) original=previous;
+    const float step=std::clamp(elapsed,1.f/240,1.f/30);
+    if (previous!=step) setFixed(step);
 }
 }
 
@@ -88,4 +111,5 @@ void applyLinuxDisplay() {
         if (vsync && setVsync && vsync()) setVsync(0);
         if (target()!=current.fps) setTarget(current.fps);
     }
+    if (current.valid) applyFieldStep(current.fps);
 }
