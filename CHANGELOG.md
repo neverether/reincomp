@@ -3,6 +3,11 @@
 What changed, newest first, by date and area. A release's heading comes
 above the dated sections it holds.
 
+## 0.5.5 (2026-12-01)
+
+- Windows and Linux now include Bunker 1.13.0. Pod Programs adds the Mission Editor, story character and costume selection, and desktop portraits for Deck Builder and the character chooser.
+- Clearing main-story quests now advances the Anecdote panel and other missions that count story clears.
+
 ## 0.5.4 (2026-12-01)
 
 - Linux field movement now runs at the same speed at 30 and 120 fps, including on the Cage stairs.
