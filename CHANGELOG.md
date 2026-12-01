@@ -3,6 +3,12 @@
 What changed, newest first, by date and area. A release's heading comes
 above the dated sections it holds.
 
+## 0.5.4 (2026-12-01)
+
+- Linux field movement now runs at the same speed at 30 and 120 fps, including on the Cage stairs.
+- The Windows player can replace its running executable during a self-update. If another copy still holds the file open, closing it lets the update be retried.
+- Summon banners settle into place at higher frame rates so the Summon buttons respond after a swipe. The field path controller also skips an unused diagnostic string.
+
 ## 0.5.3 (2026-12-01)
 
 - Windows starts the game while it indexes the imported library. On a mechanical drive, the first-launch cache check dropped from 32 minutes to a median of 53 milliseconds. Existing private files keep their contents, and matching new downloads share storage with the import.

@@ -1,9 +1,9 @@
 {
   "portable": {
     "bunkerVersion": "1.12.31",
-    "runtimeManifestSHA256": "45b2c39c29f152c9c0336210ed7b1cd142478e95a3888d7120fef8f18d513a76",
-    "sha256": "0e536c096b3858251faafd9e163715c2bf4af14604d4b36b397c23bc83b5e202",
-    "size": 1059255327,
+    "runtimeManifestSHA256": "c3b59a615d4792af1dd8459217338be5a138439648ed5cac33fee88659e9ea4f",
+    "sha256": "abd5b9cf3d0eef41daf0709f850798e9a06ce3540adff3c62f844c08d8fe8650",
+    "size": 1059264631,
     "playerMembers": {
       "game/EngineCalls.dll": "8b58fed38efd35a18b26117b1a01f3daca31995e051dd4684a1563595071a614",
       "game/Fsr31.dll": "0f74d7dcbeba57d8870a34eb594edd1ba88f3b751a12e226af7899cab2246884",
@@ -23,7 +23,7 @@
       "game/resource-window.exe": "355db0f63439858c67bb41aeab51f0810df2eedf681e0d87dd5331154f888dde",
       "game/resource_setup.py": "5d228fc9cb1beef03cd41fc3bf559fdcddde1d8105e68b3fac67577be91bd4ea",
       "game/unity-common-strings.json": "95e341b96c4980f351359cd2cf93321a26a7547c138de6621e0d3317c894cec0",
-      "launcher.exe": "f0a0a9c403cf8bc1432d3230405bb616662cca9149a0055114979ba134f350b5",
+      "launcher.exe": "6d06a51c1a9bffb118e189f3ad3e4355144cc7b577acd94d08da76fcce19abf7",
       "pods/VERSION": "0cb7df34564c271081a7ba5a86a750f945144a86acd7407f619a2b2d3f407220",
       "pods/app/android_arena.py": "a2968a8c79918fb8cc7918fffcd60598db46049d29241a487a9d40b497fa5be2",
       "pods/app/android_calendar.py": "a9a0640e6704346167c2065ed991b22e6d01c25ffa0d0ad32339d0d40c2ef5bc",
@@ -99,9 +99,9 @@
   },
   "linuxRuntime": {
     "bunkerVersion": "1.12.31",
-    "asset": "reincomp-linux-x86_64-0.5.3.tar.gz",
-    "sha256": "2e9954c39de66e6c53ecdd89e2144087395ea37c791d9b25df75de53fc6781a6",
-    "size": 376994351
+    "asset": "reincomp-linux-x86_64-0.5.4.tar.gz",
+    "sha256": "2c1298402c77d4cb75572ffda259e1ddb96feea8d7356743e6b4096ce6bf9681",
+    "size": 376993807
   },
   "toolchain": {
     "url": "https://github.com/veritr1x/reincomp/releases/download/v0.1.0/reincomp-toolchain-0.1.0-windows-x86_64.zip",
