@@ -16,5 +16,9 @@
  {"address": "0x83196a68", "bytes": "f503bda9",
   "why": "FriendDialogPresenter.OnAddRecommendedUserId: save the presenter alongside x21 in the existing stack frame while the original method updates recommendations."},
  {"address": "0x83196ae0", "bytes": "f503c3a883ffff17",
-  "why": "Restore the presenter in x0 and tail-call OnRefreshApproveListAccept. Offline friends accept immediately, so refresh the parent list and count after a successful request."}
+  "why": "Restore the presenter in x0 and tail-call OnRefreshApproveListAccept. Offline friends accept immediately, so refresh the parent list and count after a successful request."},
+ {"address": "0x830df5a0", "bytes": "00102e1e",
+  "why": "DarkScrollRect.UpdateSnapPosition: a snapping list (the summon banners) counts as arrived within 1 unit instead of 0.01 (fmov s0, #1.0 replaces the load of kScrollBorder). Above 30 fps the last SmoothDamp steps fall below float precision far down a long list, so it stops just short, keeps a small speed, and IsScrolling stays true: the Summon buttons ignore clicks. Patched here because SnapPosition and ForceSnapFocus reach the method by a tail branch, which does not consult guest overrides. Bunker display_patch.c, kSnapArrive."},
+ {"address": "0x830cfe74", "bytes": "4f000014",
+  "why": "FollowPathController.StartFollowPath: branch over the block that formats an unused diagnostic string (b 0x830cffb0). The path, threshold and IsFollowing flag are already committed and its result in x0 is overwritten at once. Patched here because RecalculatePath and ObeliskOnAccessPresenter.InternalReset reach the method by a tail branch, which does not consult guest overrides. Same edit as build/native_player/follow_path.py."}
 ]
