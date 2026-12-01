@@ -165,6 +165,7 @@ func playerInstallation(exe string) (installation, error) {
 			return installation{}, err
 		}
 	}
+	cleanUpdateStages(outer)
 	if existing, err := root.ReadFile(".package"); err == nil && string(existing) == fingerprint {
 		keep = true
 		return installation{install, release}, nil
