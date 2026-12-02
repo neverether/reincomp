@@ -39,6 +39,54 @@ static void sampleFingers(void (*read)(int,Touch *)){
     for (auto &finger : fingers) finger.id = fingerId(static_cast<uint32_t>(finger.id));
 }
 static bool padBack, lastBack;
+// The game side of the controller's direct buttons (GameAssembly.dll): Bunker's controller code.
+struct PadLink {
+    void (*request)(int)=nullptr;
+    int (*screen)(float *)=nullptr;
+    void (*covered)(bool)=nullptr;
+    void (*settings)(const char *,float *)=nullptr;
+    void (*scroll)(float,float,float)=nullptr;
+    bool resolved=false;
+    void resolve(){
+        if(resolved)return;
+        resolved=true;
+        const auto dll=GetModuleHandleW(L"GameAssembly.dll");
+        request=reinterpret_cast<void(*)(int)>(GetProcAddress(dll,"DesktopPadRequest"));
+        screen=reinterpret_cast<int(*)(float *)>(GetProcAddress(dll,"DesktopPadScreen"));
+        covered=reinterpret_cast<void(*)(bool)>(GetProcAddress(dll,"DesktopPadCovered"));
+        settings=reinterpret_cast<void(*)(const char *,float *)>(GetProcAddress(dll,"DesktopPadSettings"));
+        scroll=reinterpret_cast<void(*)(float,float,float)>(GetProcAddress(dll,"DesktopPadScroll"));
+    }
+};
+static PadLink padLink;
+static desktop_pad::Tuning tuning;
+// Pod Programs' Controller page writes the file; a change applies within a second.
+static void loadTuning(){
+    static ULONGLONG next=0;
+    static FILETIME seen{};
+    static bool had=false;
+    const auto now=GetTickCount64();
+    if(now<next || !padLink.settings)return;
+    next=now+1000;
+    static const std::wstring path=[]{
+        const auto *data=_wgetenv(L"REINCOMP_PLAYER_DATA");
+        return data?std::wstring(data)+L"\\pods\\controller.conf":std::wstring();
+    }();
+    if(path.empty())return;
+    WIN32_FILE_ATTRIBUTE_DATA info{};
+    const bool exists=GetFileAttributesExW(path.c_str(),GetFileExInfoStandard,&info)!=0;
+    if(exists==had && (!exists || !CompareFileTime(&info.ftLastWriteTime,&seen)))return;
+    had=exists;seen=info.ftLastWriteTime;
+    std::string text;
+    if(exists)if(auto file=_wfopen(path.c_str(),L"rb")){
+        char buffer[4096];
+        text.assign(buffer,std::fread(buffer,1,sizeof(buffer),file));
+        std::fclose(file);
+    }
+    float values[6]{1,1,1,1,1,1};
+    padLink.settings(text.c_str(),values);
+    tuning={values[0],values[1],values[2]!=0,values[3]!=0,values[4]!=0,values[5]!=0};
+}
 static bool skipRequested, autoRunRequested;
 // A button held while focus returns or a controller reconnects is not a new press.
 struct Shortcut {
@@ -169,21 +217,48 @@ static void samplePointer(bool down,bool held,bool up,bool cancel,Point position
     pointer.sample(id,down,held,up,cancel,position,windowPress?motion(position):position,dt);
 }
 
+// Someone is using this controller: a button, a trigger or a stick away from its centre.
+static bool padInUse(const XINPUT_GAMEPAD &pad){
+    const auto away=[](SHORT x,SHORT y,int zone){return std::abs(int(x))>zone || std::abs(int(y))>zone;};
+    return pad.wButtons || pad.bLeftTrigger>XINPUT_GAMEPAD_TRIGGER_THRESHOLD || pad.bRightTrigger>XINPUT_GAMEPAD_TRIGGER_THRESHOLD ||
+           away(pad.sThumbLX,pad.sThumbLY,XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE) || away(pad.sThumbRX,pad.sThumbRY,XINPUT_GAMEPAD_RIGHT_THUMB_DEADZONE);
+}
 static bool controller(HWND window,XINPUT_GAMEPAD &result,POINT &swipe,bool &touchpadClick){
     static DWORD index=XUSER_MAX_COUNT;
+    static unsigned present=0;
     static ULONGLONG nextSearch=0;
     XINPUT_STATE state{};
     XINPUT_GAMEPAD sony{};
     const bool playStation=desktop_gamepad::readPlayStation(window,sony,swipe,touchpadClick);
-    if(index<XUSER_MAX_COUNT && XInputGetState(index,&state)==ERROR_SUCCESS){result=state.Gamepad;return true;}
-    index=XUSER_MAX_COUNT;
-    auto now=GetTickCount64();
+    // Asking after an empty slot is slow, so the slots are counted once a second.
+    const auto now=GetTickCount64();
     if(now>=nextSearch){
         nextSearch=now+1000;
-        for(DWORD i=0;i<XUSER_MAX_COUNT;++i){
-            if(XInputGetState(i,&state)==ERROR_SUCCESS){index=i;result=state.Gamepad;return true;}
-        }
+        present=0;
+        for(DWORD i=0;i<XUSER_MAX_COUNT;++i)if(XInputGetState(i,&state)==ERROR_SUCCESS)present|=1u<<i;
     }
+    const bool reading=index<XUSER_MAX_COUNT && XInputGetState(index,&state)==ERROR_SUCCESS;
+    if(reading)result=state.Gamepad;
+    else index=XUSER_MAX_COUNT;
+    // With several controllers connected, the one in use is read. Another takes over when it is picked up
+    // (it goes from rest to use, or its buttons change), so one with a drifting stick does not hold the others out.
+    static XINPUT_GAMEPAD seen[XUSER_MAX_COUNT]{};
+    DWORD chosen=index;
+    for(DWORD i=0;i<XUSER_MAX_COUNT;++i){
+        if(i==index || !(present&(1u<<i)))continue;
+        XINPUT_STATE other{};
+        if(XInputGetState(i,&other)!=ERROR_SUCCESS){present&=~(1u<<i);seen[i]={};continue;}
+        const bool used=padInUse(other.Gamepad);
+        const bool pickedUp=used && (!padInUse(seen[i]) || other.Gamepad.wButtons!=seen[i].wButtons);
+        seen[i]=other.Gamepad;
+        if(chosen==index && (index>=XUSER_MAX_COUNT || pickedUp || (used && !padInUse(result)))){chosen=i;state=other;}
+    }
+    if(chosen!=index){
+        if(index<XUSER_MAX_COUNT)seen[index]=result;
+        index=chosen;result=state.Gamepad;
+    }
+    // The same holds between an Xbox controller and a PlayStation one read on its own.
+    if(index<XUSER_MAX_COUNT && !(playStation && !padInUse(result) && padInUse(sony)))return true;
     if(playStation)result=sony;
     return playStation;
 }
@@ -237,10 +312,22 @@ struct ControllerCursor {
         }
         if(aiming || showing){
             const auto elapsed=now-lastAim;
-            const BYTE alpha=mouseInput || elapsed>=1000?0:elapsed<800?255:BYTE((1000-elapsed)*255/200);
+            const BYTE alpha=mouseInput?0:!tuning.fade || elapsed<800?255:elapsed>=1000?0:BYTE((1000-elapsed)*255/200);
             showing=controller_cursor::display(game,client,alpha);
         }
         return {client.x*w/cw,(bounds.bottom-1-client.y)*h/ch};
+    }
+    // Rest the ring on a place the game names (the selected character's portrait), from the top left.
+    // The ring has faded: A may then mean a dialog's button or the field's prompt.
+    // A ring that never fades (the setting) is always where A taps.
+    bool atRest() const {return !positioned || (tuning.fade && GetTickCount64()-lastAim>=1000);}
+    bool park(HWND game,Point at){
+        if(!game || game!=owner)return false;
+        normalized=at;
+        positioned=showing=true;
+        waitForStick=false;
+        lastAim=GetTickCount64();
+        return true;
     }
 };
 static ControllerCursor controllerCursor;
@@ -383,6 +470,40 @@ static void advance(){
     bool touchpadClick=false;
     if(!focused)desktop_gamepad::touchpad.lastPoll=0;
     const bool padConnected=focused && controller(window,pad,swipe,touchpadClick);
+    padLink.resolve();
+    loadTuning();
+    if(!tuning.touchpad){swipe={};touchpadClick=false;}
+    // Which screen the game shows decides what X, Y and the D-pad do; a battle rests the ring on the selected character.
+    int screen=desktop_pad::Field;
+    bool canConfirm=false;
+    if(padConnected && padLink.screen){
+        static Point parked{-1,-1};
+        float at[2]{};
+        const int state=padLink.screen(at);
+        screen=state&0xff;
+        canConfirm=(state&desktop_pad::CanConfirm)!=0;
+        // The pop-up over an item has no Back of its own: B closes it, and is not also the game's Back.
+        static bool popoverBack=false;
+        const bool back=(pad.wButtons&XINPUT_GAMEPAD_B)!=0;
+        if(back && !popoverBack && (state&desktop_pad::Popover) && padLink.request)
+            padLink.request(desktop_pad::B|desktop_pad::HostBack);
+        if(back && ((state&desktop_pad::Popover) || popoverBack)){popoverBack=true;pad.wButtons&=~XINPUT_GAMEPAD_B;}
+        else popoverBack=false;
+        if(screen!=desktop_pad::Battle)parked={-1,-1};
+        else if((state&desktop_pad::RingPlace) && (at[0]!=parked.x || at[1]!=parked.y) && controllerCursor.park(window,{at[0],1.f-at[1]})){
+            parked={at[0],at[1]};
+            if(tracePointer)if(auto log=std::fopen("desktop-input.log","a")){
+                std::fprintf(log,"frame=%d ring parked=%.3f,%.3f\n",current,at[0],at[1]);
+                std::fclose(log);
+            }
+        }
+        static int lastScreen=-1;
+        if(tracePointer && screen!=lastScreen)if(auto log=std::fopen("desktop-input.log","a")){
+            std::fprintf(log,"frame=%d screen=%d\n",current,screen);
+            std::fclose(log);
+        }
+        lastScreen=screen;
+    }
     if(touchpadClick)pad.wButtons|=XINPUT_GAMEPAD_A;
     // Bunker owns keyboard focus while open, so handle its toggle on both
     // sides of the WebView. Require a release after reconnect or refocus.
@@ -396,7 +517,8 @@ static void advance(){
         }
     }
     launcherButtonReady=padConnected && !launcherButtonDown;
-    auto aim=thumb(pad.sThumbRX,pad.sThumbRY,XINPUT_GAMEPAD_RIGHT_THUMB_DEADZONE);
+    auto aim=thumb(pad.sThumbRX,pad.sThumbRY,int(XINPUT_GAMEPAD_RIGHT_THUMB_DEADZONE*tuning.dead));
+    aim.x*=tuning.cursor;aim.y*=tuning.cursor;
     pos=controllerCursor.update(padConnected?window:nullptr,aim,swipe,mouseAction || realCount,
                                 (pad.wButtons&XINPUT_GAMEPAD_A)!=0,dt,w,h,pos);
     if(tracePointer && (swipe.x || swipe.y)){
@@ -410,6 +532,22 @@ static void advance(){
     const bool dashboard=browserPad.route(window,padConnected,pad,controllerCursor.client,dt,hit,bunker::web_controller::post);
     lastBack=padConnected && padBack;
     padBack=(pad.wButtons&XINPUT_GAMEPAD_B)!=0;
+    // With the ring at rest, A belongs to a dialog's button or to the field's prompt when the game has one.
+    static bool confirming=false,lastConfirm=false;
+    const bool confirmHeld=(pad.wButtons&XINPUT_GAMEPAD_A)!=0;
+    if(confirmHeld && !lastConfirm){
+        confirming=padConnected && !dashboard && canConfirm && controllerCursor.atRest() && padLink.request;
+        if(confirming){
+            padLink.request(desktop_pad::A);
+            if(tracePointer)if(auto log=std::fopen("desktop-input.log","a")){
+                std::fprintf(log,"frame=%d confirm input=controller screen=%d\n",current,screen);
+                std::fclose(log);
+            }
+        }
+    }
+    if(!confirmHeld)confirming=false;
+    lastConfirm=confirmHeld;
+    if(confirming)pad.wButtons&=~XINPUT_GAMEPAD_A;
     static bool outsidePress=false;
     const bool tapHeld=(pad.wButtons&XINPUT_GAMEPAD_A)!=0;
     if(!tapHeld)outsidePress=false;
@@ -430,20 +568,94 @@ static void advance(){
                         (gui.hwndFocus==window || (parent && gui.hwndFocus==parent));
     const bool fieldInput=gameKeys && !dashboard;
     static Shortcut skip, autoRun, walkToggle;
+    if(tracePointer){
+        static WORD lastButtons=0;
+        if(pad.wButtons!=lastButtons)if(auto log=std::fopen("desktop-input.log","a")){
+            std::fprintf(log,"frame=%d pad buttons=%04x field=%d keys=%d dashboard=%d\n",current,pad.wButtons,int(fieldInput),int(gameKeys),int(dashboard));
+            std::fclose(log);
+        }
+        lastButtons=pad.wButtons;
+    }
     static bool walking=false;
     // Poll shortcuts on one clock. Unity can report a delayed key-down after
     // the Win32 release of the same press.
     const auto heldKey=[&](int vk){return fieldInput && GetAsyncKeyState(vk)<0;};
     const bool space=heldKey(VK_SPACE);
     if(skip.sample(fieldInput,padConnected,space,pad.wButtons&XINPUT_GAMEPAD_Y)){
-        skipRequested=true;
+        // In a battle Y is the game side's: skip when there is something to skip, else the second weapon skill.
+        if(!space && screen==desktop_pad::Battle && padLink.request)padLink.request(desktop_pad::Y);
+        else skipRequested=true;
         if(tracePointer)if(auto log=std::fopen("desktop-input.log","a")){
             std::fprintf(log,"frame=%d skip input=%s\n",current,space?"space":"controller");
             std::fclose(log);
         }
     }
-    if(autoRun.sample(fieldInput,padConnected,heldKey('R'),pad.wButtons&XINPUT_GAMEPAD_X))autoRunRequested=true;
-    if(walkToggle.sample(fieldInput,padConnected,heldKey(VK_TAB),pad.wButtons&XINPUT_GAMEPAD_LEFT_THUMB))walking=!walking;
+    const bool runKey=heldKey('R');
+    if(autoRun.sample(fieldInput,padConnected,runKey,pad.wButtons&XINPUT_GAMEPAD_X)){
+        if(!runKey && screen!=desktop_pad::Field && padLink.request)padLink.request(desktop_pad::X);
+        else autoRunRequested=true;
+    }
+    if(walkToggle.sample(fieldInput,padConnected,heldKey(VK_TAB),tuning.walk && (pad.wButtons&XINPUT_GAMEPAD_LEFT_THUMB)))walking=!walking;
+    // The buttons that act straight on a battle or a menu, each with its key. The game side decides
+    // what a press means on the screen it shows, and drops it where it means nothing.
+    struct Direct {
+        int key; WORD mask; int trigger; int button;
+        Shortcut keyPress{},padPress{};
+    };
+    static Direct direct[]={
+        {'Q',XINPUT_GAMEPAD_LEFT_SHOULDER,0,desktop_pad::LB},{'E',XINPUT_GAMEPAD_RIGHT_SHOULDER,0,desktop_pad::RB},
+        {'4',0,1,desktop_pad::LT},{'3',0,2,desktop_pad::RT},{'T',XINPUT_GAMEPAD_RIGHT_THUMB,0,desktop_pad::R3},
+        {'M',XINPUT_GAMEPAD_START,0,desktop_pad::Menu},{'F',XINPUT_GAMEPAD_DPAD_UP,0,desktop_pad::DpadUp},
+        {'G',XINPUT_GAMEPAD_DPAD_RIGHT,0,desktop_pad::DpadRight},{'1',0,0,desktop_pad::X},{'2',0,0,desktop_pad::Y}};
+    for(auto &d:direct){
+        const bool held=d.mask?(pad.wButtons&d.mask)!=0:d.trigger==1?pad.bLeftTrigger>127:d.trigger==2 && pad.bRightTrigger>127;
+        const bool key=d.keyPress.sample(fieldInput,false,heldKey(d.key),false);
+        const bool button=d.padPress.sample(fieldInput,padConnected,false,held);
+        if(!padLink.request)continue;
+        if(key)padLink.request(d.button|desktop_pad::Key);
+        if(button)padLink.request(d.button);
+        if(tracePointer && (key || button))if(auto log=std::fopen("desktop-input.log","a")){
+            std::fprintf(log,"frame=%d direct button=%d input=%s screen=%d\n",current,d.button,key?"key":"controller",screen);
+            std::fclose(log);
+        }
+    }
+    // Enter confirms as A does, and Back also closes the pop-up over an item, which has no Back of its own.
+    static Shortcut enterKey,backPress,pageUp,pageDown;
+    if(enterKey.sample(fieldInput,false,heldKey(VK_RETURN) && GetAsyncKeyState(VK_MENU)>=0,false) && padLink.request)
+        padLink.request(desktop_pad::A|desktop_pad::Key);
+    if(backPress.sample(fieldInput,false,heldKey(VK_ESCAPE),false) && padLink.request)
+        padLink.request(desktop_pad::B|desktop_pad::HostBack);
+    // Lists: the left stick and the D-pad in the menus, the mouse wheel and Page Up and Page Down anywhere.
+    {
+        float amount=0;
+        Point place{mouse[0]/std::max(w,1),mouse[1]/std::max(h,1)};
+        if(pageDown.sample(fieldInput,false,heldKey(VK_NEXT),false))amount+=.9f;
+        if(pageUp.sample(fieldInput,false,heldKey(VK_PRIOR),false))amount-=.9f;
+        if(fieldInput)amount-=wheel[1]*.25f;
+        if(fieldInput && screen==desktop_pad::Menus){
+            float axis=thumb(pad.sThumbLX,pad.sThumbLY,int(XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE*tuning.dead)).y;
+            if(pad.wButtons&XINPUT_GAMEPAD_DPAD_UP)axis=1;
+            if(pad.wButtons&XINPUT_GAMEPAD_DPAD_DOWN)axis=-1;
+            if(axis){
+                amount-=axis*1.6f*std::clamp(dt,0.f,.05f);
+                if(controllerCursor.positioned)place={controllerCursor.normalized.x,1.f-controllerCursor.normalized.y};
+            }
+            // The stick scrolls there; it is not also a push on the movement stick.
+            pad.sThumbLX=pad.sThumbLY=0;
+            pad.wButtons&=~(XINPUT_GAMEPAD_DPAD_UP|XINPUT_GAMEPAD_DPAD_DOWN|XINPUT_GAMEPAD_DPAD_LEFT|XINPUT_GAMEPAD_DPAD_RIGHT);
+        }
+        if(amount && padLink.scroll){
+            padLink.scroll(place.x,place.y,amount);
+            if(tracePointer)if(auto log=std::fopen("desktop-input.log","a")){
+                std::fprintf(log,"frame=%d scroll amount=%.3f at=%.2f,%.2f\n",current,amount,place.x,place.y);
+                std::fclose(log);
+            }
+        }
+    }
+    if(padLink.covered)padLink.covered(!fieldInput);
+    // In a battle the D-pad switches Auto and double speed; it is not also a push on the movement stick.
+    if(screen==desktop_pad::Battle)
+        pad.wButtons&=~(XINPUT_GAMEPAD_DPAD_UP|XINPUT_GAMEPAD_DPAD_DOWN|XINPUT_GAMEPAD_DPAD_LEFT|XINPUT_GAMEPAD_DPAD_RIGHT);
     if(!fieldInput){skipRequested=false;autoRunRequested=false;}
     const bool backWasHeld=mouseBackHeld;
     const bool backButton=fieldInput && mouseHeld(3);
@@ -467,7 +679,7 @@ static void advance(){
         keys.Set(VK_LEFT,active(276,VK_LEFT));
     }
     auto stick=keys.Target(w,h);
-    auto analog=thumb(pad.sThumbLX,pad.sThumbLY,XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE);
+    auto analog=thumb(pad.sThumbLX,pad.sThumbLY,int(XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE*tuning.dead));
     Point origin{stick.origin_x,h-stick.origin_y};
     const float radius=std::fmin(w,h)*.15f;
     Point target=stick.active?Point{stick.x,h-stick.y}:Point{origin.x+analog.x*radius,origin.y+analog.y*radius};

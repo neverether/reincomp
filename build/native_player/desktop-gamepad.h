@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <atomic>
 #include "dualsense-touchpad.h"
+#include "desktop-pad.h"
 
 namespace desktop_gamepad {
 // Sony's Windows HID mapping uses X/Y and Z/Rz for the two sticks.
@@ -23,6 +24,12 @@ inline XINPUT_GAMEPAD playStationState(const DIJOYSTATE &input){
     if(input.rgbButtons[3]&0x80)state.wButtons|=XINPUT_GAMEPAD_Y; // Triangle
     if(input.rgbButtons[9]&0x80)state.wButtons|=XINPUT_GAMEPAD_BACK; // Options opens Bunker like Xbox View
     if(input.rgbButtons[10]&0x80)state.wButtons|=XINPUT_GAMEPAD_LEFT_THUMB;
+    if(input.rgbButtons[4]&0x80)state.wButtons|=XINPUT_GAMEPAD_LEFT_SHOULDER;
+    if(input.rgbButtons[5]&0x80)state.wButtons|=XINPUT_GAMEPAD_RIGHT_SHOULDER;
+    if(input.rgbButtons[6]&0x80)state.bLeftTrigger=255;
+    if(input.rgbButtons[7]&0x80)state.bRightTrigger=255;
+    if(input.rgbButtons[8]&0x80)state.wButtons|=XINPUT_GAMEPAD_START; // Create or Share is the menu button; Options is the Bunker's
+    if(input.rgbButtons[11]&0x80)state.wButtons|=XINPUT_GAMEPAD_RIGHT_THUMB;
     if(input.rgdwPOV[0]<36000)state.wButtons|=hatDirection(((input.rgdwPOV[0]+2250)/4500)%8);
     return state;
 }

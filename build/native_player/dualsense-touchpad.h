@@ -50,6 +50,10 @@ struct DualSenseReport {
         if (p[7] & 0x80) pad.wButtons |= XINPUT_GAMEPAD_Y;
         if (p[8] & 0x20) pad.wButtons |= XINPUT_GAMEPAD_BACK; // Options
         if (p[8] & 0x40) pad.wButtons |= XINPUT_GAMEPAD_LEFT_THUMB;
+        if (p[8] & 0x01) pad.wButtons |= XINPUT_GAMEPAD_LEFT_SHOULDER;
+        if (p[8] & 0x02) pad.wButtons |= XINPUT_GAMEPAD_RIGHT_SHOULDER;
+        if (p[8] & 0x10) pad.wButtons |= XINPUT_GAMEPAD_START; // Create: the menu button
+        if (p[8] & 0x80) pad.wButtons |= XINPUT_GAMEPAD_RIGHT_THUMB;
         // The mechanical click is independent of finger contact. Remember a
         // short click even if its release arrives in the same batch of reports.
         const bool down = (p[9] & 0x02) != 0;

@@ -100,6 +100,8 @@ def main():
     def app_with_archive(token, origin):
         desktop_display.install(os.environ.get('REINCOMP_PLAYER_CONTROL'), os.environ.get('BUNKER_CONTROL_TOKEN', ''))
         app = original(token, origin)
+        # This player has the controller's direct buttons and their keys: Pod Programs shows its Controller page.
+        app.state.desktop_controller = 'windows'
         @app.get('/bunker/archive')
         @app.get('/bunker/archive/{path:path}')
         async def open_archive(request: Request, path: str = ''):

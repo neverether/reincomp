@@ -11,6 +11,7 @@
 #include <cassert>
 #include <cstdio>
 #include <cstring>
+#include <string>
 #include <string_view>
 #include "../desktop-touch.h"
 #include "../desktop-gamepad.h"
@@ -45,8 +46,10 @@ static BOOL toClient(HWND,POINT *p){p->x-=100;p->y-=55;return TRUE;}
 static BOOL toScreen(HWND,POINT *p){p->x+=100;p->y+=55;return TRUE;}
 static BOOL moveCursor(int x,int y){cursor={x,y};++warps;return TRUE;}
 static DWORD mockState(DWORD user,XINPUT_STATE *out);
-static XINPUT_GAMEPAD pad{};
+static XINPUT_GAMEPAD pad{},firstPad{};
+static bool firstConnected=false;
 static DWORD mockState(DWORD user,XINPUT_STATE *out){
+    if(firstConnected && user==0){out->Gamepad=firstPad;return ERROR_SUCCESS;}
     if(!connected || user!=2)return ERROR_DEVICE_NOT_CONNECTED;
     out->Gamepad=pad;return ERROR_SUCCESS;
 }
@@ -455,6 +458,60 @@ int main(){
     connected=false;
     assert(next()==1 && read(0).phase==Canceled);
     assert(next()==0);
+    // The rest of a PlayStation pad: Create is the menu button, since Options opens the Bunker.
+    buttons={};buttons.rgdwPOV[0]=0xffffffff;
+    for(int index:{4,5,6,7,8,11})buttons.rgbButtons[index]=0x80;
+    const auto sonyPad=playStationState(buttons);
+    assert(sonyPad.wButtons==(XINPUT_GAMEPAD_LEFT_SHOULDER|XINPUT_GAMEPAD_RIGHT_SHOULDER|XINPUT_GAMEPAD_START|XINPUT_GAMEPAD_RIGHT_THUMB));
+    assert(sonyPad.bLeftTrigger==255 && sonyPad.bRightTrigger==255);
+    // Direct buttons: a press reaches the game side once, and a key carries its mark.
+    static std::vector<int> requests;
+    static int shown;
+    static bool cover;
+    shown=desktop_pad::Field;
+    padLink.resolved=true;
+    padLink.request=[](int button){requests.push_back(button);};
+    padLink.screen=[](float *place){place[0]=place[1]=0;return shown;};
+    padLink.covered=[](bool covered){cover=covered;};
+    connected=true;pad={};clockMs+=1100;next();next();
+    assert(!cover);
+    pad.wButtons=XINPUT_GAMEPAD_LEFT_SHOULDER;next();next();
+    assert(requests==std::vector<int>{desktop_pad::LB});
+    pad.wButtons=0;pad.bRightTrigger=200;next();next();
+    assert(requests.size()==2 && requests.back()==desktop_pad::RT);
+    pad.bRightTrigger=0;next();
+    windowsKey='Q';next();next();
+    assert(requests.size()==3 && requests.back()==(desktop_pad::LB|desktop_pad::Key));
+    windowsKey=0;next();
+    // In the field X and Y keep their own meaning; in a battle they are the game side's.
+    pad.wButtons=XINPUT_GAMEPAD_X;next();assert(autoRunRequested && requests.size()==3);autoRunRequested=false;
+    pad.wButtons=0;next();
+    shown=desktop_pad::Battle;next();
+    pad.wButtons=XINPUT_GAMEPAD_X;next();assert(!autoRunRequested && requests.size()==4 && requests.back()==desktop_pad::X);
+    pad.wButtons=XINPUT_GAMEPAD_Y;next();assert(!skipRequested && requests.size()==5 && requests.back()==desktop_pad::Y);
+    // The D-pad switches Auto there and is not a push on the movement stick.
+    pad.wButtons=XINPUT_GAMEPAD_DPAD_UP;
+    assert(next()==0 && requests.size()==6 && requests.back()==desktop_pad::DpadUp);
+    assert(next()==0);
+    shown=desktop_pad::Field;pad.wButtons=0;next();next();
+    // A button held as the controller comes back is not a press.
+    connected=false;next();pad.wButtons=XINPUT_GAMEPAD_START;connected=true;clockMs+=1100;next();next();
+    assert(requests.size()==6);
+    // With two controllers connected, the one being used is the one read.
+    pad={};firstPad={};firstConnected=true;connected=true;clockMs+=1100;next();next();
+    pad.wButtons=XINPUT_GAMEPAD_RIGHT_SHOULDER;clockMs+=1100;next();next();next();
+    assert(requests.size()==7 && requests.back()==desktop_pad::RB);
+    pad.wButtons=0;next();
+    firstPad.wButtons=XINPUT_GAMEPAD_LEFT_SHOULDER;clockMs+=1100;next();next();next();
+    assert(requests.size()==8 && requests.back()==desktop_pad::LB);
+    // A controller with a drifting stick does not hold the others out: one that is picked up takes over.
+    firstPad={};firstPad.sThumbLX=20000;next();next();
+    pad.wButtons=XINPUT_GAMEPAD_RIGHT_SHOULDER;next();next();next();
+    assert(requests.size()==9 && requests.back()==desktop_pad::RB);
+    pad.wButtons=0;next();
+    firstPad={};firstConnected=false;
+    pad={};connected=false;next();next();
+    padLink={};padLink.resolved=true;
     connected=true;pad={};pad.wButtons=XINPUT_GAMEPAD_DPAD_RIGHT;clockMs+=1100;
     assert(next()==1 && read(0).phase==Began);
     keys['d']=true;connected=false;

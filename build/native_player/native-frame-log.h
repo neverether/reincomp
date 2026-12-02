@@ -77,11 +77,57 @@ void desktop_header_update(void *);
 void desktop_header_tap(void *);
 #include "arena_season.h"
 #include "big_hunt_season.h"
+#include "controller_actions.h"
 }
+#include "desktop-pad.h"
 static void *bunkerApi(const char *name){
     return reinterpret_cast<void *>(GetProcAddress(GetModuleHandleW(L"GameAssembly.dll"),name));
 }
 static void bunkerLog(const char *message){std::fprintf(stderr,"%s\n",message);}
+// The controller's direct buttons: Bunker's own code (controller_actions.c), fed by EngineCalls.dll
+// (desktop-input.h) and run from the frame callback in place of the hook the phones use.
+static_assert(int(desktop_pad::B)==PAD_BTN_B && int(desktop_pad::L3)==PAD_BTN_L3 && int(desktop_pad::X)==PAD_BTN_X && int(desktop_pad::Y)==PAD_BTN_Y && int(desktop_pad::LB)==PAD_BTN_LB &&
+              int(desktop_pad::RB)==PAD_BTN_RB && int(desktop_pad::LT)==PAD_BTN_LT && int(desktop_pad::RT)==PAD_BTN_RT &&
+              int(desktop_pad::R3)==PAD_BTN_R3 && int(desktop_pad::Menu)==PAD_BTN_MENU &&
+              int(desktop_pad::DpadUp)==PAD_BTN_DPAD_UP && int(desktop_pad::DpadRight)==PAD_BTN_DPAD_RIGHT &&
+              int(desktop_pad::Key)==BUNKER_PAD_KEY && int(desktop_pad::HostBack)==BUNKER_PAD_HOST_BACK && int(desktop_pad::A)==PAD_BTN_A && int(desktop_pad::Battle)==PAD_SCREEN_BATTLE &&
+              int(desktop_pad::Menus)==PAD_SCREEN_MENUS,"desktop-pad.h must match Bunker's controller rules");
+static std::atomic<bool> desktopPadCovered{};
+extern "C" __declspec(dllexport) void DesktopPadRequest(int button){bunker_pad_request(button);}
+extern "C" __declspec(dllexport) void DesktopPadCovered(bool covered){desktopPadCovered.store(covered,std::memory_order_relaxed);}
+// The screen (PAD_SCREEN_*), with 0x100 set when the ring belongs at at[0],at[1] (shares of the screen from the bottom left).
+extern "C" __declspec(dllexport) int DesktopPadScreen(float *at){
+    PadState state{};
+    bunker_pad_state(&state);
+    at[0]=state.park_x;at[1]=state.park_y;
+    return state.screen|(state.park?desktop_pad::RingPlace:0)|(state.confirm?desktop_pad::CanConfirm:0)|(state.popover?desktop_pad::Popover:0);
+}
+// Scrolls the list under x,y (shares of the screen from the bottom left) by a share of its height, down positive.
+extern "C" __declspec(dllexport) void DesktopPadScroll(float x,float y,float amount){bunker_pad_scroll(x,y,amount);}
+// controller.conf's text, as Pod Programs wrote it; out: the six settings in the file's order.
+extern "C" __declspec(dllexport) void DesktopPadSettings(const char *text,float *out){
+    PadSettings settings;
+    pad_settings_parse(text,&settings);
+    bunker_pad_settings(&settings);
+    const float values[]={settings.cursor_speed,settings.dead_zone,float(settings.direct_buttons),float(settings.walk_toggle),
+                          float(settings.touchpad),float(settings.ring_fade)};
+    std::copy(std::begin(values),std::end(values),out);
+}
+static void desktopPadFrame(){
+    static const bool prepared=(bunker_pad_prepare(bunkerApi),true);
+    (void)prepared;
+    bool covered=desktopPadCovered.load(std::memory_order_relaxed);
+    using bunker::windows::BunkerView;
+    // A page of the game's own (a notice) lies over the middle of the game: the buttons under it are not for pressing.
+    if(!covered && BunkerView::HasControllerArea()){
+        const auto window=player_window::attached.load();
+        RECT bounds{};
+        uint32_t dashboard=0;
+        covered=!GetClientRect(window,&bounds) ||
+                BunkerView::ControllerTarget(window,bounds.right/2,bounds.bottom/2,&dashboard) || dashboard;
+    }
+    bunker_pad_frame(nullptr,covered);
+}
 extern "C" __declspec(dllexport) bool BunkerShowRoulette(P object,P method){
     static const bool ready=roulette_ads_init(bunkerApi,bunkerLog,nullptr)==0;
     if(ready)roulette_ads_show(object,method);
@@ -328,6 +374,9 @@ static void observePlayerFrame(){
     static auto autoRunPressed=reinterpret_cast<bool(*)()>(GetProcAddress(GetModuleHandleW(L"EngineCalls.dll"),"ConsumeDesktopAutoRun"));
     const bool autoRun=autoRunPressed && autoRunPressed();
     if(autoRun)desktop_skip::press(desktop_skip::Action::AutoRun,width(),height());
+#ifdef REINCOMP_BUNKER_MODULES
+    desktopPadFrame();
+#endif
     if(frame_cpu::enabled)frame_cpu::begin(id);
     int renderInterval=checkpoint && applyInterval ? applyInterval(requestedRate) : 0;
     int idleTarget=0;
