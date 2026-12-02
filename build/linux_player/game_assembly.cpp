@@ -41,6 +41,9 @@ std::function<void(State &)> bindUnityMethod(const char *, void *, unsigned asse
 void installLinuxOctoDownloads(const unsigned &portOffset);
 void installLinuxGamePages(BunkerViewLink &view,const unsigned &portOffset);
 void deliverLinuxGamePages();
+bool linuxGamePageCovers(int w,int h);
+play_controller::Core linuxPadCore();
+void linuxPadFrame(bool covered);
 void applyLinuxDisplay();
 std::function<void(State &)> bindLinuxGamePages(std::string_view name,void *fn);
 void installLinuxMoviePlayer(const std::filesystem::path &streamingAssets);
@@ -244,6 +247,10 @@ public:
         runtime.AddTraces(linux_game_traces, linux_game_trace_count);
         input.attach(&bunkerView);
         input.onFrame=[]{ deliverLinuxGamePages(); applyLinuxDisplay(); };
+        // The controller's buttons and keys on battles, menus and dialogs: Bunker's controller code (play_core.cpp).
+        input.play.core=linuxPadCore();
+        input.onPadFrame=linuxPadFrame;
+        input.pageCovers=linuxGamePageCovers;
         liveness.install([this](Callback callback){ return bind(std::move(callback)); });
         static const char *const names[] = {
 #include "engine-names.inc"

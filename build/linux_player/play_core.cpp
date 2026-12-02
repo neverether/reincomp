@@ -1,0 +1,76 @@
+// Bunker's controller code (controller_actions.c, controller_rules.c) in the
+// Linux player. The phones hook EventSystem.Update; here the player's input
+// calls it once a frame on Unity's main thread (desktop_input.h). The IL2CPP
+// entries it asks for are this library's own exports (api.S), which run the
+// original code.
+#include "../native_player/desktop-pad.h"
+#include "play_controller.h"
+#include <cstddef>
+#include <cstring>
+extern "C" {
+#include "controller_actions.h"
+#define IL2CPP(name) void il2cpp_##name();
+#define IL2CPP_NAMES(X) X(domain_get) X(domain_get_assemblies) X(assembly_get_image) X(class_from_name) \
+    X(class_get_method_from_name) X(class_get_field_from_name) X(field_get_value) X(class_get_type) X(type_get_object) \
+    X(object_get_class) X(object_new) X(object_unbox) X(runtime_invoke) X(array_length) X(array_object_header_size) \
+    X(runtime_class_init) X(field_static_get_value) X(field_static_set_value) X(gchandle_new_weakref) \
+    X(gchandle_get_target) X(gchandle_free)
+IL2CPP_NAMES(IL2CPP)
+#undef IL2CPP
+}
+
+static_assert(int(desktop_pad::B)==PAD_BTN_B && int(desktop_pad::L3)==PAD_BTN_L3 && int(desktop_pad::X)==PAD_BTN_X &&
+              int(desktop_pad::Y)==PAD_BTN_Y && int(desktop_pad::LB)==PAD_BTN_LB && int(desktop_pad::RB)==PAD_BTN_RB &&
+              int(desktop_pad::LT)==PAD_BTN_LT && int(desktop_pad::RT)==PAD_BTN_RT && int(desktop_pad::R3)==PAD_BTN_R3 &&
+              int(desktop_pad::Menu)==PAD_BTN_MENU && int(desktop_pad::DpadUp)==PAD_BTN_DPAD_UP &&
+              int(desktop_pad::DpadRight)==PAD_BTN_DPAD_RIGHT && int(desktop_pad::A)==PAD_BTN_A &&
+              int(desktop_pad::Key)==BUNKER_PAD_KEY && int(desktop_pad::HostBack)==BUNKER_PAD_HOST_BACK &&
+              int(desktop_pad::Battle)==PAD_SCREEN_BATTLE && int(desktop_pad::Menus)==PAD_SCREEN_MENUS,
+              "desktop-pad.h must match Bunker's controller rules");
+static_assert(sizeof(play_controller::CoreState)==sizeof(PadState) &&
+              offsetof(play_controller::CoreState,park_x)==offsetof(PadState,park_x) &&
+              offsetof(play_controller::CoreState,popover)==offsetof(PadState,popover),
+              "play_controller::CoreState must be Bunker's PadState");
+
+namespace {
+void *resolve(const char *name) {
+    static const struct { const char *name; void (*entry)(); } entries[]={
+#define ENTRY(name) {"il2cpp_" #name, il2cpp_##name},
+        IL2CPP_NAMES(ENTRY)
+#undef ENTRY
+    };
+    for (const auto &e:entries)
+        if (!std::strcmp(e.name,name)) return reinterpret_cast<void *>(e.entry);
+    return nullptr;
+}
+void state(play_controller::CoreState *out) {
+    PadState s{};
+    bunker_pad_state(&s);
+    std::memcpy(out,&s,sizeof s);
+}
+void settings(const char *text,float *out) {
+    PadSettings s;
+    pad_settings_parse(text,&s);
+    bunker_pad_settings(&s);
+    const float values[]={s.cursor_speed,s.dead_zone,float(s.direct_buttons),float(s.walk_toggle),float(s.touchpad),float(s.ring_fade)};
+    std::memcpy(out,values,sizeof values);
+}
+}
+
+play_controller::Core linuxPadCore() {
+    play_controller::Core core;
+    core.request=bunker_pad_request;
+    core.state=state;
+    core.scroll=bunker_pad_scroll;
+    core.settings=settings;
+    core.walk=bunker_pad_walk;
+    core.backs=bunker_pad_host_backs;
+    return core;
+}
+
+// Unity's main thread, once a frame after the input was read.
+void linuxPadFrame(bool covered) {
+    static const bool prepared=(bunker_pad_prepare(resolve),true);
+    (void)prepared;
+    bunker_pad_frame(nullptr,covered);
+}

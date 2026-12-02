@@ -1,0 +1,363 @@
+// The Linux player's controller during play, without the game: joystick
+// records through a pipe standing in for /dev/input/js0, and the per-frame
+// rules (play_controller.h) against a stand-in for Bunker's controller code.
+//   tests/run.sh BUNKER    (Linux; BUNKER is a Bunker checkout with controller_rules.c)
+#include "../play_controller.h"
+#include <cassert>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <set>
+#include <string>
+#include <vector>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+namespace {
+using play_controller::CoreState;
+std::vector<int> requests;
+std::vector<float> scrolls, across;
+unsigned backCount=0;
+CoreState shown;
+std::string settingsText;
+// The core answers a host's Back at once: one more handled, and whether it closed a pop-up.
+void request(int button) {
+    requests.push_back(button);
+    if (button&desktop_pad::HostBack) backCount=(backCount&~1u)+2+(shown.popover ? 1 : 0);
+}
+unsigned backs() { return backCount; }
+void state(CoreState *out) { *out=shown; }
+void scroll(float,float,float right,float down) { across.push_back(right); scrolls.push_back(down); }
+void settings(const char *text,float *out) {
+    settingsText=text;
+    PadSettings s;
+    pad_settings_parse(text,&s);
+    const float values[]={s.cursor_speed,s.dead_zone,float(s.direct_buttons),float(s.walk_toggle),float(s.touchpad),float(s.ring_fade)};
+    std::memcpy(out,values,sizeof values);
+}
+int failures=0;
+#define CHECK(condition) do { if (!(condition)) { std::fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#condition); ++failures; } } while (0)
+
+std::set<int> keys;
+struct Rig {
+    play_controller::Controller c;
+    play_controller::Frame f;
+    linux_pad::State pad;
+    Rig() {
+        c.core={request,state,scroll,settings,nullptr,backs};
+        f.w=1280; f.h=720; f.focused=true; f.dt=.016f; f.now=100;
+        f.mouse={640,360};
+        f.key=[](int code){ return keys.count(code)!=0; };
+        pad.connected=true;
+    }
+    play_controller::Output step(double seconds=.016) {
+        f.now+=seconds;
+        ++f.frame;
+        return c.frame(f,pad);
+    }
+};
+bool asked(int button) {
+    for (int r:requests) if (r==button) return true;
+    return false;
+}
+
+void joystick() {
+    using namespace linux_pad;
+    auto xbox=layout("Microsoft X-Box 360 pad"), sony=layout("Sony Interactive Entertainment DualSense Wireless Controller");
+    CHECK(!xbox.sony && xbox.number[A]==0 && xbox.number[B]==1 && xbox.number[X]==2 && xbox.number[Y]==3 &&
+          xbox.number[Bunker]==6 && xbox.number[Menu]==7 && xbox.number[L3]==9 && xbox.number[R3]==10);
+    CHECK(sony.sony && sony.number[A]==0 && sony.number[B]==1 && sony.number[X]==3 && sony.number[Y]==2 &&
+          sony.number[Bunker]==9 && sony.number[Menu]==8 && sony.number[L3]==11 && sony.number[R3]==12);
+    CHECK(layout("Wireless Controller").sony);
+
+    char folder[]="/tmp/play-pad-XXXXXX";
+    CHECK(mkdtemp(folder));
+    const std::string path=std::string(folder)+"/js0";
+    CHECK(mkfifo(path.c_str(),0600)==0);
+    const int writer=open(path.c_str(),O_RDWR|O_NONBLOCK);  // a reader and writer both: open never waits
+    auto send=[&](int type,int number,int value){
+        js_event e{0,short(value),uint8_t(type),uint8_t(number)};
+        CHECK(write(writer,&e,sizeof e)==sizeof e);
+    };
+    for (const char *name:{"Microsoft X-Box 360 pad","Sony Interactive Entertainment DualSense Wireless Controller"}) {
+        const bool isSony=layout(name).sony;
+        Joystick stick(path,name);
+        auto s=stick.read(0);
+        CHECK(s.connected && !s.held[X] && s.lt==0 && s.rt==0);
+        send(JS_EVENT_BUTTON,2,1);   // Xbox X, Sony Triangle
+        send(JS_EVENT_BUTTON,isSony ? 9 : 6,1);  // the Bunker button: Options, View
+        send(JS_EVENT_AXIS,3,20000);
+        send(JS_EVENT_AXIS,4,-32767);
+        send(JS_EVENT_AXIS,5,32767);
+        send(JS_EVENT_AXIS,7,-32767);  // hat up
+        send(JS_EVENT_AXIS,6,32767);   // hat right
+        s=stick.read(1);
+        CHECK(s.held[isSony ? Y : X] && !s.held[isSony ? X : Y] && s.held[Bunker] && !s.held[Menu]);
+        CHECK(s.rx==20000 && s.ry==-32767 && s.rt>.99f && s.lt==0 && s.up && s.right && !s.down && !s.left);
+        send(JS_EVENT_BUTTON,2,0);
+        send(JS_EVENT_BUTTON,isSony ? 9 : 6,0);
+        send(JS_EVENT_BUTTON,isSony ? 8 : 7,1);  // the menu button: Create, Menu
+        send(JS_EVENT_BUTTON,isSony ? 11 : 9,1);  // L3
+        s=stick.read(2);
+        CHECK(!s.held[X] && !s.held[Y] && !s.held[Bunker] && s.held[Menu] && s.held[L3] && !s.held[R3]);
+        send(JS_EVENT_BUTTON,isSony ? 8 : 7,0);
+        send(JS_EVENT_BUTTON,isSony ? 11 : 9,0);
+        send(JS_EVENT_AXIS,3,0); send(JS_EVENT_AXIS,4,0); send(JS_EVENT_AXIS,5,-32767); send(JS_EVENT_AXIS,6,0); send(JS_EVENT_AXIS,7,0);
+        stick.read(3);
+    }
+    Joystick missing(std::string(folder)+"/js9");
+    CHECK(!missing.read(0).connected);
+    close(writer);
+    unlink(path.c_str());
+    rmdir(folder);
+}
+
+void refocus() {
+    using namespace linux_pad;
+    Rig r;
+    requests.clear();
+    // Held when the controller connects: not a press until let go.
+    r.pad.held[Y]=true;
+    r.step(); r.step();
+    CHECK(requests.empty());
+    r.pad.held[Y]=false; r.step();
+    r.pad.held[Y]=true; r.step();
+    CHECK(requests==std::vector<int>{desktop_pad::Y});
+    // Held while focus goes and comes back: not a new press.
+    requests.clear();
+    r.f.focused=false; r.step();
+    r.f.focused=true; r.step(); r.step();
+    CHECK(requests.empty());
+    r.pad.held[Y]=false; r.step();
+    r.pad.held[X]=true; r.step();
+    r.pad.held[X]=false; r.pad.held[L3]=true; r.step();
+    CHECK((requests==std::vector<int>{desktop_pad::X,desktop_pad::L3}));
+    r.pad.held[L3]=false;
+    // A key held while focus returns is not a press either.
+    requests.clear();
+    r.f.focused=false; keys.insert('q'); r.step();
+    r.f.focused=true; r.step();
+    CHECK(requests.empty());
+    keys.clear(); r.step();
+    keys.insert('q'); r.step(); r.step();
+    CHECK(requests==std::vector<int>{desktop_pad::LB|desktop_pad::Key});
+    keys.clear();
+}
+
+void triggers() {
+    Rig r;
+    requests.clear();
+    // Down when the controller is first read: not a press.
+    r.pad.rt=1; r.step();
+    CHECK(requests.empty());
+    r.pad.rt=.1f; r.step();
+    r.pad.rt=.6f; r.step(); r.step();
+    CHECK(requests==std::vector<int>{desktop_pad::RT});
+    // Between a quarter and a half nothing re-arms it.
+    r.pad.rt=.4f; r.step(); r.pad.rt=.7f; r.step();
+    CHECK(requests.size()==1);
+    r.pad.rt=.2f; r.step(); r.pad.rt=.5f; r.step();
+    CHECK((requests==std::vector<int>{desktop_pad::RT,desktop_pad::RT}));
+    // Held while focus goes and comes back: armed again only below a quarter.
+    r.f.focused=false; r.step(); r.f.focused=true; r.step();
+    CHECK(requests.size()==2);
+    // Let go while away: back at rest when focus returned, so the next pull counts.
+    r.pad.rt=0; r.pad.lt=.9f; r.step(); r.pad.lt=0; r.step(); r.pad.lt=.9f; r.step();
+    CHECK((requests==std::vector<int>{desktop_pad::RT,desktop_pad::RT,desktop_pad::LT,desktop_pad::LT}));
+    r.pad.lt=0;
+    // The 3 and 4 keys stand for them.
+    requests.clear();
+    r.step(); keys.insert('3'); r.step(); keys.clear(); keys.insert('4'); r.step(); keys.clear();
+    CHECK((requests==std::vector<int>{desktop_pad::RT|desktop_pad::Key,desktop_pad::LT|desktop_pad::Key}));
+}
+
+void confirm() {
+    using namespace linux_pad;
+    Rig r;
+    shown={};
+    shown.confirm=1;
+    requests.clear();
+    r.step();
+    // The ring has never moved: A is the game side's.
+    r.pad.held[A]=true;
+    auto out=r.step();
+    CHECK(requests==std::vector<int>{desktop_pad::A} && !out.tap);
+    r.pad.held[A]=false; r.step();
+    // The ring was just moved: A taps where it is.
+    requests.clear();
+    r.pad.rx=32000; out=r.step(.1); r.pad.rx=0;
+    CHECK(out.ringAlpha==255 && out.ringX>640);
+    r.step(.2);
+    r.pad.held[A]=true; out=r.step();
+    CHECK(requests.empty() && out.tap && out.at.x>640);
+    r.pad.held[A]=false; out=r.step();
+    CHECK(!out.tap);
+    // A second later the ring has faded and A confirms again.
+    out=r.step(1.1);
+    CHECK(out.ringAlpha==0);
+    r.pad.held[A]=true; out=r.step();
+    CHECK(requests==std::vector<int>{desktop_pad::A} && !out.tap);
+    r.pad.held[A]=false; r.step();
+    // Nothing to confirm: A taps where the ring was left.
+    requests.clear();
+    shown.confirm=0;
+    r.pad.held[A]=true; out=r.step();
+    CHECK(requests.empty() && out.tap);
+    r.pad.held[A]=false; r.step();
+    // Enter confirms as a key; not with Alt (Alt+Enter is the window's).
+    keys.insert(play_controller::Return); r.step(); keys.clear(); r.step();
+    keys.insert(play_controller::Return); keys.insert(play_controller::LeftAlt); r.step(); keys.clear();
+    CHECK(requests==std::vector<int>{desktop_pad::A|desktop_pad::Key});
+    // The mouse hides the ring at once.
+    r.pad.rx=32000; out=r.step(); r.pad.rx=0;
+    CHECK(out.ringAlpha==255);
+    r.f.mouse={10,10}; out=r.step();
+    CHECK(out.ringAlpha==0);
+}
+
+void fadeOff() {
+    using namespace linux_pad;
+    char folder[]="/tmp/play-conf-XXXXXX";
+    CHECK(mkdtemp(folder));
+    Rig r;
+    r.c.settingsPath=std::string(folder)+"/controller.conf";
+    if (auto file=std::fopen(r.c.settingsPath.c_str(),"w")) { std::fputs("ring_fade=off\ncursor_speed=fast\n",file); std::fclose(file); }
+    shown={}; shown.confirm=1;
+    requests.clear();
+    r.step();
+    CHECK(settingsText.find("ring_fade=off")!=std::string::npos && !r.c.settings().fade && r.c.settings().cursor>1.5f);
+    r.pad.rx=32000; r.step(); r.pad.rx=0;
+    auto out=r.step(5);
+    CHECK(out.ringAlpha==255);
+    // A ring that never fades is always where A taps.
+    r.pad.held[A]=true; out=r.step();
+    CHECK(requests.empty() && out.tap);
+    r.pad.held[A]=false;
+    // A change to the file applies within a second.
+    if (auto file=std::fopen(r.c.settingsPath.c_str(),"w")) { std::fputs("ring_fade=on\n",file); std::fclose(file); }
+    r.step(1.5);
+    CHECK(r.c.settings().fade);
+    unlink(r.c.settingsPath.c_str());
+    rmdir(folder);
+}
+
+void covered() {
+    using namespace linux_pad;
+    Rig r;
+    shown={}; shown.confirm=1; shown.screen=desktop_pad::Battle; shown.park=1; shown.park_x=.5f; shown.park_y=.2f;
+    requests.clear(); scrolls.clear();
+    r.step();
+    r.f.covered=true;
+    play_controller::Output out;
+    for (int i=0; i<Count; ++i) {
+        r.pad.held[i]=true; out=r.step();
+        CHECK(!out.tap && out.cancelTap && !out.back && out.ringAlpha==0 && !out.stick.x && !out.stick.y && out.coreCovered);
+        r.pad.held[i]=false; r.step();
+    }
+    r.pad.lx=30000; r.pad.up=true; r.pad.rt=1; r.pad.rx=30000; r.f.wheel=1;
+    out=r.step();
+    CHECK(!out.up && !out.stick.x && out.ringAlpha==0);
+    for (int code:std::initializer_list<int>{'q','e','1','2','3','4','t','m','f','g',play_controller::Return,play_controller::Escape,play_controller::PageDown}) {
+        keys.insert(code); r.step(); keys.clear(); r.step();
+    }
+    CHECK(requests.empty() && scrolls.empty());
+    // Uncovered, what is still held is not a press.
+    r.f.covered=false; r.pad.lx=0; r.pad.rx=0; r.pad.up=false; r.f.wheel=0;
+    r.pad.held[RB]=true; out=r.step();
+    CHECK(requests.empty() && !out.coreCovered);
+    r.pad.held[RB]=false; r.step(); r.pad.held[RB]=true; r.step(); r.pad.held[RB]=false;
+    CHECK(requests==std::vector<int>{desktop_pad::RB});
+}
+
+void screens() {
+    using namespace linux_pad;
+    Rig r;
+    requests.clear(); scrolls.clear();
+    // The field: the D-pad moves, and its press is the core's too (it means nothing there).
+    shown={};
+    r.pad.up=true; auto out=r.step();
+    CHECK(out.up && requests.empty());
+    r.pad.up=false; r.step(); r.pad.up=true; out=r.step();
+    CHECK(out.up && requests==std::vector<int>{desktop_pad::DpadUp});
+    r.pad.up=false; r.step();
+    r.pad.lx=32767; out=r.step(); r.pad.lx=0;
+    CHECK(out.stick.x>.9f && scrolls.empty());
+    // A battle: the D-pad does not move, and the ring rests on the selected character.
+    requests.clear();
+    shown.screen=desktop_pad::Battle; shown.park=1; shown.park_x=.25f; shown.park_y=.1f;
+    r.pad.right=true; out=r.step();
+    CHECK(!out.right && !out.up);
+    CHECK(out.ringAlpha==255 && out.ringX==320 && out.ringY==648);
+    CHECK(requests==std::vector<int>{desktop_pad::DpadRight});
+    r.pad.right=false; r.step();
+    // The menus: the left stick and the D-pad scroll, and do not move.
+    requests.clear();
+    shown={}; shown.screen=desktop_pad::Menus;
+    r.pad.ly=-32767; out=r.step(.05); r.pad.ly=0;
+    CHECK(scrolls.size()==1 && scrolls[0]<0 && !out.stick.y);
+    r.pad.down=true; out=r.step(.05); r.pad.down=false;
+    CHECK(scrolls.size()==2 && scrolls[1]>0 && !out.down);
+    // Sideways with the D-pad or the stick: a list that runs across takes it.
+    r.pad.right=true; out=r.step(.05); r.pad.right=false;
+    CHECK(scrolls.size()==3 && across[2]>0 && scrolls[2]==0 && !out.right);
+    scrolls.pop_back(); across.pop_back();
+    // The wheel and Page Down anywhere.
+    r.f.wheel=-1; r.step(); r.f.wheel=0;
+    keys.insert(play_controller::PageDown); r.step(); keys.clear();
+    CHECK(scrolls.size()==4 && scrolls[2]>0 && scrolls[3]>.8f);
+    // B is Escape for the game; with an item's pop-up open it closes the pop-up instead.
+    CHECK(requests==std::vector<int>{desktop_pad::DpadRight});  // the D-pad's own press, which means nothing here
+    requests.clear();
+    r.pad.held[B]=true; out=r.step();
+    CHECK(out.back && requests.empty());
+    r.pad.held[B]=false; r.step();
+    shown.popover=1;
+    r.pad.held[B]=true; out=r.step(); out=r.step();
+    CHECK(!out.back && requests==std::vector<int>{desktop_pad::B|desktop_pad::HostBack});
+    r.pad.held[B]=false; r.step();
+    // Escape: the game hears of it only when the game side did not close a pop-up with it.
+    keys.insert(play_controller::Escape); r.step();
+    CHECK(requests.size()==2 && requests[1]==(desktop_pad::B|desktop_pad::HostBack));
+    CHECK(r.c.escape(1,r.f.frame,r.f.now)==0 && r.c.escape(0,r.f.frame,r.f.now)==0);
+    keys.clear(); r.step();
+    CHECK(r.c.escape(2,r.f.frame,r.f.now)==0);
+    r.step(.3);
+    CHECK(r.c.escape(1,r.f.frame,r.f.now)==-1);
+    shown.popover=0;
+    keys.insert(play_controller::Escape); r.step();
+    CHECK(requests.size()==3 && r.c.escape(1,r.f.frame,r.f.now)==1 && r.c.escape(0,r.f.frame,r.f.now)==1);
+    r.step();
+    CHECK(r.c.escape(1,r.f.frame,r.f.now)==0 && r.c.escape(0,r.f.frame,r.f.now)==1);
+    keys.clear(); r.step();
+    CHECK(r.c.escape(2,r.f.frame,r.f.now)==1 && r.c.escape(0,r.f.frame,r.f.now)==0);
+    r.step(.3); r.step(.3);
+    CHECK(r.c.escape(0,r.f.frame,r.f.now)==-1);
+    // Each key of the direct buttons.
+    requests.clear(); shown={};
+    const int expect[][2]={{'q',desktop_pad::LB},{'e',desktop_pad::RB},{'1',desktop_pad::X},{'2',desktop_pad::Y},{'3',desktop_pad::RT},
+                           {'4',desktop_pad::LT},{'t',desktop_pad::R3},{'m',desktop_pad::Menu},{'f',desktop_pad::DpadUp},{'g',desktop_pad::DpadRight}};
+    for (auto &e:expect) { keys.insert(e[0]); r.step(); keys.clear(); r.step(); }
+    CHECK(requests.size()==10);
+    for (auto &e:expect) CHECK(asked(e[1]|desktop_pad::Key));
+    // And each button.
+    requests.clear();
+    for (int b:{LB,RB,R3,Menu,X,Y,L3}) { r.pad.held[b]=true; r.step(); r.pad.held[b]=false; r.step(); }
+    CHECK((requests==std::vector<int>{desktop_pad::LB,desktop_pad::RB,desktop_pad::R3,desktop_pad::Menu,desktop_pad::X,desktop_pad::Y,desktop_pad::L3}));
+    // Walking, as the core reports it.
+    shown.walking=1; out=r.step();
+    CHECK(out.walking);
+}
+}
+
+int main() {
+    joystick();
+    refocus();
+    triggers();
+    confirm();
+    fadeOff();
+    covered();
+    screens();
+    if (failures) { std::fprintf(stderr,"%d checks failed\n",failures); return 1; }
+    std::puts("play controller: all checks passed");
+}

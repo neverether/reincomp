@@ -70,7 +70,8 @@ static inline void pad_thumb(short x, short y, double dead, double *out_x, doubl
 // One frame, DT seconds after the last. START is where the pointer is, as a
 // fraction of the view, for a cursor that has not been used yet.
 static inline PadStep pad_step(Pad *pad, PadCursor *cursor, double dt, double width, double height, double start_x, double start_y) {
-    PadStep step = {0};
+    PadStep step;
+    memset(&step, 0, sizeof step);
     const double seconds = fmin(fmax(dt, 0), .05);
     const bool a = pad->held[PAD_A] && pad->armed[PAD_A], b = pad->held[PAD_B] && pad->armed[PAD_B];
     const bool menu = pad->held[pad->bunker] && pad->armed[pad->bunker];

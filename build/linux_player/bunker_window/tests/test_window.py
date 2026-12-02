@@ -404,6 +404,14 @@ def main():
 
     check("socket: says the pane is closed on connect", view.expect(r"^visible 0$", 10))
     tell("screen 1600 900")
+    # During play the game reads the controller and says where its ring is, in Unity's screen pixels.
+    g0 = geometry(game_window)
+    cx, cy = g0["x"] + g0["w"] // 2, g0["y"] + g0["h"] // 2
+    tell("ring 800 450 255")
+    check("ring: the game's controller ring shows over the game where the game says",
+          wait(lambda: pixel(cx + 12, cy, "play-ring") == "#ffffff" and pixel(cx, cy) == GAME, 10), (pixel(cx + 12, cy), pixel(cx, cy)))
+    tell("ring 0 0 0")
+    check("ring: and hides when the game says so", wait(lambda: pixel(cx + 12, cy) == GAME, 10), pixel(cx + 12, cy))
     sh("xdotool", "windowactivate", "--sync", str(game_window))
     tell("toggle")
     check("toggle: visible 1", view.expect(r"^visible 1$", 30))

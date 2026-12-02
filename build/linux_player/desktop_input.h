@@ -2,9 +2,14 @@
 #include "../native_player/desktop-touch.h"
 #include "bunker_view_link.h"
 #include "keyboard_touch.h"
+#include "play_controller.h"
 #include "runtime.h"
+#include <cstdarg>
 #include <cstdio>
+#include <cstdlib>
+#include <ctime>
 #include <functional>
+#include <initializer_list>
 #include <string>
 #include <string_view>
 #include <linux/joystick.h>
@@ -14,15 +19,12 @@
 // Sony pads report Options as 9, where an Xbox pad has its left stick click,
 // so the first joystick's name decides. -1: no pad.
 inline int bunkerPadButton() {
-    int fd=open("/dev/input/js0",O_RDONLY|O_NONBLOCK|O_CLOEXEC);
+    int fd=open(linux_pad::devicePath().c_str(),O_RDONLY|O_NONBLOCK|O_CLOEXEC);
     if (fd<0) return -1;
     char name[128]{};
     if (ioctl(fd,JSIOCGNAME(sizeof name-1),name)<0) name[0]=0;
     close(fd);
-    std::string_view pad(name);
-    for (auto sony:{"Sony","DualSense","DualShock","Wireless Controller"})
-        if (pad.find(sony)!=pad.npos) return 9;
-    return 6;
+    return pad_bunker_button(name);
 }
 
 class LinuxDesktopInput {
@@ -30,20 +32,42 @@ class LinuxDesktopInput {
     using Point=bunker::desktop_touch::Point;
     using Touch=bunker::desktop_touch::Touch;
     int (*frame)()=nullptr,(*count)()=nullptr,(*width)()=nullptr,(*height)()=nullptr;
-    float (*delta)()=nullptr;
-    void (*position)(float *)=nullptr,(*touch)(int,Touch *)=nullptr;
-    uint8_t (*held)(int)=nullptr,(*down)(int)=nullptr,(*up)(int)=nullptr,(*key)(int)=nullptr,(*keyDown)(int)=nullptr;
+    float (*delta)()=nullptr,(*dpi)()=nullptr;
+    void (*position)(float *)=nullptr,(*touch)(int,Touch *)=nullptr,(*scrollDelta)(float *)=nullptr;
+    uint8_t (*held)(int)=nullptr,(*down)(int)=nullptr,(*up)(int)=nullptr,(*key)(int)=nullptr,(*keyDown)(int)=nullptr,(*keyUp)(int)=nullptr;
     uint8_t (*focus)()=nullptr;
     int lastFrame=-1,physical=0,previousWidth=0,previousHeight=0;
     bool mirroredMouse=false;
-    Contact pointer,movement;
+    // The mouse, the controller's A at its ring, and the movement stick (keys, left stick, D-pad).
+    Contact pointer,padPointer,movement;
     BunkerViewPort *view=nullptr;
     bool chordHeld=false,covered=false;
     int padButton=-1,padChecked=0,screenSent=0;
+    bool padBack=false,lastBack=false,walkTurn=false;
+    int ring[3]{-1,-1,0};
+    const bool trace=std::getenv("REINCOMP_TRACE_DESKTOP_INPUT")!=nullptr;
+
+    static double seconds() {
+        timespec t{};
+        clock_gettime(CLOCK_MONOTONIC,&t);
+        return double(t.tv_sec)+t.tv_nsec/1e9;
+    }
+    void log(const char *format,...) const __attribute__((format(printf,2,3))) {
+        if (!trace) return;
+        if (auto file=std::fopen("desktop-input.log","a")) {
+            va_list args;
+            va_start(args,format);
+            std::fprintf(file,"frame=%d ",lastFrame);
+            std::vfprintf(file,format,args);
+            std::fputc('\n',file);
+            va_end(args);
+            std::fclose(file);
+        }
+    }
 
     // Ctrl+B, Xbox View and PlayStation Options open the Bunker over the game,
     // as on Windows. The window answers whether it now covers the game.
-    void bunker(int w,int h) {
+    void bunker(int w,int h,bool padHeld) {
         if (!view) return;
         const bool was=covered;
         covered=view->poll();
@@ -54,8 +78,9 @@ class LinuxDesktopInput {
         // A press shorter than a frame never shows as held, so the press itself counts too.
         auto pressed=[this](int code){ return keyDown && keyDown(code); };
         const bool control=key(306) || key(305) || pressed(306) || pressed(305);
+        // While the pane shows, the window reads the controller and closes the pane itself.
         const bool chord=(control && (key('b') || pressed('b'))) ||
-                         (padButton>=0 && (key(330+padButton) || pressed(330+padButton)));
+                         (padButton>=0 && (key(330+padButton) || pressed(330+padButton))) || (padHeld && !covered);
         if (chord && !chordHeld) view->send("toggle");
         if (!(was && !covered)) chordHeld=chord;
         // The window places the pane and the game's pages by Unity's size; it
@@ -63,6 +88,22 @@ class LinuxDesktopInput {
         if (--screenSent<0 || w!=previousWidth || h!=previousHeight) {
             screenSent=120;
             view->send("screen "+std::to_string(w)+" "+std::to_string(h));
+        }
+    }
+    // The controller's ring over the game, drawn by the window: Unity pixels from the top left.
+    void showRing(const play_controller::Output &out) {
+        const int next[3]{out.ringX,out.ringY,out.ringAlpha};
+        if (!view || (next[2]==0 && ring[2]==0) || (next[0]==ring[0] && next[1]==ring[1] && next[2]==ring[2])) return;
+        if (view->send("ring "+std::to_string(next[0])+" "+std::to_string(next[1])+" "+std::to_string(next[2])))
+            std::copy(next,next+3,ring);
+    }
+    // The finger number for a contact that begins now: the lowest one the others leave free.
+    static int fingerFor(const Contact &c,std::initializer_list<const Contact *> others) {
+        if (c.held) return c.touch.id;
+        for (int id=0;; ++id) {
+            bool used=false;
+            for (auto o:others) used|=(o->held || o->visible) && o->touch.id==id;
+            if (!used) return id;
         }
     }
 
@@ -75,31 +116,65 @@ class LinuxDesktopInput {
         const bool pressed=down(0),button=held(0),released=up(0);
         if (physical) mirroredMouse=true;
         else if (!button && !released) mirroredMouse=false;
-        float pos[3]{};
+        float pos[3]{},wheel[2]{};
         position(pos);
+        if (scrollDelta) scrollDelta(wheel);
         const Point at{pos[0],pos[1]};
         const float dt=delta();
         int w=width(),h=height();
-        bunker(w,h);
+        const double now=seconds();
+        const auto pad=joystick.read(now);
+        const bool focused=!focus || focus();
+        bunker(w,h,pad.connected && focused && pad.held[linux_pad::Bunker]);
         if (onFrame) onFrame();
         // A pane over the game takes the pointer and the keys the game would read.
-        bool inactive=(focus && !focus()) || covered;
-        const int mouseId=pointer.held ? pointer.touch.id : (movement.held && movement.touch.id==0 ? 1 : 0);
+        bool inactive=!focused || covered;
+
+        play_controller::Frame f;
+        f.now=now; f.frame=current; f.dt=dt; f.w=w; f.h=h; f.focused=focused;
+        // A page of the game's own (a notice) also lies over it: the controller is not for the game under it.
+        f.covered=covered || (pageCovers && pageCovers(w,h));
+        f.mouse=at; f.wheel=wheel[1];
+        f.mouseUsed=pressed || button || released || wheel[0] || wheel[1];
+        f.key=[this](int code){ return key(code) || (keyDown && keyDown(code)); };
+        const auto out=play.frame(f,pad);
+        lastBack=padBack; padBack=out.back;
+        showRing(out);
+
+        const int mouseId=fingerFor(pointer,{&padPointer,&movement});
         pointer.sample(mouseId,pressed,button,released,inactive || mirroredMouse,at,at,dt);
+        const int padId=fingerFor(padPointer,{&pointer,&movement});
+        padPointer.sample(padId,false,out.tap,false,out.cancelTap || physical,out.at,out.at,dt);
+        if (padPointer.visible && padPointer.touch.phase!=bunker::desktop_touch::Stationary)
+            log("controller phase=%d position=%.1f,%.1f surface=%d,%d",int(padPointer.touch.phase),out.at.x,out.at.y,w,h);
+
         bunker::windows::keyboard_touch::Stick stick;
-        stick.Set('W',key('w') || key(273)); stick.Set('S',key('s') || key(274));
-        stick.Set('A',key('a') || key(276)); stick.Set('D',key('d') || key(275));
+        stick.Set('W',key('w') || key(273) || out.up); stick.Set('S',key('s') || key(274) || out.down);
+        stick.Set('A',key('a') || key(276) || out.left); stick.Set('D',key('d') || key(275) || out.right);
         auto target=stick.Target(w,h);
-        Point origin{target.origin_x,h-target.origin_y}, to{target.x,h-target.y};
-        if (movement.held && target.active) {
+        Point origin{target.origin_x,h-target.origin_y};
+        const float radius=std::fmin(w,h)*.15f;
+        Point to=target.active ? Point{target.x,h-target.y} : Point{origin.x+out.stick.x*radius,origin.y+out.stick.y*radius};
+        const bool moving=target.active || out.stick.x || out.stick.y;
+        // Walking (L3): the push stays short enough for the game to read a walk.
+        const bool walking=out.walking && (to.x!=origin.x || to.y!=origin.y);
+        if (walking) pad_walk_limit(origin.x,origin.y,&to.x,&to.y,pad_walk_radius(dpi ? dpi() : 0.f));
+        if (movement.held && moving) {
             auto next=bunker::windows::keyboard_touch::Step(movement.touch.position.x,movement.touch.position.y,
                                                           to.x,to.y,h*std::fmin(dt,.05f)*2.4f);
             to={next.first,next.second};
         }
         bool resized=previousWidth!=w || previousHeight!=h;
         previousWidth=w; previousHeight=h;
-        const int stickId=movement.held ? movement.touch.id : (pointer.visible && pointer.touch.id==0 ? 1 : 0);
-        movement.sample(stickId,false,target.active,false,inactive || physical || resized,origin,to,dt);
+        const int stickId=fingerFor(movement,{&pointer,&padPointer});
+        movement.sample(stickId,false,moving,false,inactive || physical || resized,origin,to,dt);
+        if (movement.visible && movement.touch.phase!=bunker::desktop_touch::Stationary && movement.touch.phase!=bunker::desktop_touch::Moved)
+            log("movement phase=%d position=%.0f,%.0f",int(movement.touch.phase),movement.touch.position.x,movement.touch.position.y);
+        // Walking keeps a change of direction at walking pace, while only the movement finger is down.
+        const bool turn=walking && movement.held && !physical && !pointer.held && !padPointer.held;
+        if (turn!=walkTurn && play.core.walk) play.core.walk(turn);
+        walkTurn=turn;
+        if (onPadFrame) onPadFrame(out.coreCovered);
     }
     std::function<void(State &)> button(uint8_t (*&read)(int)) {
         return [this,&read](State &s){
@@ -107,23 +182,52 @@ class LinuxDesktopInput {
             s.gpr.x0.qword=covered ? 0 : read(static_cast<int32_t>(s.gpr.x0.dword));
         };
     }
+    // B is the game's Back, as Escape is: held, pressed this frame or let go this frame.
+    std::function<void(State &)> escape(uint8_t (*&read)(int),int edge) {
+        return [this,&read,edge](State &s){
+            sample();
+            const int code=static_cast<int32_t>(s.gpr.x0.dword);
+            if (code==27) {
+                const bool pad=edge==0 ? padBack : edge==1 ? padBack && !lastBack : !padBack && lastBack;
+                // The Escape key is held from the game until the game side says whether it closed an item's pop-up.
+                const int key=play.escape(edge,lastFrame,seconds());
+                if (pad || key>=0) {
+                    s.gpr.x0.qword=pad || key>0;
+                    return;
+                }
+            }
+            s.gpr.x0.qword=read ? read(code) : 0;
+        };
+    }
 public:
     std::function<int()> padSource=bunkerPadButton;
     std::function<void()> onFrame;  // After the window has been polled, once a frame.
+    // Once a frame after the input: the core's frame (controller_actions.c), told whether play is covered.
+    std::function<void(bool)> onPadFrame;
+    // Whether one of the game's own pages lies over the middle of a W x H screen.
+    std::function<bool(int,int)> pageCovers;
+    linux_pad::Joystick joystick;
+    play_controller::Controller play;
+    LinuxDesktopInput() {
+        if (const char *data=std::getenv("REINCOMP_PLAYER_DATA")) play.settingsPath=std::string(data)+"/pods/controller.conf";
+    }
     void attach(BunkerViewPort *port) { view=port; }
     bool bunkerCovers() const { return covered; }
     std::function<void(State &)> bind(std::string_view name,void *fn) {
         if (name=="UnityEngine.Time::get_frameCount") frame=reinterpret_cast<decltype(frame)>(fn);
         else if (name=="UnityEngine.Screen::get_width") width=reinterpret_cast<decltype(width)>(fn);
         else if (name=="UnityEngine.Screen::get_height") height=reinterpret_cast<decltype(height)>(fn);
+        else if (name=="UnityEngine.Screen::get_dpi") dpi=reinterpret_cast<decltype(dpi)>(fn);
         else if (name=="UnityEngine.Time::get_unscaledDeltaTime") delta=reinterpret_cast<decltype(delta)>(fn);
         else if (name=="UnityEngine.Input::get_mousePosition_Injected") position=reinterpret_cast<decltype(position)>(fn);
+        else if (name=="UnityEngine.Input::get_mouseScrollDelta_Injected") scrollDelta=reinterpret_cast<decltype(scrollDelta)>(fn);
         // Unity's own UI reads the mouse directly; under the pane it must see no button.
         else if (name=="UnityEngine.Input::GetMouseButton") { held=reinterpret_cast<decltype(held)>(fn); return button(held); }
         else if (name=="UnityEngine.Input::GetMouseButtonDown") { down=reinterpret_cast<decltype(down)>(fn); return button(down); }
         else if (name=="UnityEngine.Input::GetMouseButtonUp") { up=reinterpret_cast<decltype(up)>(fn); return button(up); }
-        else if (name=="UnityEngine.Input::GetKeyInt") key=reinterpret_cast<decltype(key)>(fn);
-        else if (name=="UnityEngine.Input::GetKeyDownInt") keyDown=reinterpret_cast<decltype(keyDown)>(fn);
+        else if (name=="UnityEngine.Input::GetKeyInt") { key=reinterpret_cast<decltype(key)>(fn); return escape(key,0); }
+        else if (name=="UnityEngine.Input::GetKeyDownInt") { keyDown=reinterpret_cast<decltype(keyDown)>(fn); return escape(keyDown,1); }
+        else if (name=="UnityEngine.Input::GetKeyUpInt") { keyUp=reinterpret_cast<decltype(keyUp)>(fn); return escape(keyUp,2); }
         else if (name=="UnityEngine.Application::get_isFocused") focus=reinterpret_cast<decltype(focus)>(fn);
         else if (name=="UnityEngine.Input::get_touchSupported") return [](State &s){s.gpr.x0.qword=1;};
         else if (name=="UnityEngine.Input::get_touchCount") {
@@ -132,7 +236,7 @@ public:
                 sample();
                 // Only the original field gesture collector should see the stick.
                 bool field=s.gpr.x30.qword==0x827da4f0;
-                s.gpr.x0.qword=physical+(!physical && pointer.visible)+(field && !physical && movement.visible);
+                s.gpr.x0.qword=physical+(!physical && pointer.visible)+(!physical && padPointer.visible)+(field && !physical && movement.visible);
             };
         } else if (name=="UnityEngine.Input::GetTouch_Injected") {
             touch=reinterpret_cast<decltype(touch)>(fn);
@@ -141,7 +245,8 @@ public:
                 int index=static_cast<int32_t>(s.gpr.x0.dword);
                 auto out=reinterpret_cast<Touch *>(s.gpr.x1.qword);
                 if (!physical && index>=0) {
-                    for (const Contact *c:{&pointer,&movement}) {
+                    // The movement-only contact is last, so both views give the others the same indices.
+                    for (const Contact *c:{&pointer,&padPointer,&movement}) {
                         if (c->visible && index--==0) { *out=c->touch; return; }
                     }
                 }

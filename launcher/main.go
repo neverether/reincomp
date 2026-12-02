@@ -754,9 +754,14 @@ func servePods(root, pods, data, assets, token, url, state string, session *play
 	if _, e := os.Stat(services); e != nil {
 		services = filepath.Join(pods, "app", "desktop_runtime.py")
 	}
-	run := l.podsPython(services,
-		"--data", filepath.Join(data, l.serverLeaf), "--assets", assets, "--tools", filepath.Join(data, "pods"),
-		"--control", url, "--original-master", master)
+	args := []string{"--data", filepath.Join(data, l.serverLeaf), "--assets", assets, "--tools", filepath.Join(data, "pods"),
+		"--control", url, "--original-master", master}
+	if l.linux {
+		// The Linux player has the controller's direct buttons and keys: Pod Programs shows
+		// its Controller page for Linux. (On Windows desktop_services.py says so itself.)
+		args = append(args, "--controller", "linux")
+	}
+	run := l.podsPython(services, args...)
 	hideHelperWindow(run)
 	run.Dir = filepath.Join(pods, "app")
 	run.Env = append(os.Environ(), "BUNKER_CONTROL_TOKEN="+token)

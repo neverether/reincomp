@@ -48,6 +48,7 @@ static struct {
     int screen_w, screen_h;
     GPtrArray *clients;
     guint held_key;
+    gboolean play_ring;  // the game's controller ring is showing (a `ring` line)
 } g;
 
 static void update(void);
@@ -321,7 +322,7 @@ static void update(void) {
     }
     if (!g.window || !g.viewable || (!pane && cairo_region_is_empty(region))) {
         gtk_widget_hide(g.overlay);
-        if (g.ring) gtk_widget_hide(g.ring);
+        if (g.ring && (!g.play_ring || !g.window || !g.viewable)) gtk_widget_hide(g.ring);
     } else {
         // A page is clicked and scrolled, never typed into: the game keeps the keyboard.
         gtk_window_set_accept_focus(GTK_WINDOW(g.overlay), pane);
@@ -641,6 +642,7 @@ static void pads_close(void) {
     pads.timer = 0;
     pads.cursor = (PadCursor){0};
     if (g.ring) gtk_widget_hide(g.ring);
+    g.play_ring = FALSE;
 }
 
 static gboolean pads_tick(gpointer unused) {
@@ -686,7 +688,30 @@ static gboolean pads_tick(gpointer unused) {
     return G_SOURCE_CONTINUE;
 }
 
+// During play the game reads the controller and says where its ring is (Unity
+// screen pixels from the top left) and how opaque (0 hides it). Under the pane
+// the pane's own ring is the one shown.
+static void play_ring(int x, int y, int alpha) {
+    if (g.pane && g.pane->visible) return;
+    g.play_ring = alpha > 0 && g.window && g.viewable;
+    if (!g.play_ring) {
+        if (g.ring) gtk_widget_hide(g.ring);
+        return;
+    }
+    const int s = scale(), width = MAX(1, g.gw / s), height = MAX(1, g.gh / s);
+    const int sw = g.screen_w > 0 ? g.screen_w : width, sh = g.screen_h > 0 ? g.screen_h : height;
+    show_ring((int)((double)x * width / sw + .5), (int)((double)y * height / sh + .5));
+    // Drawn faded where a compositor blends windows; elsewhere whole until it hides.
+    gtk_widget_set_opacity(g.ring, MIN(alpha, 255) / 255.0);
+}
+
 static void pads_open(void) {
+    // The game's ring gives way to the pane's.
+    g.play_ring = FALSE;
+    if (g.ring) {
+        gtk_widget_hide(g.ring);
+        gtk_widget_set_opacity(g.ring, 1);
+    }
     if (pads.timer) return;
     pads.last = pads.looked = g_get_monotonic_time();
     pads_look();
@@ -701,6 +726,10 @@ static void game_line(const char *line) {
         int w = 0, h = 0;
         if (sscanf(line + 7, "%d %d", &w, &h) == 2 && w > 0 && h > 0) {g.screen_w = w; g.screen_h = h;}
     } else if (g_str_has_prefix(line, "page ")) page_command(line + 5);
+    else if (g_str_has_prefix(line, "ring ")) {
+        int x = 0, y = 0, alpha = 0;
+        if (sscanf(line + 5, "%d %d %d", &x, &y, &alpha) == 3) play_ring(x, y, alpha);
+    }
     // "pad …" was the game passing its controller on. The window reads the controller itself.
 }
 

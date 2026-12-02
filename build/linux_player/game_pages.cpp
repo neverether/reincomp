@@ -40,6 +40,10 @@ P javaClass;  // The AndroidJavaClass object the static constructor made and nev
 struct Status { std::string url; bool back=false, forward=false; };
 std::map<std::string,Status> pages;
 std::map<std::string,float> alpha;
+// Where each page stands and whether it shows, in Unity screen pixels: a shown
+// page over the middle of the screen covers the game for the controller.
+struct Place { int x=0, y=0, w=0, h=0; bool shown=false; };
+std::map<std::string,Place> places;
 
 std::string utf8(P value) {
     std::string out;
@@ -117,10 +121,14 @@ struct Answer { bool flag=false; float number=0; std::string text; };
 Answer call(const std::string &method,const Arguments &a) {
     Answer answer;
     const auto id=a.text(0);
-    if (method=="init" || method=="setFrame") post(method=="init" ? "init" : "frame",id,{},{},a.integer(1),a.integer(2),a.integer(3),a.integer(4));
-    else if (method=="setSize") post("size",id,{},{},0,0,a.integer(1),a.integer(2));
-    else if (method=="setPosition") post("position",id,{},{},a.integer(1),a.integer(2));
-    else if (method=="destroy") { pages.erase(id); alpha.erase(id); post("destroy",id); }
+    if (method=="init" || method=="setFrame") {
+        auto &p=places[id];
+        p.x=a.integer(1); p.y=a.integer(2); p.w=a.integer(3); p.h=a.integer(4);
+        post(method=="init" ? "init" : "frame",id,{},{},a.integer(1),a.integer(2),a.integer(3),a.integer(4));
+    }
+    else if (method=="setSize") { places[id].w=a.integer(1); places[id].h=a.integer(2); post("size",id,{},{},0,0,a.integer(1),a.integer(2)); }
+    else if (method=="setPosition") { places[id].x=a.integer(1); places[id].y=a.integer(2); post("position",id,{},{},a.integer(1),a.integer(2)); }
+    else if (method=="destroy") { pages.erase(id); alpha.erase(id); places.erase(id); post("destroy",id); }
     else if (method=="load") {
         auto url=a.text(1);
         bunker::ports::routeAssetUrl(url,8080+*portOffset);
@@ -132,9 +140,9 @@ Answer call(const std::string &method,const Arguments &a) {
     else if (method=="cleanCache") post("clearcache",id);
     else if (method=="show" || method=="hide") {
         // (name, fade, edge, duration, identifier): whether a transition started; the window reports its end.
-        if (!id.empty()) { post(method.c_str(),id,a.text(4)); answer.flag=true; }
+        if (!id.empty()) { places[id].shown=method=="show"; post(method.c_str(),id,a.text(4)); answer.flag=true; }
     }
-    else if (method=="showWebViewDialog") post(a.flag(1) ? "show" : "hide",id);
+    else if (method=="showWebViewDialog") { places[id].shown=a.flag(1); post(a.flag(1) ? "show" : "hide",id); }
     else if (method=="setHeaderField") post("header",id,a.text(1),a.text(2));
     else if (method=="setOpenLinksInExternalBrowser") post("externallinks",id,{},{},a.flag(1));
     else if (method=="setBackgroundColor") post("background",id,{},{},channel(a.real(1)),channel(a.real(2)),channel(a.real(3)),channel(a.real(4)));
@@ -227,4 +235,15 @@ std::function<void(State &)> bindLinuxGamePages(std::string_view name,void *fn) 
         if (s.gpr.x30.qword==0x8371a1ec) trace("platform read by the static constructor");
         s.gpr.x0.qword=s.gpr.x30.qword==0x8371a1ec ? 11 : uint32_t(read());
     };
+}
+
+// Whether one of the game's pages shows over the middle of a W x H screen. The
+// pane is the window's to report; this is the game's pages (a notice, help).
+bool linuxGamePageCovers(int w,int h) {
+    for (const auto &[id,p]:places) {
+        auto it=alpha.find(id);
+        if (!p.shown || (it!=alpha.end() && it->second<=0)) continue;
+        if (p.x<=w/2 && w/2<p.x+p.w && p.y<=h/2 && h/2<p.y+p.h) return true;
+    }
+    return false;
 }

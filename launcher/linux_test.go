@@ -334,7 +334,8 @@ i=0; while [ ! -f "$out/release-player" ] && [ $i -lt 40 ]; do sleep 0.25; i=$((
 	}
 	pods := read("pods-args")
 	for _, want := range []string{filepath.Join(runtimeDir, "tools", "run_pods.py") + " " + filepath.Join(l.pods, "app", "desktop_runtime.py"),
-		"--data " + l.serverData(), "--assets " + l.assets, "--tools " + filepath.Join(l.data, "pods"), "--control http://127.0.0.1:1"} {
+		"--data " + l.serverData(), "--assets " + l.assets, "--tools " + filepath.Join(l.data, "pods"), "--control http://127.0.0.1:1",
+		"--controller linux"} {
 		if !strings.Contains(pods, want) {
 			t.Fatalf("Pod Programs arguments %q lack %q", pods, want)
 		}

@@ -133,7 +133,7 @@ def first_scene_scripts(arm):
     return {BIAS + pc for pc in relocated_pointers(arm, slots).values() if pc}
 
 
-def build(image_path, unity, tools, out, heads, jobs, scratch=None):
+def build(image_path, unity, tools, out, heads, jobs, scratch=None, bunker=None, trace=False):
     if jobs < 1:
         raise ValueError("--jobs must be positive")
     image = image_path.read_bytes()
@@ -232,7 +232,8 @@ def build(image_path, unity, tools, out, heads, jobs, scratch=None):
     generate("exports.map", "{ global: " + "; ".join(names) + "; local: *; };\n")
     build_dir = out / "cmake"
     subprocess.run(["cmake", "-S", Path(__file__).resolve().parent, "-B", build_dir,
-                    "-DGENERATED=" + str(out)], check=True)
+                    "-DGENERATED=" + str(out), "-DBUNKER=" + str(Path(bunker).resolve()),
+                    "-DBUNKER_PAD_TRACE=" + ("ON" if trace else "OFF")], check=True)
     subprocess.run(["cmake", "--build", build_dir, "--parallel", str(jobs)], check=True)
     target = out / "GameAssembly.so"
     pending = out / "GameAssembly.so.tmp"
@@ -248,6 +249,8 @@ if __name__ == "__main__":
     parser.add_argument("--heads", type=Path, help="original guest entry addresses to compile (default: VM bootstrap)")
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument("--scratch", type=Path, help="store temporary LLVM IR and the shared input image on a fast local filesystem")
+    parser.add_argument("--bunker", type=Path, required=True, help="the pinned Bunker checkout, for its controller code")
+    parser.add_argument("--pad-trace", action="store_true", help="a verification build: the controller code logs to bunker-pad.log")
     args = parser.parse_args()
     import fcntl
     out = args.out.resolve()
@@ -257,4 +260,4 @@ if __name__ == "__main__":
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             parser.exit(1, f"Another Linux assembly build is using {out}\n")
-        build(args.lib, args.unity, args.toolchain.resolve(), out, args.heads, args.jobs, args.scratch)
+        build(args.lib, args.unity, args.toolchain.resolve(), out, args.heads, args.jobs, args.scratch, args.bunker, args.pad_trace)

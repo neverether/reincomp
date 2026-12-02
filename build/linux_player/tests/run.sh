@@ -1,0 +1,12 @@
+#!/bin/sh
+# The Linux player's controller tests, on Linux:
+#   build/linux_player/tests/run.sh BUNKER
+# BUNKER is the pinned Bunker checkout (its controller_rules.c is part of the player).
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+core=${1:?usage: run.sh BUNKER}/android/app/src/main/cpp
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+gcc -std=gnu11 -Wall -Wextra -c "$core/controller_rules.c" -o "$out/rules.o"
+g++ -std=c++17 -Wall -Wextra -I"$core" "$here/test_play_controller.cpp" "$out/rules.o" -o "$out/test" -lm
+"$out/test"
