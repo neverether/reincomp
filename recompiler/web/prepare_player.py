@@ -40,9 +40,13 @@ def prepare(args):
                 icons[width] = path
                 placeholders[width] = hashlib.shake_256(path.encode()).digest(len(png))
         members = {}
-        for name in ('EngineCalls.dll','GameAssembly.dll','Fsr31.dll','amd_fidelityfx_vk.dll',
-                     'grpc_csharp_ext.x64.dll','FirebaseCppApp-9_6_0.dll'):
+        for name in ('EngineCalls.dll','GameAssembly.dll','Fsr31.dll','amd_fidelityfx_loader_vk.dll',
+                     'amd_fidelityfx_upscaler_vk.dll','grpc_csharp_ext.x64.dll','FirebaseCppApp-9_6_0.dll'):
             members['game/'+name] = args.release/'game'/name
+        # A release built without a Visual Studio prompt has no DLSS.
+        for name in ('DlssBridge.dll','nvngx_dlss.dll'):
+            if (args.release/'game'/name).is_file():
+                members['game/'+name] = args.release/'game'/name
         if args.adapter:
             members['game/GameAssembly.dll'] = args.adapter
         for directory in ('licenses','pods','game/angle'):

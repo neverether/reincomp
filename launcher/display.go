@@ -19,7 +19,7 @@ type displaySettings struct {
 	windowMode             string
 	nativeResolution       bool
 	nativeSizeUnknown      bool
-	fsr31                  bool
+	upscaler               string // "", "fsr31", "fsr4" or "dlss"
 	fsrQuality, sharpness  int
 }
 
@@ -81,7 +81,7 @@ func desktopDisplay(conf, fps, size string, mode func() (int, int, int)) display
 	}
 	return displaySettings{fps: fps, size: size, textureSkip: map[string]string{"half": "1", "quarter": "2"}[settings["textures"]],
 		effectsOff: effectsOff, idle: settings["idle"] == "on", windowMode: windowMode, nativeResolution: nativeResolution,
-		nativeSizeUnknown: nativeResolution && (width == 0 || height == 0), fsr31: settings["upscale"] == "fsr31",
+		nativeSizeUnknown: nativeResolution && (width == 0 || height == 0), upscaler: map[string]string{"fsr31": "fsr31", "fsr4": "fsr4", "dlss": "dlss"}[settings["upscale"]],
 		fsrQuality: integer("fsr_quality", 1, 4), sharpness: integer("fsr_sharpness", 20, 100)}
 }
 
@@ -153,8 +153,9 @@ func desktopCommand(game, root, data string, display displaySettings, windowSize
 		}
 		cmd.Env = append(cmd.Env, "REINCOMP_EXCLUSIVE_SIZE="+size)
 	}
-	if display.fsr31 {
-		cmd.Env = append(cmd.Env, "REINCOMP_FSR31=1", "REINCOMP_FSR_QUALITY="+strconv.Itoa(display.fsrQuality),
+	if display.upscaler != "" {
+		// REINCOMP_FSR31 loads the upscaler plugin; REINCOMP_UPSCALER picks FSR 3.1, FSR 4 or DLSS in it.
+		cmd.Env = append(cmd.Env, "REINCOMP_FSR31=1", "REINCOMP_UPSCALER="+display.upscaler, "REINCOMP_FSR_QUALITY="+strconv.Itoa(display.fsrQuality),
 			"REINCOMP_FSR_SHARPNESS="+strconv.Itoa(display.sharpness))
 	}
 	return cmd, nil

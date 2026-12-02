@@ -3,6 +3,10 @@
 What changed, newest first, by date and area. A release's heading comes
 above the dated sections it holds.
 
+## Unreleased
+
+- Windows offers AMD FSR 4 and NVIDIA DLSS beside FSR 3.1 on Bunker's Display page. FSR comes from AMD's FSR SDK 2.4.0 Vulkan runtime: FSR 4.1.2 on Radeon RX 6000 cards and newer, FSR 3.1.6 elsewhere. DLSS 310.9.16 runs on GeForce RTX cards through a small MSVC-built bridge to NVIDIA's NGX library. A choice the GPU cannot run falls back to FSR 3.1, and `fsr31.log` names the upscaler in use. DLSS and the FSR 3.1 fallback were tested in a 3D field on an RTX 4090; FSR 4 itself has not been run on a Radeon card yet.
+
 ## 0.5.5 (2026-12-01)
 
 - Windows and Linux now include Bunker 1.13.0. Pod Programs adds the Mission Editor, story character and costume selection, and desktop portraits for Deck Builder and the character chooser.

@@ -24,18 +24,24 @@
     {% if upscalers|length > 1 %}
     {{ choice("upscale", "pods.display.upscaling", upscalers) }}
     {% set modes = ["Native AA", "Quality", "Balanced", "Performance", "Ultra Performance"] %}
-    <div id="fsr-controls"{% if settings.upscale != "fsr31" %} hidden{% endif %}>
-      <div class="setting"><label for="fsr-quality">FSR quality</label>
+    <div id="fsr-controls"{% if settings.upscale == "off" %} hidden{% endif %}>
+      <p id="upscale-note">FSR 4 runs on Radeon RX 6000 cards and newer, and DLSS on GeForce RTX cards. On other GPUs they use FSR 3.1.</p>
+      <div class="setting"><label for="fsr-quality">Quality</label>
         <input type="range" name="fsr_quality" id="fsr-quality" min="0" max="4" step="1" value="{{ settings.fsr_quality }}">
         <output for="fsr-quality">{{ modes[settings.fsr_quality] }}</output></div>
-      <div class="setting"><label for="fsr-sharpness">Sharpening</label>
+      <div class="setting" id="fsr-sharpening"{% if settings.upscale == "dlss" %} hidden{% endif %}><label for="fsr-sharpness">Sharpening</label>
         <input type="range" name="fsr_sharpness" id="fsr-sharpness" min="0" max="100" value="{{ settings.fsr_sharpness }}">
         <output for="fsr-sharpness">{{ settings.fsr_sharpness }}%</output></div>
     </div>
     <script>
       (() => {
         const mode = document.getElementById("upscale");
-        mode.addEventListener("change", () => document.getElementById("fsr-controls").hidden = mode.value !== "fsr31");
+        const show = () => {
+          document.getElementById("fsr-controls").hidden = mode.value === "off";
+          // DLSS has no sharpening setting.
+          document.getElementById("fsr-sharpening").hidden = mode.value === "dlss";
+        };
+        mode.addEventListener("change", show);
         const labels = {{ modes|tojson }};
         for (const id of ["fsr-quality", "fsr-sharpness"]) {
           const slider = document.getElementById(id);

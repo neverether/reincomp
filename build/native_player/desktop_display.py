@@ -22,10 +22,14 @@ def install(control, token):
     display.RESOLUTIONS = [
         ("default", "1600 × 900"), *[(str(edge), f"{edge}p") for edge in (540, 640, 720, 900, 1080, 1440, 2160)],
         ("native", "pods.display.option.res_native")]
-    available = Path(__file__).with_name("Fsr31.dll").is_file() and Path(__file__).with_name("amd_fidelityfx_vk.dll").is_file()
+    def present(*names):
+        return all(Path(__file__).with_name(name).is_file() for name in names)
+    fsr = present("Fsr31.dll", "amd_fidelityfx_loader_vk.dll", "amd_fidelityfx_upscaler_vk.dll")
     display.UPSCALE = [("off", "pods.display.option.upscale_off")]
-    if available:
-        display.UPSCALE.append(("fsr31", "AMD FidelityFX Super Resolution 3.1"))
+    if fsr:
+        display.UPSCALE += [("fsr31", "AMD FSR 3.1"), ("fsr4", "AMD FSR 4")]
+        if present("DlssBridge.dll", "nvngx_dlss.dll"):
+            display.UPSCALE.append(("dlss", "NVIDIA DLSS"))
     router = APIRouter()
 
     def settings():

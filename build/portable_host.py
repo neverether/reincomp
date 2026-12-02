@@ -83,7 +83,9 @@ def read_parts(directory):
 
 def dependencies(windows, release):
     """Extract only the redistributable vendor files, licenses and upstream Pod Programs."""
-    vendor = {'game/FirebaseCppApp-9_6_0.dll','game/grpc_csharp_ext.x64.dll','game/amd_fidelityfx_vk.dll'}
+    vendor = {'game/FirebaseCppApp-9_6_0.dll','game/grpc_csharp_ext.x64.dll','game/amd_fidelityfx_vk.dll',
+              'game/amd_fidelityfx_loader_vk.dll','game/amd_fidelityfx_upscaler_vk.dll','game/nvngx_dlss.dll',
+              'game/DlssBridge.dll'}
     with read_parts(windows) as zip_file:
         for name in zip_file.namelist():
             if not (name in vendor or name.startswith(('licenses/','game/angle/','pods/'))):

@@ -250,6 +250,16 @@ master in memory so that Pod Programs can replace the file while the server
 is paused. With `--unpinned-server`, the supplied executable is used for both
 import and gameplay.
 
+**Upscalers.** The build downloads AMD's FSR Vulkan loader and upscaler
+(FSR 3.1 and FSR 4) and NVIDIA's `nvngx_dlss.dll` at the revisions in
+`release.lock.json`; `--upscalers <folder>` supplies them instead. DLSS also
+needs `DlssBridge.dll`, which links NVIDIA's MSVC-only NGX library. In a Visual
+Studio x64 developer prompt the build makes it with `build/dlss_bridge.py`,
+which fetches the pinned NGX headers and library from NVIDIA's DLSS SDK.
+Without that prompt, put a `DlssBridge.dll` from a release in the
+`--upscalers` folder, or the build leaves DLSS out and the Display page offers
+only FSR.
+
 A pack is made from the game's own code. Keep it, and anything built from it,
 out of this repository.
 

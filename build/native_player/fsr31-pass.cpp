@@ -66,8 +66,7 @@ struct Pass {
     GLuint fb{}, program{}, sampler{}, vao{};
     void init(const SceneFrame& frame,uint32_t w,uint32_t h){
         width=w;height=h;outW=frame.width;outH=frame.height;
-        const auto lib=std::filesystem::path(_wgetenv(L"REINCOMP_INSTALL_ROOT"))/L"game/amd_fidelityfx_vk.dll";
-        bridge.open(lib.c_str(),width,height,outW,outH,frame.reversed);
+        bridge.open(requestedChoice(),width,height,outW,outH,frame.reversed);
         auto& g=gl();g.framebuffers(1,&fb);
         g.attach(fb,GL_COLOR_ATTACHMENT0,bridge.texture(Interop::Depth),0);
         g.attach(fb,GL_COLOR_ATTACHMENT1,bridge.texture(Interop::Motion),0);
@@ -101,7 +100,7 @@ struct Pass {
         GLint ok=0;g.programInfo(program,GL_LINK_STATUS,&ok);if(!ok)throw std::runtime_error("could not link FSR depth and motion pass");
         g.arrays(1,&vao);g.samplers(1,&sampler);g.samplerParam(sampler,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
         g.samplerParam(sampler,GL_TEXTURE_MAG_FILTER,GL_NEAREST);g.samplerParam(sampler,GL_TEXTURE_COMPARE_MODE,GL_NONE);
-        status("AMD FSR 3.1 ready: %ux%u -> %ux%u",width,height,outW,outH);
+        status("%s ready: %ux%u -> %ux%u",bridge.upscaler().name().c_str(),width,height,outW,outH);
     }
     ~Pass(){
         if(fb)gl().deleteFramebuffers(1,&fb);
