@@ -1,5 +1,6 @@
 #define VK_USE_PLATFORM_WIN32_KHR
 #include "fsr31-interop.h"
+#include <algorithm>
 #include <array>
 #include <cstring>
 #include <stdexcept>
@@ -47,8 +48,21 @@ void Interop::selectDevice() {
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
     app.pApplicationName = "Nier Reincarnation";
     app.apiVersion = VK_API_VERSION_1_2;
+    // DLSS names the extensions it needs before the instance exists.
+    std::vector<std::string> instanceWanted, deviceWanted;
+    Upscaler::extensions(choice_, instanceWanted, deviceWanted);
+    uint32_t available = 0;
+    vkEnumerateInstanceExtensionProperties(nullptr, &available, nullptr);
+    std::vector<VkExtensionProperties> instanceHas(available);
+    vkEnumerateInstanceExtensionProperties(nullptr, &available, instanceHas.data());
+    std::vector<const char*> instanceExtensions;
+    for (const auto& name : instanceWanted)
+        if (std::any_of(instanceHas.begin(), instanceHas.end(), [&](const auto& e){ return name == e.extensionName; }))
+            instanceExtensions.push_back(name.c_str());
     VkInstanceCreateInfo info{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
     info.pApplicationInfo = &app;
+    info.enabledExtensionCount = uint32_t(instanceExtensions.size());
+    info.ppEnabledExtensionNames = instanceExtensions.data();
     vkCheck(vkCreateInstance(&info, nullptr, &instance_), "vkCreateInstance");
     uint32_t count = 0;
     vkCheck(vkEnumeratePhysicalDevices(instance_, &count, nullptr), "enumerate GPUs");
@@ -76,11 +90,20 @@ void Interop::selectDevice() {
     vkGetPhysicalDeviceFeatures2(gpu_, &features);
     // The 3.1 provider resolves the KHR spellings even on devices where these
     // commands are already part of Vulkan 1.1.
-    const char *extensions[] = {VK_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME, VK_KHR_EXTERNAL_SEMAPHORE_WIN32_EXTENSION_NAME,
+    std::vector<const char*> extensions = {VK_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME, VK_KHR_EXTERNAL_SEMAPHORE_WIN32_EXTENSION_NAME,
         VK_KHR_GET_MEMORY_REQUIREMENTS_2_EXTENSION_NAME, VK_KHR_DEDICATED_ALLOCATION_EXTENSION_NAME, VK_KHR_BIND_MEMORY_2_EXTENSION_NAME};
+    vkEnumerateDeviceExtensionProperties(gpu_, nullptr, &available, nullptr);
+    std::vector<VkExtensionProperties> deviceHas(available);
+    vkEnumerateDeviceExtensionProperties(gpu_, nullptr, &available, deviceHas.data());
+    for (const auto& name : deviceWanted) {
+        if (std::any_of(extensions.begin(), extensions.end(), [&](const char *e){ return name == e; })) continue;
+        if (std::any_of(deviceHas.begin(), deviceHas.end(), [&](const auto& e){ return name == e.extensionName; }))
+            extensions.push_back(name.c_str());
+        else status("The GPU lacks %s, which DLSS asks for", name.c_str());
+    }
     VkDeviceCreateInfo device{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     device.pQueueCreateInfos = &q; device.queueCreateInfoCount = 1; device.pNext = &features;
-    device.ppEnabledExtensionNames = extensions; device.enabledExtensionCount = uint32_t(std::size(extensions));
+    device.ppEnabledExtensionNames = extensions.data(); device.enabledExtensionCount = uint32_t(extensions.size());
     vkCheck(vkCreateDevice(gpu_, &device, nullptr, &device_), "create Vulkan interop device");
     vkGetDeviceQueue(device_, family_, 0, &queue_);
 }
@@ -110,6 +133,10 @@ void Interop::share(unsigned slot, uint32_t w, uint32_t h, VkFormat format, GLen
     VkMemoryAllocateInfo allocate{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, &exports, required.size, index};
     vkCheck(vkAllocateMemory(device_, &allocate, nullptr, &memory_[slot]), "allocate shared texture");
     vkCheck(vkBindImageMemory(device_, image.handle, memory_[slot], 0), "bind shared texture");
+    VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+    view.image = image.handle; view.viewType = VK_IMAGE_VIEW_TYPE_2D; view.format = format;
+    view.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    vkCheck(vkCreateImageView(device_, &view, nullptr, &image.view), "create shared texture view");
     const auto get = reinterpret_cast<PFN_vkGetMemoryWin32HandleKHR>(vkGetDeviceProcAddr(device_, "vkGetMemoryWin32HandleKHR"));
     VkMemoryGetWin32HandleInfoKHR hi{VK_STRUCTURE_TYPE_MEMORY_GET_WIN32_HANDLE_INFO_KHR, nullptr, memory_[slot], VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_BIT};
     HANDLE handle = nullptr;
@@ -128,8 +155,9 @@ void Interop::share(unsigned slot, uint32_t w, uint32_t h, VkFormat format, GLen
     glCheck("import frame texture");
 }
 
-void Interop::open(const wchar_t *runtime, uint32_t w, uint32_t h, uint32_t outW, uint32_t outH, bool reversed) {
+void Interop::open(Choice choice, uint32_t w, uint32_t h, uint32_t outW, uint32_t outH, bool reversed) {
     if (instance_) throw std::logic_error("FSR interop already opened");
+    choice_ = choice;
     selectDevice();
     VkCommandPoolCreateInfo pool{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, nullptr, VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, family_};
     vkCheck(vkCreateCommandPool(device_, &pool, nullptr, &pool_), "create FSR command pool");
@@ -156,9 +184,11 @@ void Interop::open(const wchar_t *runtime, uint32_t w, uint32_t h, uint32_t outW
     share(Depth,w,h,VK_FORMAT_R32_SFLOAT,GL_R32F);
     share(Motion,w,h,VK_FORMAT_R16G16_SFLOAT,GL_RG16F);
     share(Output,outW,outH,VK_FORMAT_R16G16B16A16_SFLOAT,GL_RGBA16F);
-    upscaler_.open(runtime, gpu_, device_, vkGetDeviceProcAddr, w, h, outW, outH, reversed);
     VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     vkCheck(vkBeginCommandBuffer(cmd_, &begin), "begin texture initialization");
+    // DLSS records the creation of its feature into this first submission.
+    upscaler_.open(choice, {instance_, gpu_, device_, vkGetInstanceProcAddr, vkGetDeviceProcAddr}, cmd_,
+                   w, h, outW, outH, reversed);
     barriers(false,true);
     submit(true);
     initialized_ = true;
@@ -225,6 +255,7 @@ Interop::~Interop() {
         if (glMemory_[0]) gl().deleteMemory(4,glMemory_.data());
         if (glSignals_[0]) gl().deleteSignals(2,glSignals_.data());
         for (unsigned i=0; i<4; ++i) {
+            if (images_[i].view) vkDestroyImageView(device_,images_[i].view,nullptr);
             if (images_[i].handle) vkDestroyImage(device_,images_[i].handle,nullptr);
             if (memory_[i]) vkFreeMemory(device_,memory_[i],nullptr);
         }

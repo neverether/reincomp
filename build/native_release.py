@@ -273,12 +273,16 @@ def prepare(a, folder, work, server, deps, pods, bunker, cxx):
         path.mkdir(parents=True, exist_ok=True)
     for name in ('FirebaseCppApp-9_6_0.dll','grpc_csharp_ext.x64.dll'):
         shutil.copy2(deps/name, game/name)
-    shutil.copy2(a.fsr_runtime, game/'amd_fidelityfx_vk.dll')
+    for name, path in a.upscaler_runtimes.items():
+        shutil.copy2(path, game/name)
     shutil.copytree(deps/'angle', game/'angle', dirs_exist_ok=True)
     shutil.copytree(deps/'licenses', folder/'licenses', dirs_exist_ok=True)
     shutil.copy2(ROOT/'LICENSE', folder/'licenses/LICENSE.reincomp.txt')
     for name in ('fidelityfx-api', 'vulkan-headers'):
         shutil.copy2(ROOT/'third_party'/name/'LICENSE.txt', folder/'licenses'/('LICENSE.'+name+'.txt'))
+    shutil.copy2(ROOT/'third_party/fidelityfx-api/LICENSE-runtime.txt', folder/'licenses/LICENSE.fidelityfx-runtime.txt')
+    if 'DlssBridge.dll' in a.upscaler_runtimes:
+        shutil.copy2(ROOT/'third_party/dlss/LICENSE.txt', folder/'licenses/LICENSE.nvidia-dlss.txt')
     shutil.copy2(ROOT/'THIRD-PARTY.md', folder/'licenses/THIRD-PARTY.md')
     shutil.copytree(pods,folder/'pods',dirs_exist_ok=True)
     python = folder/'pods/python/python.exe'

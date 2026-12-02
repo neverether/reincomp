@@ -80,3 +80,24 @@ func TestDesktopWindowModes(t *testing.T) {
 		}
 	}
 }
+
+func TestDesktopUpscalers(t *testing.T) {
+	t.Setenv("REINCOMP_FSR31", "")
+	t.Setenv("REINCOMP_UPSCALER", "")
+	mode := func() (int, int, int) { return 1920, 1080, 60 }
+	for _, tc := range []struct{ value, want string }{
+		{"off", ""}, {"", ""}, {"fsr31", "fsr31"}, {"fsr4", "fsr4"}, {"dlss", "dlss"}, {"xess", ""},
+	} {
+		display := desktopDisplay("upscale="+tc.value+"\nfsr_quality=3", "", "", mode)
+		cmd, err := desktopCommand("player.exe", ".", ".", display, "1200x700")
+		if err != nil {
+			t.Fatal(err)
+		}
+		env := strings.Join(cmd.Env, "\n")
+		loaded := strings.Contains(env, "REINCOMP_FSR31=1")
+		if loaded != (tc.want != "") || (tc.want != "" && !strings.Contains(env, "REINCOMP_UPSCALER="+tc.want+"\n")) ||
+			(tc.want != "" && !strings.Contains(env, "REINCOMP_FSR_QUALITY=3")) {
+			t.Errorf("upscale=%q gave plugin %v and environment %q", tc.value, loaded, env)
+		}
+	}
+}

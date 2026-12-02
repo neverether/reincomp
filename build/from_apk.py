@@ -80,7 +80,8 @@ def main():
     ap.add_argument('--go', help='Go executable')
     ap.add_argument('--bunker', type=Path, help='prepared Bunker source at the pinned release')
     ap.add_argument('--notices', type=Path, help='use a prepared Bunker notice pack')
-    ap.add_argument('--fsr-runtime', type=Path, help='local copy of the pinned AMD FSR 3.1 Vulkan DLL')
+    ap.add_argument('--upscalers', type=Path, help='folder with the pinned AMD FSR and NVIDIA DLSS runtime DLLs '
+                    '(and DlssBridge.dll, if built elsewhere)')
     ap.add_argument('--clang', default=shutil.which('clang'), help='LLVM 18 clang executable')
     ap.add_argument('--cxx', help='MinGW-w64 g++ (default: the one on PATH)')
     ap.add_argument('--toolchain', type=Path, help='your own folder with remill-lift, aarch64.bc and poll-instrument')
@@ -122,15 +123,29 @@ def main():
             ap.error('--no-download requires --'+name)
         return download(work/'downloads',name)
     deps, pods, server = (part(k) for k in ('deps','pods','server'))
-    fsr_name = 'amd_fidelityfx_vk.dll'
-    cached_fsr = work/'downloads'/fsr_name
-    if not a.fsr_runtime and a.no_download:
-        a.fsr_runtime = next((path for path in (deps/fsr_name, cached_fsr) if path.is_file()), None)
-        if not a.fsr_runtime:
-            ap.error('--no-download requires the pinned --fsr-runtime or a cached copy in --deps')
-    a.fsr_runtime = part('fsr_runtime')
-    if sha256(a.fsr_runtime) != pins()['fsr_runtime'][1]:
-        ap.error('The FidelityFX runtime differs from the revision in release.lock.json')
+    # The upscalers' vendor runtimes ship beside the game: AMD FSR 3.1 and 4,
+    # and NVIDIA DLSS. Each must be the revision release.lock.json pins.
+    a.upscaler_runtimes = {}
+    for key in ('fsr_loader', 'fsr_upscaler', 'dlss_runtime'):
+        name = pins()[key][0].rsplit('/', 1)[1]
+        given = next((folder/name for folder in (a.upscalers, deps, work/'downloads') if folder and (folder/name).is_file()), None)
+        if given and sha256(given) == pins()[key][1]:
+            path = given
+        elif a.no_download:
+            ap.error(f'--no-download requires the pinned {name} in --upscalers or --deps')
+        else:
+            path = download(work/'downloads', key)
+        a.upscaler_runtimes[name] = path
+    # NVIDIA's NGX library links only with MSVC. Without a Visual Studio
+    # prompt (or a DlssBridge.dll in --upscalers) the build leaves DLSS out.
+    bridge = a.upscalers/'DlssBridge.dll' if a.upscalers and (a.upscalers/'DlssBridge.dll').is_file() else None
+    if bridge is None and shutil.which('cl') and not a.no_download:
+        step('Building the DLSS bridge', [sys.executable, ROOT/'build/dlss_bridge.py', '--out', work/'dlss-bridge'])
+        bridge = work/'dlss-bridge/DlssBridge.dll'
+    if bridge is not None:
+        a.upscaler_runtimes['DlssBridge.dll'] = bridge
+    else:
+        print('== NVIDIA DLSS left out: run from a Visual Studio x64 developer prompt to include it', flush=True)
     if a.toolchain or a.no_download:
         toolchain = part('toolchain')
     else:

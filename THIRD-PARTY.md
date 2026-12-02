@@ -40,12 +40,21 @@ license text is copied into its `licenses/` folder.
 | Bunker's Pod Programs pages (`app/`) | MIT, with Bunker's own third-party notices |
 | fastapi, pydantic, starlette, uvicorn, h11, anyio, idna, click, jinja2, markupsafe, python-multipart, typing_extensions, msgpack, lz4, pycryptodome | MIT, BSD, Apache-2.0, PSF or public domain, each as its wheel states |
 
-## AMD FidelityFX Super Resolution
+## AMD FSR and NVIDIA DLSS
 
-The Windows FSR plugin uses the FidelityFX SDK v1.1.4 API headers and AMD's signed
-Vulkan runtime for FSR 3.1.4 (MIT). The Vulkan C headers come from Khronos
-Vulkan-Headers v1.2.198 (Apache-2.0). Their license texts ship in the Windows
-release's licenses directory.
+The Windows upscaler plugin uses the AMD FSR SDK 2.4.0 API headers (MIT) and
+AMD's signed Vulkan loader and upscaler, which provide FSR 3.1.6 and FSR 4.1.2.
+AMD distributes those two DLLs in binary form under the licence in
+`third_party/fidelityfx-api/LICENSE-runtime.txt`. The Vulkan C headers come
+from Khronos Vulkan-Headers v1.2.198 (Apache-2.0).
+
+DLSS comes from NVIDIA's DLSS SDK 310.9.16 under the NVIDIA RTX SDKs licence
+(`third_party/dlss/LICENSE.txt`). The build downloads the SDK's NGX headers and
+static library at the pinned revision and compiles them into DlssBridge.dll; it
+ships NVIDIA's nvngx_dlss.dll unchanged. The SDK files are not part of this
+repository.
+
+These licence texts ship in the Windows release's licenses directory.
 
 ## The browser compiler
 

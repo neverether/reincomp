@@ -40,6 +40,22 @@ jobs:
           name: toolchain
           path: toolchain
 
+  dlss-bridge:
+    name: DLSS bridge for Windows
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Build DlssBridge.dll from the pinned NVIDIA SDK files
+        run: python build/dlss_bridge.py --out dlss-bridge --work dlss-work
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dlss-bridge
+          path: dlss-bridge/DlssBridge.dll
+
   launcher:
     name: Launcher
     runs-on: ubuntu-24.04
@@ -62,7 +78,7 @@ jobs:
   release:
     name: GitHub Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [toolchain, launcher]
+    needs: [toolchain, dlss-bridge, launcher]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -77,11 +93,12 @@ jobs:
           mkdir dist
           (cd parts/toolchain && zip -q -r "../../dist/reincomp-toolchain-$version-windows-x86_64.zip" .)
           cp parts/launcher/reincomp.exe "dist/reincomp-$version.exe"
+          cp parts/dlss-bridge/DlssBridge.dll "dist/DlssBridge-$version.dll"
           awk -v v="## $version" '$0 ~ "^## " { on = index($0, v) == 1 } on' CHANGELOG.md > dist/notes.md
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/*.zip dist/*.exe --title "re[in]comp ${GITHUB_REF_NAME#v}" --notes-file dist/notes.md --verify-tag
+        run: gh release create "$GITHUB_REF_NAME" dist/*.zip dist/*.exe dist/*.dll --title "re[in]comp ${GITHUB_REF_NAME#v}" --notes-file dist/notes.md --verify-tag
 
   recomplauncher:
     needs: release

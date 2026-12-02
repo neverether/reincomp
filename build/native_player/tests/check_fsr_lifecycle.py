@@ -28,7 +28,7 @@ def check(fsr, frames):
     for line in fsr.splitlines():
         if "FSR disabled" in line or "FSR using copied output:" in line:
             raise ValueError(line)
-        ready = re.match(r"AMD FSR 3.1 ready: \d+x\d+ -> (\d+x\d+)$", line)
+        ready = re.match(r"(?:AMD FSR|NVIDIA DLSS) [\w.]+ ready: \d+x\d+ -> (\d+x\d+)$", line)
         if ready:
             size = ready[1]
         sample = re.match(r"Frame (\d+) camera=.* output=direct$", line)
