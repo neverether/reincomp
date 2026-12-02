@@ -45,7 +45,8 @@ struct PadLink {
     int (*screen)(float *)=nullptr;
     void (*covered)(bool)=nullptr;
     void (*settings)(const char *,float *)=nullptr;
-    void (*scroll)(float,float,float)=nullptr;
+    void (*scroll)(float,float,float,float)=nullptr;
+    unsigned (*backs)()=nullptr;
     bool resolved=false;
     void resolve(){
         if(resolved)return;
@@ -55,10 +56,61 @@ struct PadLink {
         screen=reinterpret_cast<int(*)(float *)>(GetProcAddress(dll,"DesktopPadScreen"));
         covered=reinterpret_cast<void(*)(bool)>(GetProcAddress(dll,"DesktopPadCovered"));
         settings=reinterpret_cast<void(*)(const char *,float *)>(GetProcAddress(dll,"DesktopPadSettings"));
-        scroll=reinterpret_cast<void(*)(float,float,float)>(GetProcAddress(dll,"DesktopPadScroll"));
+        scroll=reinterpret_cast<void(*)(float,float,float,float)>(GetProcAddress(dll,"DesktopPadScroll"));
+        backs=reinterpret_cast<unsigned(*)()>(GetProcAddress(dll,"DesktopPadHostBacks"));
     }
 };
 static PadLink padLink;
+// Escape is the game's Back. With the pop-up over an item open it closes only the pop-up: each press goes
+// first to the game side (B with HostBack), which closes the pop-up if one is open and says whether it did.
+// The game hears of the press once that is known (at once, as a rule: the game side runs right after this
+// side in the frame), as a Back of its own, and not at all when it closed the pop-up. An answer that does
+// not come within 100 ms (the game side was covered) lets the press through.
+struct EscapeKey {
+    enum Phase { Idle, Asking, Withheld, Passing } phase=Idle;
+    unsigned ticket=0;
+    ULONGLONG askedAt=0, quietUntil=0;
+    int downFrame=-1, upFrame=-1;
+    bool wasPressed=false;
+    void decide(int frame,ULONGLONG now){
+        if(phase!=Asking)return;
+        const unsigned answer=padLink.backs?padLink.backs():ticket;
+        if((answer>>1)!=(ticket>>1))phase=(answer&1)?Withheld:Passing;
+        else if(now-askedAt>=100)phase=Passing;
+        if(phase==Passing)downFrame=frame;
+    }
+    // Once a frame. pressed: Escape is down and the game has the keyboard.
+    void sample(bool pressed,int frame,ULONGLONG now){
+        const bool began=pressed && !wasPressed;
+        wasPressed=pressed;
+        if(began && phase==Idle && padLink.request && padLink.backs){
+            ticket=padLink.backs();
+            padLink.request(desktop_pad::B|desktop_pad::HostBack);
+            phase=Asking;askedAt=now;downFrame=upFrame=-1;
+        }
+        decide(frame,now);
+        if(pressed)return;
+        // Unity can report a press after Windows has seen it end: for a moment its own reports are not another press.
+        if(phase==Withheld){phase=Idle;quietUntil=now+250;}
+        else if(phase==Passing && upFrame<0)upFrame=std::max(frame,downFrame+1);
+        else if(phase==Passing && frame>upFrame){phase=Idle;quietUntil=now+250;}
+    }
+    // What the game is told of Escape for edge (0 held, 1 pressed, 2 released): 0 or 1, or -1 for Unity's own answer.
+    int report(int edge,int frame,ULONGLONG now){
+        decide(frame,now);
+        switch(phase){
+        case Idle: return now<quietUntil?0:-1;
+        case Asking: case Withheld: return 0;
+        case Passing:
+            if(edge==1)return frame==downFrame;
+            if(edge==2)return frame==upFrame;
+            return frame>=downFrame && (upFrame<0 || frame<upFrame);
+        }
+        return -1;
+    }
+};
+static EscapeKey escapeKey;
+static int frameNumber;
 static desktop_pad::Tuning tuning;
 // Pod Programs' Controller page writes the file; a change applies within a second.
 static void loadTuning(){
@@ -222,6 +274,13 @@ static bool padInUse(const XINPUT_GAMEPAD &pad){
     const auto away=[](SHORT x,SHORT y,int zone){return std::abs(int(x))>zone || std::abs(int(y))>zone;};
     return pad.wButtons || pad.bLeftTrigger>XINPUT_GAMEPAD_TRIGGER_THRESHOLD || pad.bRightTrigger>XINPUT_GAMEPAD_TRIGGER_THRESHOLD ||
            away(pad.sThumbLX,pad.sThumbLY,XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE) || away(pad.sThumbRX,pad.sThumbRY,XINPUT_GAMEPAD_RIGHT_THUMB_DEADZONE);
+}
+// A trigger counts as pulled once past half travel and as let go only below a quarter, as on the phones
+// (Bunker's pad_trigger): one that rests near the middle does not fire again and again.
+static bool triggerPulled(bool &pulled,BYTE value){
+    if(value>=128)pulled=true;
+    else if(value<64)pulled=false;
+    return pulled;
 }
 static bool controller(HWND window,XINPUT_GAMEPAD &result,POINT &swipe,bool &touchpadClick){
     static DWORD index=XUSER_MAX_COUNT;
@@ -403,6 +462,7 @@ static void advance(){
     const int current=frame();
     if(previous==current)return;
     previous=current;
+    frameNumber=current;
     static HWND parent=[]{
         const auto *value=_wgetenv(L"REINCOMP_WINDOW_PARENT");
         return value?reinterpret_cast<HWND>(_wcstoui64(value,nullptr,10)):nullptr;
@@ -601,6 +661,7 @@ static void advance(){
     struct Direct {
         int key; WORD mask; int trigger; int button;
         Shortcut keyPress{},padPress{};
+        bool pulled=false;
     };
     static Direct direct[]={
         {'Q',XINPUT_GAMEPAD_LEFT_SHOULDER,0,desktop_pad::LB},{'E',XINPUT_GAMEPAD_RIGHT_SHOULDER,0,desktop_pad::RB},
@@ -608,7 +669,7 @@ static void advance(){
         {'M',XINPUT_GAMEPAD_START,0,desktop_pad::Menu},{'F',XINPUT_GAMEPAD_DPAD_UP,0,desktop_pad::DpadUp},
         {'G',XINPUT_GAMEPAD_DPAD_RIGHT,0,desktop_pad::DpadRight},{'1',0,0,desktop_pad::X},{'2',0,0,desktop_pad::Y}};
     for(auto &d:direct){
-        const bool held=d.mask?(pad.wButtons&d.mask)!=0:d.trigger==1?pad.bLeftTrigger>127:d.trigger==2 && pad.bRightTrigger>127;
+        const bool held=d.mask?(pad.wButtons&d.mask)!=0:d.trigger && triggerPulled(d.pulled,d.trigger==1?pad.bLeftTrigger:pad.bRightTrigger);
         const bool key=d.keyPress.sample(fieldInput,false,heldKey(d.key),false);
         const bool button=d.padPress.sample(fieldInput,padConnected,false,held);
         if(!padLink.request)continue;
@@ -620,34 +681,38 @@ static void advance(){
         }
     }
     // Enter confirms as A does, and Back also closes the pop-up over an item, which has no Back of its own.
-    static Shortcut enterKey,backPress,pageUp,pageDown;
+    static Shortcut enterKey,pageUp,pageDown;
     if(enterKey.sample(fieldInput,false,heldKey(VK_RETURN) && GetAsyncKeyState(VK_MENU)>=0,false) && padLink.request)
         padLink.request(desktop_pad::A|desktop_pad::Key);
-    if(backPress.sample(fieldInput,false,heldKey(VK_ESCAPE),false) && padLink.request)
-        padLink.request(desktop_pad::B|desktop_pad::HostBack);
+    escapeKey.sample(heldKey(VK_ESCAPE),current,GetTickCount64());
     // Lists: the left stick and the D-pad in the menus, the mouse wheel and Page Up and Page Down anywhere.
+    // Both ways go to the game side, which uses the one the list scrolls along (a list that scrolls only
+    // sideways takes an amount down when there is none to the right, so the wheel and Page keys move it too).
     {
-        float amount=0;
+        float right=0,down=0;
         Point place{mouse[0]/std::max(w,1),mouse[1]/std::max(h,1)};
-        if(pageDown.sample(fieldInput,false,heldKey(VK_NEXT),false))amount+=.9f;
-        if(pageUp.sample(fieldInput,false,heldKey(VK_PRIOR),false))amount-=.9f;
-        if(fieldInput)amount-=wheel[1]*.25f;
+        if(pageDown.sample(fieldInput,false,heldKey(VK_NEXT),false))down+=.9f;
+        if(pageUp.sample(fieldInput,false,heldKey(VK_PRIOR),false))down-=.9f;
+        if(fieldInput)down-=wheel[1]*.25f;
         if(fieldInput && screen==desktop_pad::Menus){
-            float axis=thumb(pad.sThumbLX,pad.sThumbLY,int(XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE*tuning.dead)).y;
-            if(pad.wButtons&XINPUT_GAMEPAD_DPAD_UP)axis=1;
-            if(pad.wButtons&XINPUT_GAMEPAD_DPAD_DOWN)axis=-1;
-            if(axis){
-                amount-=axis*1.6f*std::clamp(dt,0.f,.05f);
+            auto axis=thumb(pad.sThumbLX,pad.sThumbLY,int(XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE*tuning.dead));
+            if(pad.wButtons&XINPUT_GAMEPAD_DPAD_UP)axis.y=1;
+            if(pad.wButtons&XINPUT_GAMEPAD_DPAD_DOWN)axis.y=-1;
+            if(pad.wButtons&XINPUT_GAMEPAD_DPAD_LEFT)axis.x=-1;
+            if(pad.wButtons&XINPUT_GAMEPAD_DPAD_RIGHT)axis.x=1;
+            if(axis.x || axis.y){
+                const float seconds=std::clamp(dt,0.f,.05f);
+                right+=axis.x*1.6f*seconds;down-=axis.y*1.6f*seconds;
                 if(controllerCursor.positioned)place={controllerCursor.normalized.x,1.f-controllerCursor.normalized.y};
             }
             // The stick scrolls there; it is not also a push on the movement stick.
             pad.sThumbLX=pad.sThumbLY=0;
             pad.wButtons&=~(XINPUT_GAMEPAD_DPAD_UP|XINPUT_GAMEPAD_DPAD_DOWN|XINPUT_GAMEPAD_DPAD_LEFT|XINPUT_GAMEPAD_DPAD_RIGHT);
         }
-        if(amount && padLink.scroll){
-            padLink.scroll(place.x,place.y,amount);
+        if((right || down) && padLink.scroll){
+            padLink.scroll(place.x,place.y,right,down);
             if(tracePointer)if(auto log=std::fopen("desktop-input.log","a")){
-                std::fprintf(log,"frame=%d scroll amount=%.3f at=%.2f,%.2f\n",current,amount,place.x,place.y);
+                std::fprintf(log,"frame=%d scroll by=%.3f,%.3f at=%.2f,%.2f\n",current,right,down,place.x,place.y);
                 std::fclose(log);
             }
         }
@@ -768,7 +833,8 @@ template<int edge> static void key(State &s,void *fn){
         advance();
         bool active=edge==0?padBack:edge==1?padBack&&!lastBack:!padBack&&lastBack;
         active|=edge==0?mouseBackHeld:edge==1?mouseBackDown:mouseBackUp;
-        if(active){s.gpr.x0.qword=1;return;}
+        const int escape=escapeKey.report(edge,frameNumber,GetTickCount64());
+        if(active || escape>=0){s.gpr.x0.qword=active || escape>0;return;}
     }
     invoke<uint8_t,int32_t>(s,fn);
 }

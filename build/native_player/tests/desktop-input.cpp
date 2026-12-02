@@ -271,9 +271,10 @@ int main(){
     keys.fill(false);keyboardFocus=HWND(1);next();assert(!autoRunRequested);
     windowsKey=0;next();windowsKey='R';next();assert(autoRunRequested);
     autoRunRequested=false;next();assert(!autoRunRequested);windowsKey=0;next();
+    static bool unityEscape=false;
     auto escape=[&](int edge){
         State s{};s.gpr.x0.dword=VK_ESCAPE;
-        void *original=reinterpret_cast<void *>(+[](int)->uint8_t{return 0;});
+        void *original=reinterpret_cast<void *>(+[](int)->uint8_t{return unityEscape;});
         if(edge==0)key<0>(s,original);
         if(edge==1)key<1>(s,original);
         if(edge==2)key<2>(s,original);
@@ -511,12 +512,116 @@ int main(){
     pad.wButtons=0;next();
     firstPad={};firstConnected=false;
     pad={};connected=false;next();next();
+    // A trigger fires once past half travel, and again only after it has gone below a quarter.
+    connected=true;pad={};clockMs+=1100;next();next();
+    auto fired=requests.size();
+    pad.bRightTrigger=200;next();assert(requests.size()==fired+1 && requests.back()==desktop_pad::RT);
+    pad.bRightTrigger=100;next();pad.bRightTrigger=200;next();assert(requests.size()==fired+1);
+    pad.bRightTrigger=40;next();pad.bRightTrigger=130;next();assert(requests.size()==fired+2 && requests.back()==desktop_pad::RT);
+    pad.bLeftTrigger=127;next();assert(requests.size()==fired+2);
+    pad.bLeftTrigger=128;next();assert(requests.size()==fired+3 && requests.back()==desktop_pad::LT);
+    pad={};next();next();
+    // A with the ring at rest and something to confirm is the game side's; with the ring just aimed it is a tap.
+    shown=desktop_pad::Field|desktop_pad::CanConfirm;clockMs+=1100;next();
+    fired=requests.size();
+    pad.wButtons=XINPUT_GAMEPAD_A;assert(next()==0 && !padPointer.visible);
+    assert(requests.size()==fired+1 && requests.back()==desktop_pad::A);
+    assert(next()==0 && requests.size()==fired+1); // held: one press
+    pad.wButtons=0;next();
+    pad.sThumbRX=32767;next();pad.sThumbRX=0;next();
+    pad.wButtons=XINPUT_GAMEPAD_A;assert(next()==1 && read(0).phase==Began && requests.size()==fired+1);
+    pad.wButtons=0;assert(next()==1 && read(0).phase==Ended);next();
+    clockMs+=1100;pad.wButtons=XINPUT_GAMEPAD_A;assert(next()==0 && requests.size()==fired+2);
+    pad.wButtons=0;next();
+    // Nothing to confirm: a tap where the ring was left.
+    shown=desktop_pad::Field;next();
+    pad.wButtons=XINPUT_GAMEPAD_A;assert(next()==1 && read(0).phase==Began && requests.size()==fired+2);
+    pad.wButtons=0;next();next();
+    // A ring that never fades is always where A taps, however long it has been still.
+    shown=desktop_pad::Field|desktop_pad::CanConfirm;tuning.fade=false;clockMs+=5000;next();
+    pad.wButtons=XINPUT_GAMEPAD_A;assert(next()==1 && read(0).phase==Began && requests.size()==fired+2);
+    pad.wButtons=0;next();next();tuning.fade=true;
+    // Enter confirms as A does, as a key.
+    windowsKey=VK_RETURN;next();assert(requests.size()==fired+3 && requests.back()==(desktop_pad::A|desktop_pad::Key));
+    next();assert(requests.size()==fired+3);windowsKey=0;next();
+    // B with the pop-up over an item open closes the pop-up only: it is not also the game's Back.
+    shown=desktop_pad::Field|desktop_pad::Popover;next();
+    pad.wButtons=XINPUT_GAMEPAD_B;next();
+    assert(requests.size()==fired+4 && requests.back()==(desktop_pad::B|desktop_pad::HostBack) && !padBack);
+    assert(!escape(1) && !escape(0));
+    pad.wButtons=0;next();
+    shown=desktop_pad::Field;next();
+    pad.wButtons=XINPUT_GAMEPAD_B;next();assert(requests.size()==fired+4 && padBack && escape(1));
+    pad.wButtons=0;next();next();
+    // Escape asks the game side first: it is the game's Back unless it closed the pop-up.
+    static unsigned backs;
+    static bool popoverOpen,answering=true;
+    padLink.backs=[]{return backs;};
+    padLink.request=[](int button){
+        requests.push_back(button);
+        if((button&desktop_pad::HostBack) && answering)backs=((backs>>1)+1)<<1|unsigned(popoverOpen);
+    };
+    fired=requests.size();
+    windowsKey=VK_ESCAPE;next();
+    assert(requests.size()==fired+1 && requests.back()==(desktop_pad::B|desktop_pad::HostBack));
+    assert(escape(0) && escape(1) && !escape(2));
+    next();assert(escape(0) && !escape(1) && !escape(2) && requests.size()==fired+1);
+    windowsKey=0;next();assert(!escape(0) && !escape(1) && escape(2));
+    next();assert(!escape(0) && !escape(2));
+    unityEscape=true;assert(!escape(1)); // Unity's late report of the same press
+    clockMs+=300;next();assert(escape(1));unityEscape=false;
+    popoverOpen=true;windowsKey=VK_ESCAPE;next();
+    assert(requests.size()==fired+2 && !escape(0) && !escape(1));
+    unityEscape=true;assert(!escape(0) && !escape(1));
+    next();windowsKey=0;next();assert(!escape(1) && !escape(2));
+    next();assert(!escape(0));unityEscape=false;popoverOpen=false;clockMs+=300;next();
+    // No answer (the game side was covered): the press goes through after 100 ms.
+    answering=false;windowsKey=VK_ESCAPE;next();assert(!escape(0) && !escape(1));
+    clockMs+=100;next();assert(escape(0) && escape(1));
+    windowsKey=0;next();assert(escape(2) && !escape(0));
+    answering=true;next();next();clockMs+=300;next();
+    // While the game does not have the keyboard, Escape is not asked about and Unity answers alone.
+    keyboardFocus=HWND(3);windowsKey=VK_ESCAPE;fired=requests.size();next();
+    assert(requests.size()==fired && !escape(1));unityEscape=true;assert(escape(1));unityEscape=false;
+    keyboardFocus=HWND(1);windowsKey=0;next();next();
+    // Lists: in the menus the left stick and the D-pad scroll both ways and do not move anyone.
+    static std::vector<std::array<float,4>> scrolls;
+    static float wheelY;
+    padLink.scroll=[](float px,float py,float right,float down){scrolls.push_back({px,py,right,down});};
+    shown=desktop_pad::Menus;next();next();
+    pad.sThumbLY=-32767;assert(next()==0 && !movement.visible);
+    assert(scrolls.size()==1 && scrolls.back()[3]>0 && scrolls.back()[2]==0);
+    pad.sThumbLY=0;pad.sThumbLX=32767;assert(next()==0 && !movement.visible);
+    assert(scrolls.size()==2 && scrolls.back()[2]>0 && scrolls.back()[3]==0);
+    pad.sThumbLX=0;pad.wButtons=XINPUT_GAMEPAD_DPAD_LEFT;assert(next()==0);
+    assert(scrolls.back()[2]<0 && scrolls.back()[3]==0);
+    pad.wButtons=XINPUT_GAMEPAD_DPAD_UP;assert(next()==0 && scrolls.back()[3]<0);
+    pad={};next();scrolls.clear();next();next();assert(scrolls.empty());
+    // In the field the stick moves as before and scrolls nothing.
+    shown=desktop_pad::Field;next();
+    pad.sThumbLY=-32767;assert(next()==1 && movement.visible && scrolls.empty());
+    pad={};next();next();next();
+    // The mouse wheel and Page Up/Down scroll anywhere, at the mouse.
+    mouseScroll=[](float *delta){delta[0]=0;delta[1]=wheelY;};
+    wheelY=-1;next();assert(scrolls.size()==1 && scrolls.back()[3]==.25f && scrolls.back()[0]==x/w);
+    wheelY=0;next();assert(scrolls.size()==1);
+    windowsKey=VK_NEXT;next();assert(scrolls.size()==2 && scrolls.back()[3]==.9f);
+    next();assert(scrolls.size()==2);windowsKey=0;next();
+    windowsKey=VK_PRIOR;next();assert(scrolls.size()==3 && scrolls.back()[3]==-.9f);
+    windowsKey=0;next();mouseScroll=nullptr;
+    // "Direct buttons" is the game side's to apply (it tells a controller it is in the field): a key
+    // stands for its button whatever the screen, and in the field X keeps its own meaning.
+    fired=requests.size();
+    windowsKey='E';next();assert(requests.size()==fired+1 && requests.back()==(desktop_pad::RB|desktop_pad::Key));
+    windowsKey=0;next();
+    pad.wButtons=XINPUT_GAMEPAD_X;next();assert(autoRunRequested && requests.size()==fired+1);autoRunRequested=false;
+    pad={};connected=false;next();next();
     padLink={};padLink.resolved=true;
     connected=true;pad={};pad.wButtons=XINPUT_GAMEPAD_DPAD_RIGHT;clockMs+=1100;
     assert(next()==1 && read(0).phase==Began);
     keys['d']=true;connected=false;
     assert(next()==1 && read(0).phase==Moved && read(0).delta.x>0);
     keys.fill(false);assert(next()==1 && read(0).phase==Ended);assert(next()==0);
-    std::puts("Native input passed: WASD/arrows, walk hold/toggle, auto-run shortcuts, mouse Back, touch, controller, focus, web pages and resize.");
+    std::puts("Native input passed: WASD/arrows, walk hold/toggle, auto-run shortcuts, mouse Back, touch, controller, focus, web pages, resize, triggers, A and Enter, B and Escape with the pop-up, lists.");
     return 0;
 }

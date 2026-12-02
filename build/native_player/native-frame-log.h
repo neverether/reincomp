@@ -102,8 +102,10 @@ extern "C" __declspec(dllexport) int DesktopPadScreen(float *at){
     at[0]=state.park_x;at[1]=state.park_y;
     return state.screen|(state.park?desktop_pad::RingPlace:0)|(state.confirm?desktop_pad::CanConfirm:0)|(state.popover?desktop_pad::Popover:0);
 }
-// Scrolls the list under x,y (shares of the screen from the bottom left) by a share of its height, down positive.
-extern "C" __declspec(dllexport) void DesktopPadScroll(float x,float y,float amount){bunker_pad_scroll(x,y,amount);}
+// Scrolls the list under x,y (shares of the screen from the bottom left) by shares of what it shows, right and down positive.
+extern "C" __declspec(dllexport) void DesktopPadScroll(float x,float y,float right,float down){bunker_pad_scroll(x,y,right,down);}
+// How the Backs sent with HostBack went (bunker_pad_host_backs): twice their number, plus 1 when the last closed the pop-up.
+extern "C" __declspec(dllexport) unsigned DesktopPadHostBacks(){return bunker_pad_host_backs();}
 // controller.conf's text, as Pod Programs wrote it; out: the six settings in the file's order.
 extern "C" __declspec(dllexport) void DesktopPadSettings(const char *text,float *out){
     PadSettings settings;
