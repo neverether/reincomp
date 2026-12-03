@@ -150,16 +150,17 @@ def prepare_windows_pod_files(pods, bunker):
 
 
 def add_desktop_pages(app):
-    """Give Pod Programs the desktop Display page and its links to the Archive."""
+    """Give Pod Programs the desktop Display page and its timeline links to the Archive."""
     templates = app/'web/templates'
     shutil.copy2(NATIVE/'desktop-display.html', templates)
+    # The launcher's home page and the in-game Bunker already open the Archive.
+    # Releases before 0.6.1 also put an untranslated Archive link in the Pod
+    # Programs menu; a kit built from one of them still carries it.
     base = templates/'base.html'
     source = base.read_text(encoding='utf-8')
-    anchor = '<a href="/users"'
-    if anchor not in source:
-        raise ValueError('The Bunker navigation template changed')
-    if '<a href="/bunker/archive">' not in source:
-        base.write_text(source.replace(anchor, '<a href="/bunker/archive">Archive</a>\n    '+anchor, 1),encoding='utf-8')
+    link = '<a href="/bunker/archive">Archive</a>\n    '
+    if link in source:
+        base.write_text(source.replace(link, '', 1), encoding='utf-8')
     patcher = templates/'patcher.html'
     patcher.write_text(patcher.read_text(encoding='utf-8').replace('"bunker-archive:" + i.ref','"/bunker/archive" + i.ref'), encoding='utf-8')
 
