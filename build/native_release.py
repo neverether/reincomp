@@ -161,8 +161,14 @@ def add_desktop_pages(app):
     link = '<a href="/bunker/archive">Archive</a>\n    '
     if link in source:
         base.write_text(source.replace(link, '', 1), encoding='utf-8')
+    # Pod Programs links into the Archive with "bunker-archive:" + a path (the
+    # timeline, and the Content section's costumes and weapons since Bunker 1.15):
+    # on the desktop the Archive is served at /bunker/archive.
     patcher = templates/'patcher.html'
-    patcher.write_text(patcher.read_text(encoding='utf-8').replace('"bunker-archive:" + i.ref','"/bunker/archive" + i.ref'), encoding='utf-8')
+    page = patcher.read_text(encoding='utf-8').replace('"bunker-archive:" + ', '"/bunker/archive" + ')
+    if 'bunker-archive:' in page:
+        raise ValueError('Pod Programs links to the Archive in a way the desktop pages do not rewrite')
+    patcher.write_text(page, encoding='utf-8')
 
 
 def build_windows_server(go, source, work, destination, env):
