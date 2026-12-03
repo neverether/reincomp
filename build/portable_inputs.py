@@ -1,6 +1,7 @@
 """Fetch and verify public build dependencies for the Global Windows release."""
 import hashlib
 import json
+import re
 from pathlib import Path
 import shutil
 import urllib.request
@@ -10,6 +11,11 @@ ROOT = Path(__file__).resolve().parents[1]
 BUNKER = json.loads((ROOT/'bunker.lock.json').read_bytes())['bunker']
 RELEASE = f'{BUNKER["repository"]}/releases/download/{BUNKER["release"]}/'
 KIT = (BUNKER['browserKit']['file'], BUNKER['browserKit']['sha256'])
+# The kit is attached to the Bunker release it was built on, which is the pinned
+# one for a published reincomp release but the previous one while the next
+# release (release/desktop.py) is being built on a newer Bunker.
+KIT_RELEASE = (f'{BUNKER["repository"]}/releases/download/v'
+               + re.fullmatch(r'bunker-windows-browser-(.+)-reincomp-.+\.zip', KIT[0])[1] + '/')
 NOTICES = ('bunker-notices-306a4695f28b.zip', '306a4695f28bf30b0dba2bdd3516d23051f18474ddfd52bd994d328730ef278d')
 PORTABLE = json.loads((ROOT/'release.lock.json').read_bytes())['portable']
 
@@ -40,7 +46,7 @@ def prepare(work):
     site = work/'site'
     target = site/'windows'
     target.mkdir(parents=True, exist_ok=True)
-    with ZipFile(download(work, KIT)) as z:
+    with ZipFile(download(work, KIT, KIT_RELEASE)) as z:
         info = json.loads(z.read('kit.json'))
         if set(z.namelist()) != {'kit.json', *info['files']}:
             raise ValueError('Unexpected SDK archive members')
