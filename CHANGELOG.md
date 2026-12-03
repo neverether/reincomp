@@ -3,6 +3,16 @@
 What changed, newest first, by date and area. A release's heading comes
 above the dated sections it holds.
 
+## 0.6.1 (2026-12-03)
+
+- Windows and Linux include Bunker 1.14.1: a Lost Archive the game offers in the Cage can be claimed again, Pod Programs' Grant all missing and Upgrade all weapons leave Dark Memory weapons out unless their new box is ticked, and granted rows are marked in the theme's colours.
+- The game starts at the saved BGM, sound effect and voice volumes. They were applied before Unity's audio mixer took changes, so every start played at the standard levels while Settings showed the saved ones.
+- Windows: field characters no longer run fast for about a second after a load, a dialogue, alt-tab or the idle frame rate. The physics step now follows faster frames at once.
+- Windows: the launcher opens no terminal window beside the game. Started from a terminal, it writes there and no longer waits for Enter after a failure.
+- Pod Programs on Windows and Linux no longer adds an untranslated Archive link to its menu; the launcher and the in-game Bunker open the Archive, and the Content tab's timeline still links to it.
+- The release is built by `release/desktop.py` from this repository instead of hand-copied scripts, and every kit's launcher is checked to be a windowed program.
+- Tested here: the Windows EXE from the source build, installed in an empty folder and played to the Portal Cage with idle pacing on: the saved BGM level was applied after the title (1.00 to 0.70), and at each rise from the idle 30 fps to 144 the physics step followed at once. The Linux runtime reached the title, signed in and closed cleanly under a virtual display, and applied the saved volumes. The volumes were checked in the logs, not by ear.
+
 ## 0.6.0 (2026-12-03)
 
 - Windows and Linux include Bunker 1.14.0. A controller now plays the game directly on both: LB and RB choose a character or a menu tab, X, Y, RT and LT use skills, the D-pad switches Auto and double speed, R3 aims, and Menu opens the battle menu, the game's menu or the field's menu. Once the cursor ring has faded, A presses a dialog's OK, answers Yes where the field asks or uses the mark in front of you, and B and Escape close an item's pop-up. Keyboard keys cover the same actions (Q, E, 1 to 4, T, M, F, G, Enter). Pod Programs gains a Controller page with a guide and the settings. Linux now reads Xbox and PlayStation controllers itself; it has no DualSense touchpad support.
