@@ -3,6 +3,11 @@
 What changed, newest first, by date and area. A release's heading comes
 above the dated sections it holds.
 
+## 0.6.2 (2026-12-04)
+
+- Windows and Linux include Bunker 1.15.0. Pod Programs' Content section chooses summons, Record events, Variation events and Bonus quests by family or one by one, with each banner's lineup, quests and rewards behind its i, and a saved player can be deleted from its page after a backup.
+- Every Pod Programs link into the Archive opens it on desktop: the Content section's costume and weapon portraits as well as the timeline's summons and events. The build stops if a link is left unrewritten.
+
 ## 0.6.1 (2026-12-03)
 
 - Windows and Linux include Bunker 1.14.1: a Lost Archive the game offers in the Cage can be claimed again, Pod Programs' Grant all missing and Upgrade all weapons leave Dark Memory weapons out unless their new box is ticked, and granted rows are marked in the theme's colours.
