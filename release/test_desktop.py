@@ -1,0 +1,91 @@
+"""Tests for release/desktop.py's pin and publish logic (no network, no GitHub)."""
+import hashlib
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import desktop  # noqa: E402
+
+SHA = 'a' * 64
+
+
+class Pins(unittest.TestCase):
+    def report(self):
+        return {'bunker': '1.14.1', 'exe': {'sha256': 'e' * 64, 'size': 9},
+                'members': {'game/a.dll': '1', 'game/b.dll': '2', 'game/new.dll': '3', 'pods/x.py': '4'},
+                'changed': ['game/b.dll'], 'added': ['game/new.dll'], 'removed': ['game/gone.dll']}
+
+    def test_members_keep_pinned_and_add_changed_and_added(self):
+        members = desktop.player_members({'game/a.dll': 'old', 'game/gone.dll': 'old'}, self.report())
+        self.assertEqual(members, {'game/a.dll': '1', 'game/b.dll': '2', 'game/new.dll': '3'})
+
+    def test_new_pins_leave_the_inputs_alone(self):
+        release = {'portable': {'playerMembers': {'game/a.dll': 'old'}, 'hostObjects': {'x.o': SHA}},
+                   'linuxRuntime': {'bunkerVersion': '1.14.0', 'asset': 'old', 'sha256': SHA, 'size': 1}}
+        bunker = {'bunker': {'release': 'v1.14.1', 'browserKit': {'file': 'old.zip', 'sha256': SHA}}}
+        linux = {'reincompVersion': '0.6.1', 'bunkerVersion': '1.14.1', 'asset': 't.tar.gz', 'sha256': 'b' * 64, 'size': 5}
+        kit = {'file': 'k.zip', 'sha256': 'c' * 64}
+        new_release, new_bunker = desktop.new_pins(release, bunker, self.report(), 'd' * 64, kit, linux)
+        portable = new_release['portable']
+        self.assertEqual((portable['bunkerVersion'], portable['sha256'], portable['size'], portable['runtimeManifestSHA256']),
+                         ('1.14.1', 'e' * 64, 9, 'd' * 64))
+        self.assertEqual(portable['hostObjects'], {})
+        self.assertNotIn('reincompVersion', new_release['linuxRuntime'])
+        self.assertEqual(new_release['linuxRuntime']['asset'], 't.tar.gz')
+        self.assertEqual(new_bunker['bunker']['browserKit'], kit)
+        self.assertEqual(release['portable']['hostObjects'], {'x.o': SHA})
+        self.assertEqual(bunker['bunker']['browserKit']['file'], 'old.zip')
+
+
+class Publish(unittest.TestCase):
+    def test_asset_state(self):
+        self.assertEqual(desktop.asset_state([], 'k.zip', SHA), 'upload')
+        self.assertEqual(desktop.asset_state([{'name': 'k.zip', 'digest': 'sha256:' + SHA}], 'k.zip', SHA), 'present')
+        with self.assertRaises(SystemExit):
+            desktop.asset_state([{'name': 'k.zip', 'digest': 'sha256:' + 'f' * 64}], 'k.zip', SHA)
+
+    def test_repository(self):
+        self.assertEqual(desktop.repository('https://github.com/o/bunker.git'), 'o/bunker')
+        self.assertEqual(desktop.repository('git@github.com:o/re.comp'), 'o/re.comp')
+        with self.assertRaises(SystemExit):
+            desktop.repository('https://example.com/o/r')
+
+    def test_changelog_heading(self):
+        text = '# Changelog\n\n## 0.6.10 (2026-12-04)\n\n## 0.6.1 (2026-12-03)\n'
+        self.assertTrue(desktop.changelog_has(text, '0.6.1'))
+        self.assertFalse(desktop.changelog_has('## 0.6.10 (x)\n', '0.6.1'))
+
+    def test_web_pins(self):
+        release = {'version': '0.6.1', 'bunker': '1.14.1', 'runtimeManifestSHA256': 'd' * 64,
+                   'kit': {'file': 'k.zip', 'sha256': 'c' * 64},
+                   'linux': {'reincompVersion': '0.6.1', 'bunkerVersion': '1.14.1', 'asset': 't', 'sha256': SHA, 'size': 5}}
+        windows, linux = desktop.web_pins(release, 'r' * 40)
+        self.assertEqual(windows, {'bunkerVersion': '1.14.1', 'kitAsset': 'k.zip', 'runtimeRevision': 'r' * 40,
+                                   'runtimeManifestSHA256': 'd' * 64, 'kitArchiveSHA256': 'c' * 64})
+        self.assertEqual(list(linux), ['reincompVersion', 'bunkerVersion', 'asset', 'sha256', 'size'])
+
+    def test_check_files_finds_a_damaged_part(self):
+        with tempfile.TemporaryDirectory() as folder:
+            files = Path(folder)
+            (files/'runtime').mkdir()
+            part = b'runtime bytes'
+            (files/'runtime/runtime.part001').write_bytes(part)
+            manifest = json.dumps({'sourceExeSHA256': 'e' * 64, 'parts': [
+                {'size': len(part), 'sha256': hashlib.sha256(part).hexdigest()}]}).encode()
+            (files/'runtime/runtime.json').write_bytes(manifest)
+            (files/'k.zip').write_bytes(b'kit')
+            (files/'t.tar.gz').write_bytes(b'tar')
+            release = {'runtimeManifestSHA256': hashlib.sha256(manifest).hexdigest(), 'exe': {'sha256': 'e' * 64},
+                       'kit': {'file': 'k.zip', 'sha256': hashlib.sha256(b'kit').hexdigest()},
+                       'linux': {'asset': 't.tar.gz', 'sha256': hashlib.sha256(b'tar').hexdigest()}}
+            desktop.check_files(files, release)
+            (files/'runtime/runtime.part001').write_bytes(b'runtime bytez')
+            with self.assertRaises(SystemExit):
+                desktop.check_files(files, release)
+
+
+if __name__ == '__main__':
+    unittest.main()

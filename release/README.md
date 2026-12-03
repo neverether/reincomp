@@ -53,7 +53,49 @@ its PDB), LLVM's `llvm-pdbutil` and `llvm-undname`, MinGW g++, Go 1.25.8, Node
 and Edge. Check each against its published or pinned hash when you set it up.
 Run it with Python 3.12 or newer.
 
+## Test, pack and publish
+
+Test the EXE in a game (install it in an empty folder and play to the Portal
+Cage) and the Linux runtime, then record what passed. Each record holds the
+tested file's SHA-256:
+
+```
+python release/desktop.py tested 0.6.1 windows
+python release/desktop.py tested 0.6.1 linux
+```
+
+The Linux runtime is still built by hand: put its tar in `<work>/<version>/linux/`
+and its pin in `<work>/<version>/linux-release.json`.
+
+`pack` runs on the release machine, on the built commit with no changes. It
+refuses files that were not tested and writes `<work>/<version>/publish`:
+
+- `runtime/`, the prepared Windows runtime for the private repository,
+- `bunker-windows-browser-<bunker>-reincomp-<version>.zip`, the browser kit,
+- the Linux tar,
+- `release.json`, everything publish needs to know.
+
+It also writes the new pins into `release.lock.json` and `bunker.lock.json`.
+Commit them with the changelog's `## <version>` section, which becomes the
+GitHub release notes. Nothing else may change after the build: publish refuses
+a commit that ships code the build did not.
+
+`publish` needs git and the GitHub CLI signed in as the owner of the
+repositories, so it may run on another machine: copy the publish folder there
+and give it with `--files`.
+
+```
+python release/desktop.py publish 0.6.1 --files <publish folder>
+```
+
+In order, it pushes the runtime to the private repository, pushes `main` and
+the tag (the tag's Release workflow builds the launcher and toolchain),
+attaches the kit to the Bunker release, attaches the Linux tar once the
+reincomp release exists, commits the web builder's pins to Bunker, deploys the
+site, and waits until the live site serves the new release. A step that is
+already done is skipped, so after a failure fix the cause and run it again.
+A release asset of the same name with another digest stops it.
+
 ## Still by hand
 
-The in-game test, the runtime pack, the new pins, the Linux runtime and
-publishing are not part of the tool yet.
+The in-game tests and the Linux runtime build.

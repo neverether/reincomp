@@ -25,6 +25,8 @@ jobs:
         run: python recompiler/tests/windows-octo-cache.py
       - name: Test the player package emblem check
         run: python recompiler/tests/player-emblem.py
+      - name: Test the release tool
+        run: python release/test_desktop.py
       - uses: msys2/setup-msys2@v2
         id: msys2
         with:
