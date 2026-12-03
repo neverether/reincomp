@@ -235,6 +235,43 @@ static void applyBunkerEffects(){
     if(ready && !result && titleStarted.time_since_epoch().count())
         result=render_effects_apply();
 }
+// The saved BGM, sound effect and voice volumes. AudioManager.Awake applies
+// them through Unity's AudioMixer before the mixer takes changes, so the game
+// started at the standard levels while Settings showed the saved ones. On
+// Android every OnApplicationPause applies them again (WindowSystemRoot), and
+// a phone pauses and resumes often; this player never pauses until it closes.
+// Apply them once more shortly after the title screen starts, as Settings'
+// Confirm does.
+static void applySavedVolume(){
+    static int attempts=0;
+    static auto next=std::chrono::steady_clock::time_point{};
+    const auto now=std::chrono::steady_clock::now();
+    if(attempts>=10 || !titleStarted.time_since_epoch().count() || now<titleStarted+std::chrono::seconds(2) || now<next)return;
+    ++attempts;
+    next=now+std::chrono::seconds(1);
+    static P manager=desktop_skip::type("Dark.Audio","AudioManager");
+    static P field=[]{
+        P parent=manager?il2cpp_class_get_parent(manager):nullptr;  // MonoBehaviourSingleton<AudioManager>
+        return parent?il2cpp_class_get_field_from_name(parent,"_instance"):P{};
+    }();
+    P instance=nullptr;
+    if(field)invoke("il2cpp_field_static_get_value",field,&instance);
+    if(!instance)return;  // not created yet: try again in a second
+    attempts=10;
+    // The BGM level the mixer has, before and after, for the player's logs.
+    static P mixerField=manager?il2cpp_class_get_field_from_name(manager,"_audioMixerManager"):nullptr;
+    P mixer=nullptr;
+    if(mixerField)std::memcpy(&mixer,static_cast<char *>(instance)+il2cpp_field_get_offset(mixerField),sizeof(mixer));
+    auto bgm=[&]{
+        float level=-1;
+        if(mixer)desktop_skip::value(desktop_skip::get(mixer,"get_BgmVolumeUserSettings"),level);
+        return level;
+    };
+    const float before=bgm();
+    const bool applied=desktop_skip::call(manager,instance,"ApplyVolumeSettings",{});
+    std::fprintf(stderr,"Audio: saved volume settings %s after the title screen (BGM mixer level %.2f -> %.2f)\n",
+                 applied?"applied":"could not be applied",before,bgm());
+}
 // A zero target leaves the normal desktop frame limiter in control.
 static int desktopIdleTarget(int fps,int &interval,bool shortcut){
     static const bool enabled=std::getenv("REINCOMP_BUNKER_IDLE")!=nullptr;
@@ -362,6 +399,7 @@ static void observePlayerFrame(){
     pollBunkerTitle();
     applyBunkerEffects();
 #endif
+    applySavedVolume();
     player_window::install();
     if(const auto size=player_window::pendingResolution.exchange(0,std::memory_order_acq_rel)){
         if(width()!=int(size>>16) || height()!=int(size&0xffff))

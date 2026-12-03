@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -19,7 +20,18 @@
 
 namespace {
 using P = void *;
-extern "C" P il2cpp_resolve_icall(const char *);
+extern "C" {
+P il2cpp_resolve_icall(const char *);
+P il2cpp_domain_get();
+P *il2cpp_domain_get_assemblies(P, size_t *);
+P il2cpp_assembly_get_image(P);
+P il2cpp_class_from_name(P, const char *, const char *);
+P il2cpp_class_get_parent(P);
+P il2cpp_class_get_field_from_name(P, const char *);
+void il2cpp_field_static_get_value(P, void *);
+P il2cpp_class_get_method_from_name(P, const char *, int);
+P il2cpp_runtime_invoke(P, P, P *, P *);
+}
 template<class F> F engine(const char *name) { return reinterpret_cast<F>(il2cpp_resolve_icall(name)); }
 
 struct Settings {
@@ -71,8 +83,46 @@ void applyFieldStep(int fps) {
 }
 }
 
+// The saved BGM, sound effect and voice volumes. AudioManager.Awake applies
+// them before Unity's AudioMixer takes changes, so the game started at the
+// standard levels while Settings showed the saved ones. Android applies them
+// again on every OnApplicationPause; this player never pauses. Apply them once
+// more a few seconds after the AudioManager exists, as Settings' Confirm does.
+static void applySavedVolume() {
+    using Clock=std::chrono::steady_clock;
+    static bool done=false;
+    static Clock::time_point seen{},next{};
+    if (done) return;
+    const auto now=Clock::now();
+    if (now<next) return;
+    next=now+std::chrono::seconds(1);
+    static P manager=[]{
+        size_t count=0;
+        P *assemblies=il2cpp_domain_get_assemblies(il2cpp_domain_get(),&count);
+        for (size_t i=0;i<count;++i)
+            if (P found=il2cpp_class_from_name(il2cpp_assembly_get_image(assemblies[i]),"Dark.Audio","AudioManager")) return found;
+        return P{};
+    }();
+    static P field=[]{
+        P parent=manager?il2cpp_class_get_parent(manager):nullptr;  // MonoBehaviourSingleton<AudioManager>
+        return parent?il2cpp_class_get_field_from_name(parent,"_instance"):P{};
+    }();
+    static P apply=manager?il2cpp_class_get_method_from_name(manager,"ApplyVolumeSettings",0):nullptr;
+    if (!field || !apply) { done=true; return; }
+    P instance=nullptr;
+    il2cpp_field_static_get_value(field,&instance);
+    if (!instance) return;
+    if (seen==Clock::time_point{}) seen=now;
+    if (now<seen+std::chrono::seconds(3)) return;
+    done=true;
+    P error=nullptr;
+    il2cpp_runtime_invoke(apply,instance,nullptr,&error);
+    std::fprintf(stderr,"Audio: saved volume settings %s\n",error?"could not be applied":"applied");
+}
+
 // Unity's main thread, once a frame.
 void applyLinuxDisplay() {
+    applySavedVolume();
     static const char *path=std::getenv("REINCOMP_DISPLAY_FILE");
     if (!path || !*path) return;
     using Clock=std::chrono::steady_clock;
