@@ -71,7 +71,8 @@ jobs:
           cd launcher
           test -z "$(gofmt -l .)"
           GOOS=windows GOARCH=amd64 go vet .
-          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o ../out/reincomp.exe .
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-H=windowsgui" -o ../out/reincomp.exe .
+          python3 ../recompiler/web/check_player.py --launcher ../out/reincomp.exe
           GOOS=linux GOARCH=amd64 go vet .
           GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o ../out/launcher .
           go test .

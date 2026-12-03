@@ -69,7 +69,8 @@ jobs:
           cd launcher
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then test "v$(cat VERSION)" = "$GITHUB_REF_NAME"; fi
           GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath \
-            -ldflags "-s -w" -o ../out/reincomp.exe .
+            -ldflags "-s -w -H=windowsgui" -o ../out/reincomp.exe .
+          python3 ../recompiler/web/check_player.py --launcher ../out/reincomp.exe
       - uses: actions/upload-artifact@v4
         with:
           name: launcher

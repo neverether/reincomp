@@ -364,6 +364,6 @@ def prepare(a, folder, work, server, deps, pods, bunker, cxx):
     if a.launcher:
         shutil.copy2(a.launcher,folder/'reincomp.exe')
     else:
-        run(go,'build','-trimpath','-o',folder/'reincomp.exe','.',cwd=ROOT/'launcher')
+        run(go,'build','-trimpath','-ldflags=-H=windowsgui','-o',folder/'reincomp.exe','.',cwd=ROOT/'launcher')
     run(python,'-I',NATIVE/'brand-player.py',a.apk,game/'WindowsPlayer.exe',folder/'reincomp.exe')
     return patched_lib

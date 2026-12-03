@@ -102,7 +102,7 @@ supplied original in `data/original-master.bin.e` for the Pod Programs editors.
 
 ```sh
 cd launcher
-CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o reincomp.exe .
+CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -H=windowsgui" -o reincomp.exe .
 ```
 
 ## Scripted scene runs

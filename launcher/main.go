@@ -100,7 +100,7 @@ func main() {
 		if !*prepareOnly && showFailure(e.Error()) {
 			os.Exit(1)
 		}
-		if !*prepareOnly {
+		if !*prepareOnly && !parentConsole {
 			fmt.Fprintln(os.Stderr, "\nPress Enter to close.")
 			bufio.NewReader(os.Stdin).ReadString('\n')
 		}
@@ -1088,3 +1088,8 @@ func cacheProgress(line string) (string, bool) {
 // showFailure reports a startup failure in a window when the launcher has no
 // console to print it in. It returns false when the console already shows it.
 var showFailure = func(string) bool { return false }
+
+// parentConsole: the windowed launcher was started from a terminal and writes
+// there (console_windows.go). That terminal reads its own input, so a failure
+// does not wait for Enter.
+var parentConsole bool

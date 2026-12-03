@@ -9,7 +9,7 @@ import unittest
 from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "web"))
-from check_player import check_emblem, check_kit
+from check_player import check_emblem, check_kit, check_windowed
 
 PNG = b"\x89PNG\r\n\x1a\n" + bytes(range(200)) * 3
 
@@ -55,6 +55,43 @@ class EmblemTest(unittest.TestCase):
             (kit / "player.json").write_text(json.dumps({"parts": parts}))
             with self.assertRaisesRegex(ValueError, "placeholder"):
                 check_kit(kit)
+
+
+def program(subsystem):
+    """A minimal PE header with the given subsystem (2 windowed, 3 console)."""
+    exe = bytearray(0x200)
+    exe[:2] = b"MZ"
+    exe[0x3c:0x40] = (0x80).to_bytes(4, "little")
+    exe[0x80:0x84] = b"PE\0\0"
+    exe[0x80 + 0x5c:0x80 + 0x5e] = subsystem.to_bytes(2, "little")
+    return bytes(exe)
+
+
+class LauncherTest(unittest.TestCase):
+    def test_windowed_launcher_passes(self):
+        check_windowed(program(2))
+
+    def test_console_launcher_is_rejected(self):
+        # reincomp 0.6.0 shipped a console launcher: a terminal opened beside the game.
+        with self.assertRaisesRegex(ValueError, "console program"):
+            check_windowed(program(3))
+
+    def test_other_files_are_rejected(self):
+        with self.assertRaisesRegex(ValueError, "not a Windows program"):
+            check_windowed(b"#!/bin/sh\n")
+
+    def test_kit_launcher_is_checked(self):
+        dll = b"code" * 100 + bytes(len(PNG))
+        with tempfile.TemporaryDirectory() as tmp:
+            kit = Path(tmp)
+            (kit / "player.part01").write_bytes(player(dll, 400))
+            (kit / "player.json").write_text(json.dumps({"parts": [["player.part01", ""]]}))
+            check_kit(kit)  # no launcher yet, as in assemble_kit
+            (kit / "launcher.exe").write_bytes(program(3))
+            with self.assertRaisesRegex(ValueError, "console program"):
+                check_kit(kit)
+            (kit / "launcher.exe").write_bytes(program(2))
+            check_kit(kit)
 
 
 if __name__ == "__main__":

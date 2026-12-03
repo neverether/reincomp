@@ -403,7 +403,7 @@ includes them. `recompiler/tools/find_code_pointers.py` and
 
 ```
 cd launcher
-go build -trimpath -ldflags "-s -w -X main.version=<version>" -o reincomp.exe .
+go build -trimpath -ldflags "-s -w -H=windowsgui -X main.version=<version>" -o reincomp.exe .
 ```
 
 ### Play or measure a saved scene with the native Windows player
