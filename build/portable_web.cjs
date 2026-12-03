@@ -1,5 +1,7 @@
 // Run the release LLVM toolchain locally. The input directory contains the
 // compiler, native host objects and notices; it has no translated runtime.
+// The expected SHA-256 is the published release's; "new" builds a new
+// release (release/desktop.py), whose digest is reported rather than checked.
 const fs = require("node:fs");
 const path = require("node:path");
 const http = require("node:http");
@@ -56,7 +58,7 @@ async function build(site, apk, master, output, edge, jobs, expected) {
         const hash = crypto.createHash("sha256");
         for await (const chunk of fs.createReadStream(partial)) hash.update(chunk);
         const result = hash.digest("hex");
-        if(result !== expected) throw Error("Source-built EXE differs from the release. SHA-256 " + result + ". Candidate retained at " + partial);
+        if(expected !== "new" && result !== expected) throw Error("Source-built EXE differs from the release. SHA-256 " + result + ". Candidate retained at " + partial);
         try {
           await fs.promises.link(partial,output);
         } catch (error) {
@@ -82,7 +84,7 @@ async function build(site, apk, master, output, edge, jobs, expected) {
       "--user-data-dir="+profile,url],{windowsHide:true,stdio:"ignore"});
     browser.once("error",reject);
     browser.once("exit",code=>reject(Error("Browser closed before the build completed ("+code+")")));
-    console.log("Verified EXE SHA-256",await completed);
+    console.log(expected === "new" ? "Built EXE SHA-256" : "Verified EXE SHA-256",await completed);
     verified = true;
   } finally {
     if(browser && browser.exitCode === null && browser.signalCode === null) {
@@ -103,5 +105,5 @@ async function build(site, apk, master, output, edge, jobs, expected) {
 
 const [site, apk, master, out, edge, count, digest] = process.argv.slice(2);
 const jobs = Number(count);
-if (!Number.isInteger(jobs) || jobs < 1 || !/^[a-f0-9]{64}$/.test(digest || "")) throw Error("Invalid build arguments");
+if (!Number.isInteger(jobs) || jobs < 1 || !(digest === "new" || /^[a-f0-9]{64}$/.test(digest || ""))) throw Error("Invalid build arguments");
 build(site,apk,master,out,edge,jobs,digest).catch(e=>{console.error(e.message);process.exitCode=1;});

@@ -16,3 +16,6 @@ resource_dump*.7z
 resource_dump*.zip
 Nier Reincarnation.exe
 .bunker-player/
+
+# The release machine's own tool paths (release/machine.example.json shows the shape).
+/release/machine.json

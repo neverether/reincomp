@@ -1,0 +1,12 @@
+{
+  "apk": "C:/path/to/inputs/*nierspww_3.7.1*.apk",
+  "master": "C:/path/to/inputs/20240404193219.bin.e",
+  "unity_player": "C:/path/to/tools/unity-2019.4.29f1-win64_nondevelopment_il2cpp",
+  "llvm": "C:/path/to/tools/llvm/bin",
+  "cxx": "C:/mingw64/bin/g++.exe",
+  "go": "C:/path/to/tools/go1.25.8/go/bin/go.exe",
+  "node": "C:/path/to/node.exe",
+  "edge": "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
+  "work": "C:/path/to/releases",
+  "jobs": 8
+}

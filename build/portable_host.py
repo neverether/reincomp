@@ -124,7 +124,13 @@ def build_native(a, work, bunker, release, abi):
         compile_adapter(work,game,a.cxx,[*flags,'-DREINCOMP_VIEW_REVISION=1','-Wl,--image-base,0x2da8e0000'],original,bunker,abi)
 
 
-def prepare_site(a, work, windows, bunker, release):
+def prepare_site(a, work, windows, bunker, release, verify=True):
+    """Put the rebuilt host objects and player package into the kit at windows/.
+
+    verify: reproduce the published release; every rebuilt file must match
+    release.lock.json (or the previous kit), else this raises. Otherwise build a
+    new release (release/desktop.py): the rebuilt files are taken as they are and
+    the returned report names each one that differs from the previous kit."""
     plan = native_release.module('portable_game_plan', WEB/'game_plan.py')
     plan.prepare(a.apk,bunker,a.cxx,windows)
     for path in ('compiler.mjs','build-objects.mjs','compile-library.mjs','toolchain.mjs','translate.mjs','apk.mjs',
@@ -138,15 +144,18 @@ def prepare_site(a, work, windows, bunker, release):
     if any(name not in recipe['files'] or
            not name.startswith(('host-','runtime-host.','elfload.','embedded-bootstrap.')) for name in overrides):
         raise ValueError('Unknown project-owned object in the portable release lock')
+    report = {'hostObjects': {}, 'changed': [], 'added': [], 'removed': []}
     for name, expected in recipe['files'].items():
         if name.startswith(('host-','runtime-host.','elfload.','embedded-bootstrap.')):
             source = work/'host-build/host'/name
             expected = overrides.get(name, expected)
-            if digest(source) != expected:
+            if verify and digest(source) != expected:
                 raise ValueError('Rebuilt linker input differs from the reference: '+name)
             shutil.copyfile(source,link/name)
-            recipe['files'][name] = expected
-    if overrides:
+            recipe['files'][name] = digest(source)
+            if recipe['files'][name] != expected:
+                report['hostObjects'][name] = recipe['files'][name]
+    if overrides or report['hostObjects']:
         (link/'runtime-link.json').write_bytes(json.dumps(recipe,separators=(',',':')).encode())
     game = release/'game'
     new = work/'player-kit'
@@ -155,23 +164,34 @@ def prepare_site(a, work, windows, bunker, release):
         '--window',game/'resource-window.exe','--archive',game/'archive-media.exe',
         '--server',release/'server/bunker-server.exe','--emblem',work/'bunker_icon.h','--out',new)
     with read_parts(windows) as ref, read_parts(new) as rebuilt:
-        if set(ref.namelist()) != set(rebuilt.namelist()):
+        before, after = set(ref.namelist()), set(rebuilt.namelist())
+        if verify and before != after:
             raise ValueError('Unexpected player package inventory')
+        report['added'], report['removed'] = sorted(after-before), sorted(before-after)
         errors=[]
-        for name in ref.namelist():
+        for name in sorted(before & after):
             content=rebuilt.read(name)
-            if name in PORTABLE['playerMembers']:
+            if verify and name in PORTABLE['playerMembers']:
                 matches=hashlib.sha256(content).hexdigest()==PORTABLE['playerMembers'][name]
             else:
                 matches=content==ref.read(name)
             if not matches:errors.append(name)
-        if errors:
+        if verify and errors:
             raise ValueError('Rebuilt player members differ from the reference: '+', '.join(errors))
-    for item in new.iterdir():
-        shutil.copyfile(item,windows/item.name)
+        report['changed'] = errors
+        report['members'] = {name:hashlib.sha256(rebuilt.read(name)).hexdigest() for name in sorted(after)}
     manifest = windows/'kit.json'
     index = json.loads(manifest.read_bytes())
-    index['bunkerVersion'] = PORTABLE['bunkerVersion']
+    # The package may now have a different number of parts.
+    for name in [n for n in index['files'] if n.startswith('player.part')]:
+        (windows/name).unlink(missing_ok=True)
+        del index['files'][name]
+    for item in new.iterdir():
+        shutil.copyfile(item,windows/item.name)
+        if item.name.startswith('player.part'):
+            index['files'][item.name] = None
+    index['bunkerVersion'] = PORTABLE['bunkerVersion'] if verify else BUNKER['release'].removeprefix('v')
     index['reincompVersion'] = (ROOT/'launcher/VERSION').read_text().strip()
     index['files'] = {name:digest(windows/name) for name in index['files']}
     manifest.write_text(json.dumps(index,sort_keys=True),encoding='utf-8')
+    return report
