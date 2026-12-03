@@ -34,6 +34,7 @@
 #include <vector>
 
 #include "../runtime/runtime.h"
+#include "field_step.h"
 
 extern "C" Memory *sub_82a6527c(State &, addr_t, Memory *);  // BattleUpdate.OnStateUpdate (lifted)
 
@@ -125,44 +126,29 @@ inline void FollowFrameTime() {
   // FixedProcess runs from ActorController.FixedUpdate, so this step is Unity's
   // whole physics tick: near the frame time characters move every frame, and
   // each extra tick per frame costs main-thread time. Instead of
-  // display_patch.c's exact per-frame duration, the step is 1/rate for the
-  // smoothed frame rate rounded to 5 fps (30..target, up to 240), about one tick per frame.
-  // It changes only once the rate has moved 10 fps or more for 30 consecutive
-  // frames, so physics runs on a steady tick. BUNKER_PHYSICS_STEP fixes it.
+  // display_patch.c's exact per-frame duration, the step follows the frame
+  // rate in 5 fps steps (field_step.h). BUNKER_PHYSICS_STEP fixes it.
   static const float forced = [] {
     const char *v = std::getenv("BUNKER_PHYSICS_STEP");
     return v ? float(std::atof(v)) : 0.f;
   }();
-  static float smooth = 1 / 30.f, step = 1 / 30.f, pending = 0;
-  static int held = 0;
+  static FieldStep field;
+  float step = field.step;
   if (forced > 0) {
     step = forced;
   } else {
-    float frame_time = FloatResult(kTimeUnscaledDelta);
+    const float frame_time = FloatResult(kTimeUnscaledDelta);
     static const bool trace = std::getenv("BUNKER_PHYSICS_TRACE") != nullptr;
     static int calls = 0;
     if (trace && calls++ % 60 == 0)
       std::fprintf(stderr, "Frame rate: frame %d unscaledDelta %.5f fixedDelta %.5f smooth %.5f step %.5f\n", frame,
-                   frame_time, FloatResult(kTimeFixedDelta), smooth, step);
-    if (!(frame_time > 0)) frame_time = smooth;
-    if (frame_time > 0.25f) frame_time = 0.25f;  // a load hitch must not swing the average
-    smooth += (frame_time - smooth) * 0.05f;
-    int rate = int(std::lround(1 / smooth / 5)) * 5;
-    const int ceiling = std::min(Rate(), 240);
-    rate = std::clamp(rate, 30, ceiling);
-    const int current = int(std::lround(1 / step));
-    const float choice = std::abs(rate - current) >= 10 ? 1.f / rate : step;
-    if (choice == step) {
-      held = 0;
-    } else if (held == 0 || std::abs(1 / choice - 1 / pending) >= 5) {
-      pending = choice;
-      held = 1;
-    } else if (pending = choice, ++held >= 30) {
+                   frame_time, FloatResult(kTimeFixedDelta), field.smooth, field.step);
+    const float previous = field.step;
+    if (field.Next(frame_time, std::min(Rate(), 240))) {
       static int logs = 0;
-      if (logs++ < 20) std::fprintf(stderr, "Frame rate: physics step 1/%.0f -> 1/%.0f s\n", 1 / step, 1 / choice);
-      step = choice;
-      held = 0;
+      if (logs++ < 20) std::fprintf(stderr, "Frame rate: physics step 1/%.0f -> 1/%.0f s\n", 1 / previous, 1 / field.step);
     }
+    step = field.step;
   }
   if (FloatResult(kTimeFixedDelta) != step) {
     float value = step;
