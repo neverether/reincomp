@@ -13,7 +13,7 @@ import {pipeline} from "node:stream/promises";
 import {fileURLToPath, pathToFileURL} from "node:url";
 import {DiskFile, NativeTools, WasmTools} from "./tools.mjs";
 
-const POLL_FLAGS = ["--speed", "--inline-poll=teb", "--direct-calls"];
+export const POLL_FLAGS = ["--speed", "--inline-poll=teb", "--direct-calls"];
 const MASTER_SHA256 = "60555788242de9a0580b0d86f6d109d67bd9cabd16d7bcda9b9a99745f270778";
 
 // The kit's modules read their files with fetch(new URL(name, import.meta.url)).
@@ -151,7 +151,7 @@ export async function patchMaster(kit, master) {
   return bytes;
 }
 
-async function kitModules(kit) {
+export async function kitModules(kit) {
   installFileFetch();
   const url = name => pathToFileURL(path.join(kit, name)).href;
   return {
@@ -161,7 +161,7 @@ async function kitModules(kit) {
   };
 }
 
-async function readNumbers(file) {
+export async function readNumbers(file) {
   return (await fs.promises.readFile(file, "utf8")).trim().split(/\s+/).map(Number);
 }
 
