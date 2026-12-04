@@ -19,7 +19,8 @@ clang+llvm-18.1.8-x86_64-pc-windows-msvc release and the build runs where
 INCLUDE and LIB name the MSVC and Windows SDK folders (a Visual Studio
 developer prompt), as recompiler/windows does. ld cannot be configured there:
 build ld.exe on Linux or macOS with --linker-only --host x86_64-w64-mingw32
-(MinGW-w64 GCC on PATH) and pass it with --ld. Elsewhere LLVM is the prefix of
+(MinGW-w64 GCC on PATH) and pass it with --ld; without one the builds link
+with the kit's own ld in Node, which is slower but the browser's linker. Elsewhere LLVM is the prefix of
 an LLVM 18.1.8 install (llvm-config in bin).
 """
 import argparse
@@ -259,8 +260,6 @@ def main():
         ap.error('--host builds only the linker')
     if not a.ld and (a.linker_only or not WINDOWS) and not a.binutils:
         ap.error('--binutils is needed to build ld')
-    if WINDOWS and not a.ld and not a.linker_only:
-        ap.error('ld cannot be built on Windows: cross-build it with --linker-only --host x86_64-w64-mingw32 and pass --ld')
     if not a.linker_only:
         if not a.llvm:
             ap.error('--llvm is required')
@@ -268,12 +267,15 @@ def main():
         (build_windows if WINDOWS else build_posix)(a, out, work)
     if a.ld:
         shutil.copyfile(a.ld, out / ('ld' + EXE))
+    elif WINDOWS and not a.linker_only:
+        # No native ld: the build links with the kit's own ld in Node.
+        print('No --ld: builds with these tools link with the browser kit\'s ld in Node')
     else:
         build_ld(a.binutils.resolve(), work, out, a.host, a.jobs)
     if a.linker_only:
         print(out)
         return
-    tools = {name: digest(out / (name + EXE)) for name in ('lift', 'poll', 'coff', 'ld')}
+    tools = {name: digest(out / (name + EXE)) for name in ('lift', 'poll', 'coff', 'ld') if (out / (name + EXE)).exists()}
     (out / 'tools.json').write_text(json.dumps({
         'format': 1, 'host': f'{platform.system()}-{platform.machine()}'.lower(), 'remill': REMILL[1],
         'tools': tools}, indent=2, sort_keys=True) + '\n')

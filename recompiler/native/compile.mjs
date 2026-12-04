@@ -195,8 +195,13 @@ async function checkShards({sample, wasm, libraries, log}) {
       optimization:shard.optimization, binaryHeads:true});
     const ours = await fs.promises.readFile(shard.object);
     const same = Buffer.from(await reference.object.arrayBuffer()).equals(ours) && reference.targets === shard.targets;
-    if (!same) ++differences;
-    log((same ? "Same as the browser tools: " : "DIFFERS from the browser tools: ") + shard.key);
+    if (!same) {
+      ++differences;
+      // Kept beside the native object for comparison.
+      await fs.promises.writeFile(shard.object.replace(/\.o$/, ".browser.o"), Buffer.from(await reference.object.arrayBuffer()));
+      await fs.promises.writeFile(shard.object.replace(/\.o$/, ".browser.targets"), reference.targets);
+    }
+    log((same ? "Same as the browser tools: " : "DIFFERS from the browser tools: ") + shard.key + (same ? "" : " (" + shard.object + ")"));
   }
   if (differences) throw Error(differences + " of " + checked + " checked shards differ from the browser tools");
 }
@@ -215,6 +220,10 @@ export async function compileWindows({kit, apk, master, output, toolsDir, work, 
   await fs.promises.rm(scratch, {recursive:true, force:true});
   await fs.promises.mkdir(scratch, {recursive:true});
   const tools = new NativeTools(toolsDir, scratch);
+  if (linker === "native" && !tools.hasLinker) {
+    log("No native ld in " + toolsDir + ": linking with the kit's ld in Node");
+    linker = "wasm";
+  }
   const wasm = check || linker === "wasm" ? new WasmTools(kit) : null;
   const apkBlob = await fs.openAsBlob(apk), masterBlob = await fs.openAsBlob(master);
   const read = await k.openApk(apkBlob);

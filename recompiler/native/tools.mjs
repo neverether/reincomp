@@ -48,8 +48,9 @@ export class NativeTools {
   constructor(dir, scratch = os.tmpdir()) {
     this.dir = path.resolve(dir);
     this.scratch = path.resolve(scratch);
-    for (const name of ["lift", "poll", "coff", "ld"])
+    for (const name of ["lift", "poll", "coff"])
       if (!fs.existsSync(this.program(name))) throw new Error("Missing native tool " + this.program(name));
+    this.hasLinker = fs.existsSync(this.program("ld"));
   }
 
   program(name) { return path.join(this.dir, name + exe); }
