@@ -50,6 +50,10 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./octo-library.exe "$env:RUNNER_TEMP/octo-library"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $compiler -std=c++17 -O2 -static recompiler/native/tests/trace-map.cpp -o trace-map.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./trace-map.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & $compiler -std=c++17 -O2 -static build/native_player/tests/master-table-queries.cpp -o master-table-queries.exe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./master-table-queries.exe
@@ -57,10 +61,6 @@ jobs:
           & $compiler -std=c++17 -O2 -static build/native_player/tests/field-step.cpp -o field-step.exe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./field-step.exe
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          & $compiler -std=c++17 -O2 -static recompiler/native/tests/trace-map.cpp -o trace-map.exe
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          ./trace-map.exe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python build/build.py --compile-only --out out --cxx $compiler
 

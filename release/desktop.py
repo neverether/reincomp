@@ -146,7 +146,7 @@ def check(version):
             'exeSHA256': portable['sha256']}}
 
 
-def build(version, tools, native=None):
+def build(version, tools, native=None, check=0):
     facts = check(version)
     out = tools['work']/version
     if out.exists():
@@ -186,7 +186,7 @@ def build(version, tools, native=None):
     if native:
         log('EXE (native tools)')
         run(a.node, ROOT/'build/portable_native.mjs', site, a.apk, a.master, exe, native, a.jobs, 'new',
-            '--work', work/'native')
+            '--work', work/'native', '--check', check)
     else:
         log('EXE (browser link)')
         run(a.node, ROOT/'build/portable_web.cjs', site, a.apk, a.master, exe, a.edge, a.jobs, 'new')
@@ -535,9 +535,13 @@ def main():
     parser.add_argument('--native', type=Path, metavar='TOOLS',
                         help='build: compile the EXE with the native tools in TOOLS (recompiler/native/build_tools.py) '
                              'instead of the browser; the browser build stays the release default')
+    parser.add_argument('--check', type=int, default=0, metavar='N',
+                        help='build --native: compare N shards, the player methods and the link with the browser tools')
     a = parser.parse_args()
     if a.native and a.stage != 'build':
         parser.error('--native applies to build')
+    if a.check and not a.native:
+        parser.error('--check compares the native tools; add --native')
     if a.stage == 'check':
         facts = check(a.version)
         print(json.dumps(facts, indent=2))
@@ -560,7 +564,7 @@ def main():
     if a.native:
         if not (a.native/'tools.json').is_file():
             raise SystemExit(f'{a.native} has no tools.json: build it with recompiler/native/build_tools.py')
-        build(a.version, machine(a.machine, tuple(t for t in TOOLS if t != 'edge')), a.native.resolve())
+        build(a.version, machine(a.machine, tuple(t for t in TOOLS if t != 'edge')), a.native.resolve(), a.check)
     else:
         build(a.version, machine(a.machine))
 
