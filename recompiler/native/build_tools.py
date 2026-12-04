@@ -157,6 +157,88 @@ def build_posix(a, out, work):
          *llvm.libs('x86codegen', 'x86asmparser', 'irreader', 'passes'), *system, '-o', out / 'coff'])
 
 
+# LLVM Support's Windows libraries, as LLVM's own CMake links them for MinGW.
+MINGW_SYSTEM = ['-lpthread', '-lpsapi', '-lshell32', '-lole32', '-luuid', '-ladvapi32', '-lws2_32', '-lntdll']
+
+
+LLVM_SOURCE = ('llvm-project-18.1.8.src.tar.xz', '0b58557a6d32ceee97c8d533a59b9212d87e0fc4d2833924eb6c611247db2f2a')
+
+
+def build_llvm(archive, work, toolchain, tblgen, jobs):
+    """LLVM 18.1.8's libraries (x86 only) for the toolchain's host, in a Release build without assertions."""
+    if archive.name != LLVM_SOURCE[0] or digest(archive) != LLVM_SOURCE[1]:
+        sys.exit(f'Expected {LLVM_SOURCE[0]} with SHA-256 {LLVM_SOURCE[1]}')
+    prefix = work / 'llvm-18.1.8-host'
+    if (prefix / 'lib/libLLVMCore.a').exists():
+        return prefix
+    tree = work / 'llvm-project-18.1.8.src'
+    if not tree.exists():
+        with tarfile.open(archive) as members:
+            members.extractall(work, filter='data')
+    run(['cmake', '-S', tree / 'llvm', '-B', work / 'build-llvm', '-G', 'Ninja', f'-DCMAKE_TOOLCHAIN_FILE={toolchain}',
+         '-DCMAKE_BUILD_TYPE=Release', '-DLLVM_TARGETS_TO_BUILD=X86', '-DLLVM_HOST_TRIPLE=x86_64-w64-mingw32',
+         f'-DLLVM_TABLEGEN={tblgen}', '-DLLVM_INCLUDE_TESTS=OFF', '-DLLVM_INCLUDE_BENCHMARKS=OFF',
+         '-DLLVM_INCLUDE_EXAMPLES=OFF', '-DLLVM_BUILD_TOOLS=OFF', '-DLLVM_ENABLE_ZLIB=OFF', '-DLLVM_ENABLE_ZSTD=OFF',
+         '-DLLVM_ENABLE_LIBXML2=OFF', '-DLLVM_ENABLE_TERMINFO=OFF', '-DLLVM_ENABLE_ASSERTIONS=OFF',
+         f'-DCMAKE_INSTALL_PREFIX={prefix}'])
+    run(['ninja', '-C', work / 'build-llvm', f'-j{jobs}', 'install'])
+    return prefix
+
+
+def build_cross(a, out, work):
+    """lift, poll and coff for Windows, built on Linux or macOS with llvm-mingw's clang and libc++.
+
+    The browser tools' C++ library is libc++. A Windows build against MSVC's
+    library sorts equal elements in another order where LLVM uses std::sort,
+    and so can place code differently; built on libc++, the native tools sort
+    as the browser tools do. LLVM 18.1.8 is built for HOST with the same
+    compiler from --llvm-source (or taken from --llvm, built so before);
+    --llvm-config is an LLVM 18.1.8 llvm-config for the build machine, used
+    for its tablegen and for the libraries' names and order."""
+    host = a.host
+    cxx, cc = shutil.which(f'{host}-clang++'), shutil.which(f'{host}-clang')
+    if not cxx or not cc:
+        sys.exit(f'{host}-clang++ (llvm-mingw) is not on PATH')
+    if not a.llvm_config:
+        sys.exit('--llvm-config is needed to cross-build')
+    version = run([a.llvm_config, '--version']).strip()
+    if version != '18.1.8':
+        sys.exit(f'--llvm-config is LLVM {version}, not 18.1.8')
+    toolchain = work / f'{host}.cmake'
+    toolchain.write_text(f'set(CMAKE_SYSTEM_NAME Windows)\nset(CMAKE_SYSTEM_PROCESSOR x86_64)\n'
+                         f'set(CMAKE_C_COMPILER "{Path(cc).as_posix()}")\nset(CMAKE_CXX_COMPILER "{Path(cxx).as_posix()}")\n'
+                         'set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)\n')
+    if not a.llvm:
+        a.llvm = build_llvm(a.llvm_source.resolve(), work, toolchain, Path(a.llvm_config).parent / 'llvm-tblgen', a.jobs)
+    deps = work / 'deps'
+    # glog 0.6 relies on libc++ headers that newer libc++ no longer includes for it.
+    build_dependencies(work, deps, dict(os.environ), [f'-DCMAKE_TOOLCHAIN_FILE={toolchain}',
+                                                      '-DCMAKE_CXX_FLAGS=-include type_traits'])
+    libs = lambda *components: [a.llvm / 'lib' / n for n in run([a.llvm_config, '--link-static', '--libnames', *components]).split()]
+    cppflags = [f'-I{a.llvm / "include"}', '-D__STDC_CONSTANT_MACROS', '-D__STDC_FORMAT_MACROS', '-D__STDC_LIMIT_MACROS']
+    sources, includes = lifter_tree(work, a.remill)
+    objects = work / 'objects'
+    objects.mkdir(exist_ok=True)
+    flags = [*cppflags, '-std=c++20', '-O2', '-DNDEBUG', '-w', *[f'-I{p}' for p in includes], f'-I{deps / "include"}',
+             '-DGLOG_NO_ABBREVIATED_SEVERITIES', '-DGLOG_STATIC_DEFINE', '-DGFLAGS_IS_A_DLL=0', '-DNOMINMAX',
+             *[f'-D{d}' for d in REMILL_DEFINES]]
+
+    def compile_one(item):
+        index, source = item
+        obj = objects / f'{index:03d}-{source.stem}.o'
+        run([cxx, *flags, '-c', source, '-o', obj])
+        return obj
+
+    static = ['-static', '-s', *MINGW_SYSTEM]
+    run([cxx, *compile_all(compile_one, sources, a.jobs), deps / 'lib/libglog.a', *sorted((deps / 'lib').glob('libgflags*.a'))[:1],
+         *libs('core', 'irreader', 'bitreader', 'bitwriter', 'linker', 'passes', 'transformutils', 'support'),
+         '-lshlwapi', '-ldbghelp', *static, '-o', out / 'lift.exe'])
+    tool = [*cppflags, '-std=c++20', '-O2', '-DNDEBUG', '-w']
+    run([cxx, *tool, RECOMPILER / 'poll_instrument.cpp', *libs('core', 'irreader'), *static, '-o', out / 'poll.exe'])
+    run([cxx, *tool, RECOMPILER / 'web/coff.cpp', *libs('x86codegen', 'x86asmparser', 'irreader', 'passes'), *static,
+         '-o', out / 'coff.exe'])
+
+
 def build_windows(a, out, work):
     llvm = Llvm(a.llvm)
     os.environ['CL'] = (os.environ.get('CL', '') + ' /D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH').strip()
@@ -249,24 +331,24 @@ def main():
     ap.add_argument('--remill', default=REMILL[0], help='Remill repository URL or a local clone with the pinned commit')
     ap.add_argument('--ld', type=Path, help='a GNU ld 2.46 built with --linker-only, to copy instead of building')
     ap.add_argument('--linker-only', action='store_true', help='build only ld')
-    ap.add_argument('--host', help='with --linker-only: cross-build ld for this host, e.g. x86_64-w64-mingw32')
+    ap.add_argument('--host', help='cross-build for this host, e.g. x86_64-w64-mingw32 (llvm-mingw on PATH)')
+    ap.add_argument('--llvm-config', type=Path, help='with --host: an LLVM 18.1.8 llvm-config for this machine')
+    ap.add_argument('--llvm-source', type=Path, help='with --host: llvm-project-18.1.8.src.tar.xz, to build LLVM for the host')
     ap.add_argument('--jobs', type=int, default=os.cpu_count() or 4)
     a = ap.parse_args()
     out = a.out.resolve()
     work = (a.work or out.parent / (out.name + '-work')).resolve()
     out.mkdir(parents=True, exist_ok=True)
     work.mkdir(parents=True, exist_ok=True)
-    if a.host and not a.linker_only:
-        ap.error('--host builds only the linker')
     if not a.ld and (a.linker_only or not WINDOWS) and not a.binutils:
         ap.error('--binutils is needed to build ld')
     if not a.linker_only:
-        if not a.llvm:
-            ap.error('--llvm is required')
-        a.llvm = a.llvm.resolve()
-        (build_windows if WINDOWS else build_posix)(a, out, work)
+        if not a.llvm and not (a.host and a.llvm_source):
+            ap.error('--llvm is required (or --llvm-source with --host)')
+        a.llvm = a.llvm and a.llvm.resolve()
+        (build_cross if a.host else build_windows if WINDOWS else build_posix)(a, out, work)
     if a.ld:
-        shutil.copyfile(a.ld, out / ('ld' + EXE))
+        shutil.copyfile(a.ld, out / ('ld' + ('.exe' if a.host else EXE)))
     elif WINDOWS and not a.linker_only:
         # No native ld: the build links with the kit's own ld in Node.
         print('No --ld: builds with these tools link with the browser kit\'s ld in Node')
@@ -275,7 +357,8 @@ def main():
     if a.linker_only:
         print(out)
         return
-    tools = {name: digest(out / (name + EXE)) for name in ('lift', 'poll', 'coff', 'ld') if (out / (name + EXE)).exists()}
+    suffix = '.exe' if a.host else EXE
+    tools = {name: digest(out / (name + suffix)) for name in ('lift', 'poll', 'coff', 'ld') if (out / (name + suffix)).exists()}
     (out / 'tools.json').write_text(json.dumps({
         'format': 1, 'host': f'{platform.system()}-{platform.machine()}'.lower(), 'remill': REMILL[1],
         'tools': tools}, indent=2, sort_keys=True) + '\n')
