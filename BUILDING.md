@@ -26,6 +26,37 @@ translates the APK in an isolated browser profile. Compiling the ARM64 game
 from scratch can take hours. The faster public web builder uses its released
 precompiled game runtime.
 
+### Without a browser
+
+`--native TOOLS` compiles the same EXE with native programs instead of
+Edge: lift, poll, coff and GNU ld built from the sources the browser tools are
+built from. The kit's own modules still read the APK, patch the libraries,
+edit the player methods and package the EXE, in Node, and the master data patch
+runs in the kit's Pyodide, so every step makes the browser's bytes. The lifter
+keeps its traces in the browser lifter's order (`recompiler/native/trace-map.h`)
+and ld hashes symbol names in 32 bits as WebAssembly does. A stopped build
+resumes from the shards it finished.
+
+Build the tools once in a Visual Studio developer prompt with the LLVM 18.1.8
+Windows distribution. ld is cross-built on Linux or macOS with MinGW-w64 GCC
+from `binutils-2.46.0.tar.xz` (the kit's `sources/` copy):
+
+```sh
+python3 recompiler/native/build_tools.py --binutils binutils-2.46.0.tar.xz --out ld-windows --linker-only --host x86_64-w64-mingw32
+```
+
+```powershell
+python recompiler/native/build_tools.py --llvm "D:\LLVM-18.1.8" --ld "ld-windows\ld.exe" --out "D:\reincomp-native-tools"
+python build/portable.py --apk "game.apk" --master "20240404193219.bin.e" --unity-player "D:\Unity\win64_nondevelopment_il2cpp" --unity-symbols "D:\Unity\UnityPlayer_Win64_il2cpp_x64.pdb" --llvm "D:\LLVM-18.1.8\bin" --out "D:\reincomp-native" --native "D:\reincomp-native-tools" --check 40
+```
+
+`--check N` recompiles N shards spread over the game, the player methods and
+the link with the kit's WebAssembly tools in Node and stops at the first
+difference; use it with a new toolchain. The build checks the EXE against the
+release's SHA-256 as the browser build does. `release/desktop.py build VERSION
+--native TOOLS` builds a release's EXE the same way; releases keep the browser
+build until a native build has matched it.
+
 ## Linux
 
 For the Windows build running under Steam Proton, see the

@@ -15,7 +15,10 @@ build  The Windows player is built from source with build/portable.py's steps
        rebuilt from this checkout and the pinned Bunker release, linked into the
        EXE the web builder would make. The kit and the launcher are checked
        (check_player.py) and report.json names every file that differs from the
-       previous release, with the EXE's SHA-256 and size.
+       previous release, with the EXE's SHA-256 and size. With --native TOOLS
+       the EXE is compiled by the native tools recompiler/native/build_tools.py
+       made, without Edge. It is meant to be the browser's EXE to the byte;
+       releases keep the browser build until a native one has matched it.
 
 tested Record that the in-game tests passed: windows for the built EXE, linux
        for <work>/<version>/linux-release.json and the tar it names under linux/.
@@ -32,10 +35,11 @@ publish Anywhere with git and a GitHub CLI signed in as the repositories' owner,
        deploy, and a check of the live site. Each step sees what is already
        done and skips it, so a failed publish can be run again.
 
-Machine paths (APK, master, Unity, LLVM, Go, Node, Edge, MinGW) come from
-release/machine.json (kept on the release machine; see machine.example.json),
-or from the file given with --machine. Work goes to
-<work>/<version>, which must not exist yet: every release starts clean.
+Machine paths (APK, master, Unity, LLVM, Go, Node, Edge, MinGW; Edge is not
+needed with --native) come from release/machine.json (kept on the release
+machine; see machine.example.json), or from the file given with --machine.
+Work goes to <work>/<version>, which must not exist yet: every release starts
+clean.
 """
 import argparse
 import copy
@@ -142,11 +146,32 @@ def check(version):
             'exeSHA256': portable['sha256']}}
 
 
-def build(version, tools):
+def set_aside(out):
+    """Move a stopped build's folder out of the way; the new build still starts from an empty one."""
+    stopped = out.with_name(f'{out.name}.stopped-{time.strftime("%Y%m%d-%H%M%S")}')
+    out.rename(stopped)
+    return stopped
+
+
+def carry_shards(stopped, work):
+    """The native shard cache of a stopped build, moved into the new one. Only objects
+    of the same tools, kit plan and semantics are used: the cache is keyed by them."""
+    shards = stopped/'work/native/shards'
+    if not shards.is_dir():
+        return None
+    (work/'native').mkdir(parents=True, exist_ok=True)
+    return shards.rename(work/'native/shards')
+
+
+def build(version, tools, native=None, check_shards=0, resume=False):
     facts = check(version)
     out = tools['work']/version
+    stopped = None
     if out.exists():
-        raise SystemExit(f'{out} exists: every release starts from an empty folder')
+        if not (native and resume):
+            raise SystemExit(f'{out} exists: every release starts from an empty folder')
+        stopped = set_aside(out)
+        log(f'Stopped build moved to {stopped}')
     out.mkdir(parents=True)
     work = out/'work'
     from types import SimpleNamespace
@@ -157,7 +182,7 @@ def build(version, tools):
     from check_player import check_kit, check_windowed
     if digest(tools['master']) != MASTER_HASH:
         raise SystemExit('Expected the original Global master 20240404193219.bin.e')
-    a = SimpleNamespace(**{name: tools[name] for name in TOOLS}, unity_symbols=None, jobs=tools['jobs'])
+    a = SimpleNamespace(**{name: tools.get(name) for name in TOOLS}, unity_symbols=None, jobs=tools['jobs'])
     log(f'reincomp {version} on Bunker {facts["bunker"]} from {facts["commit"][:12]}; previous {facts["previous"]["reincomp"]}')
     log('ABI from the APK and the Unity player')
     abi = work/'generated/abi'
@@ -178,10 +203,17 @@ def build(version, tools):
     log('Kit')
     report = prepare_site(a, work, windows, bunker, release, verify=False)
     check_kit(windows)
-    log('EXE (browser link)')
     exe = out/'Nier Reincarnation.exe'
-    run(a.node, ROOT/'build/portable_web.cjs', site, a.apk, a.master, exe, a.edge, a.jobs, 'new')
-    facts.update(exe={'sha256': digest(exe), 'size': exe.stat().st_size},
+    if native:
+        log('EXE (native tools)')
+        if stopped and (carried := carry_shards(stopped, work)):
+            log(f'Reusing the compiled shards in {carried}')
+        run(a.node, ROOT/'build/portable_native.mjs', site, a.apk, a.master, exe, native, a.jobs, 'new',
+            '--work', work/'native', '--check', check_shards)
+    else:
+        log('EXE (browser link)')
+        run(a.node, ROOT/'build/portable_web.cjs', site, a.apk, a.master, exe, a.edge, a.jobs, 'new')
+    facts.update(exe={'sha256': digest(exe), 'size': exe.stat().st_size}, exeBuilder='native' if native else 'browser',
                  kitManifestSHA256=digest(windows/'kit.json'), **report)
     (out/'report.json').write_text(json.dumps(facts, indent=2) + '\n')
     summary(facts)
@@ -523,7 +555,20 @@ def main():
     parser.add_argument('platforms', nargs='*', choices=('windows', 'linux'), help='tested: what passed')
     parser.add_argument('--machine', type=Path, default=ROOT/'release/machine.json')
     parser.add_argument('--files', type=Path, help='publish: the publish folder pack made')
+    parser.add_argument('--native', type=Path, metavar='TOOLS',
+                        help='build: compile the EXE with the native tools in TOOLS (recompiler/native/build_tools.py) '
+                             'instead of the browser; the browser build stays the release default')
+    parser.add_argument('--check', type=int, default=0, metavar='N',
+                        help='build --native: compare N shards, the player methods and the link with the browser tools')
+    parser.add_argument('--resume', action='store_true',
+                        help='build --native: set a stopped build\'s folder aside and reuse its compiled shards')
     a = parser.parse_args()
+    if a.native and a.stage != 'build':
+        parser.error('--native applies to build')
+    if a.check and not a.native:
+        parser.error('--check compares the native tools; add --native')
+    if a.resume and not a.native:
+        parser.error('--resume reuses native shards; add --native (a browser build always starts clean)')
     if a.stage == 'check':
         facts = check(a.version)
         print(json.dumps(facts, indent=2))
@@ -543,7 +588,12 @@ def main():
     if a.stage == 'pack':
         pack(a.version, machine(a.machine, ())['work']/a.version)
         return
-    build(a.version, machine(a.machine))
+    if a.native:
+        if not (a.native/'tools.json').is_file():
+            raise SystemExit(f'{a.native} has no tools.json: build it with recompiler/native/build_tools.py')
+        build(a.version, machine(a.machine, tuple(t for t in TOOLS if t != 'edge')), a.native.resolve(), a.check, a.resume)
+    else:
+        build(a.version, machine(a.machine))
 
 
 if __name__ == '__main__':

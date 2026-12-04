@@ -54,6 +54,10 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./octo-library.exe "$env:RUNNER_TEMP/octo-library"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $compiler -std=c++17 -O2 -static recompiler/native/tests/trace-map.cpp -o trace-map.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./trace-map.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & $compiler -std=c++17 -O2 -static build/native_player/tests/master-table-queries.cpp -o master-table-queries.exe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./master-table-queries.exe
@@ -94,3 +98,9 @@ jobs:
       - uses: actions/checkout@v4
       - run: python3 -m compileall -q build recompiler
       - run: python3 recompiler/tests/linux-web-launch.py
+      - run: python3 recompiler/native/tests/test_native.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node recompiler/native/tests/compile-library.mjs
+      - run: g++ -std=c++17 -O2 recompiler/native/tests/trace-map.cpp -o trace-map && ./trace-map
