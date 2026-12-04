@@ -1,27 +1,29 @@
 #!/usr/bin/env python3
 """Build the native equivalents of the browser builder's compiler tools.
 
-    python recompiler/native/build_tools.py --llvm LLVM --binutils BINUTILS --out OUT
-    python recompiler/native/build_tools.py --llvm LLVM --ld ld.exe --out OUT          (Windows)
-    python recompiler/native/build_tools.py --binutils BINUTILS --out OUT --linker-only --host x86_64-w64-mingw32
+    python3 recompiler/native/build_tools.py --llvm LLVM --binutils BINUTILS --out OUT
+    python3 recompiler/native/build_tools.py --binutils BINUTILS --out ld-windows --linker-only --host x86_64-w64-mingw32
+    PATH=LLVM_MINGW/bin:$PATH python3 recompiler/native/build_tools.py --host x86_64-w64-mingw32 \
+        --llvm-source llvm-project-18.1.8.src.tar.xz --llvm-config LLVM_CONFIG --ld ld-windows/ld.exe --out OUT
 
 The browser builder runs four WebAssembly tools: lift (Remill's lifter at the
 pinned commit with this checkout's patches), poll (poll_instrument.cpp), coff
 (coff.cpp, LLVM 18.1.8's x86-64 code generator) and GNU ld 2.46. This builds
-the same sources as native programs: lift, poll and coff against an LLVM
-18.1.8 release, ld from binutils 2.46 with the browser build's configuration.
-OUT gets lift, poll, coff and ld (.exe on Windows) and tools.json, which
-build/portable.py --native and release/desktop.py build --native take.
+the same sources as native programs: lift, poll and coff against LLVM 18.1.8,
+ld from binutils 2.46 with the browser build's configuration. OUT gets lift,
+poll, coff and ld and tools.json, which build/portable.py --native and
+release/desktop.py build --native take.
 
-BINUTILS is binutils-2.46.0.tar.xz, the browser kit's sources/ copy or
-sourceware's; its SHA-512 is checked. On Windows, LLVM is an unpacked
-clang+llvm-18.1.8-x86_64-pc-windows-msvc release and the build runs where
-INCLUDE and LIB name the MSVC and Windows SDK folders (a Visual Studio
-developer prompt), as recompiler/windows does. ld cannot be configured there:
-build ld.exe on Linux or macOS with --linker-only --host x86_64-w64-mingw32
-(MinGW-w64 GCC on PATH) and pass it with --ld; without one the builds link
-with the kit's own ld in Node, which is slower but the browser's linker. Elsewhere LLVM is the prefix of
-an LLVM 18.1.8 install (llvm-config in bin).
+The first form builds tools for the Linux or macOS machine it runs on (LLVM is
+an LLVM 18.1.8 prefix with llvm-config in bin). Tools for Windows are
+cross-built on Linux or macOS and copied over: ld with MinGW-w64 GCC on PATH,
+then lift, poll and coff with llvm-mingw's clang and libc++, against LLVM
+18.1.8 built for Windows from its source (or --llvm, built so before).
+LLVM_CONFIG is any LLVM 18.1.8 llvm-config for the build machine. They cannot
+be built on Windows with MSVC or clang-cl (see WINDOWS_ABI). Without ld the
+builds link with the kit's own ld in Node, which is slower but the browser's
+linker. BINUTILS is binutils-2.46.0.tar.xz, the browser kit's sources/ copy
+or sourceware's; its SHA-512 is checked.
 """
 import argparse
 import concurrent.futures
@@ -239,42 +241,16 @@ def build_cross(a, out, work):
          '-o', out / 'coff.exe'])
 
 
-def build_windows(a, out, work):
-    llvm = Llvm(a.llvm)
-    os.environ['CL'] = (os.environ.get('CL', '') + ' /D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH').strip()
-    clang_cl = a.llvm / 'bin/clang-cl.exe'
-    lld_link = a.llvm / 'bin/lld-link.exe'
-    deps = work / 'deps'
-    build_dependencies(work, deps, dict(os.environ, CC=str(clang_cl), CXX=str(clang_cl)),
-                       [f'-DCMAKE_LINKER={lld_link}', '-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL',
-                        '-DCMAKE_POLICY_DEFAULT_CMP0091=NEW'])
-    system = [x for x in llvm.query('--system-libs') if x != 'libxml2s.lib']
-    sources, includes = lifter_tree(work, a.remill)
-    objects = work / 'objects'
-    objects.mkdir(exist_ok=True)
-    base = ['/nologo', '/std:c++20', '/O2', '/EHsc', '/MD', '/GR', '/w', f'/I{a.llvm / "include"}', '/DNOMINMAX',
-            '/D_CRT_SECURE_NO_WARNINGS', '/DWIN32_LEAN_AND_MEAN', '/DNDEBUG']
-    flags = [*base, *[f'/I{p}' for p in includes], f'/I{deps / "include"}', '/DGLOG_NO_ABBREVIATED_SEVERITIES',
-             '/DGFLAGS_IS_A_DLL=0', '/DGLOG_STATIC_DEFINE', '/DGOOGLE_GLOG_DLL_DECL=', *[f'/D{d}' for d in REMILL_DEFINES]]
-
-    def compile_one(item):
-        index, source = item
-        obj = objects / f'{index:03d}-{source.stem}.obj'
-        run([clang_cl, *flags, '/c', source, f'/Fo{obj}'])
-        return obj
-
-    def link(name, objs, components, extra=()):
-        run([lld_link, '/nologo', f'/OUT:{out / (name + ".exe")}', *objs, *extra, f'/LIBPATH:{a.llvm / "lib"}',
-             *llvm.libs(*components), *system, 'shlwapi.lib', 'dbghelp.lib', 'msvcrt.lib', 'msvcprt.lib'])
-
-    link('lift', compile_all(compile_one, sources, a.jobs),
-         ('core', 'irreader', 'bitreader', 'bitwriter', 'linker', 'passes', 'transformutils', 'support'),
-         [deps / 'lib/glog.lib', *sorted((deps / 'lib').glob('gflags*.lib'))[:1]])
-    for name, source, components in (('poll', RECOMPILER / 'poll_instrument.cpp', ('core', 'irreader')),
-                                     ('coff', RECOMPILER / 'web/coff.cpp', ('x86codegen', 'x86asmparser', 'irreader', 'passes'))):
-        obj = objects / f'{name}.obj'
-        run([clang_cl, *base, '/c', source, f'/Fo{obj}'])
-        link(name, [obj], components)
+# On Windows only clang-cl and MSVC can use the LLVM release, and both follow
+# the Microsoft C++ ABI, which evaluates a call's arguments from right to
+# left. Remill's guest-call lowering and poll_instrument build IR with calls
+# nested in arguments (builder.CreateAnd(builder.CreateICmpEQ(...), ...)), so
+# such a build creates those instructions in another order than the browser
+# tools (WebAssembly, left to right): game shard unity-00478 differed in lift
+# and in poll. MinGW clang uses the Itanium ABI and evaluates left to right.
+WINDOWS_ABI = ('The native tools cannot be built with MSVC or clang-cl: the Microsoft ABI evaluates '
+               'call arguments right to left and the tools would not make the browser tools\' output. '
+               'Cross-build them on Linux or macOS with --host x86_64-w64-mingw32 and copy them over.')
 
 
 WIDE_HASH = 'bfd_hash_hash (const char *string, unsigned int *lenp)\n{\n  const unsigned char *s;\n  unsigned long hash;'
@@ -346,7 +322,9 @@ def main():
         if not a.llvm and not (a.host and a.llvm_source):
             ap.error('--llvm is required (or --llvm-source with --host)')
         a.llvm = a.llvm and a.llvm.resolve()
-        (build_cross if a.host else build_windows if WINDOWS else build_posix)(a, out, work)
+        if WINDOWS and not a.host:
+            sys.exit(WINDOWS_ABI)
+        (build_cross if a.host else build_posix)(a, out, work)
     if a.ld:
         shutil.copyfile(a.ld, out / ('ld' + ('.exe' if a.host else EXE)))
     elif WINDOWS and not a.linker_only:

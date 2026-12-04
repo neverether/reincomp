@@ -37,13 +37,16 @@ keeps its traces in the browser lifter's order (`recompiler/native/trace-map.h`)
 and ld hashes symbol names in 32 bits as WebAssembly does. A stopped build
 resumes from the shards it finished.
 
-Build the tools on Linux or macOS for Windows, on libc++ like the browser
-tools: with MSVC's C++ library LLVM can order equal elements differently, and
-one game shard in forty came out with two stack slots swapped. Put llvm-mingw's
-`bin` first on PATH (its clang and libc++ build lift, poll and coff) and
-build ld with MinGW-w64 GCC from `binutils-2.46.0.tar.xz` (the kit's
-`sources/` copy). `--llvm-config` is any LLVM 18.1.8 for the build machine;
-LLVM 18.1.8 itself is built for Windows from its source tarball:
+Build the tools for Windows on Linux or macOS and copy them over. A Windows
+compiler that can use the LLVM release (MSVC or clang-cl) follows the
+Microsoft ABI, which evaluates a call's arguments from right to left; the
+lifter and poll build IR with builder calls nested in arguments, so such tools
+emit instructions in another order than the browser's (one game shard in forty
+differed). Put llvm-mingw's `bin` first on PATH: its clang evaluates left to
+right and uses libc++, like the browser tools. ld is built with MinGW-w64 GCC
+from `binutils-2.46.0.tar.xz` (the kit's `sources/` copy). `--llvm-config`
+is any LLVM 18.1.8 for the build machine; LLVM 18.1.8 itself is built for
+Windows from its source tarball:
 
 ```sh
 python3 recompiler/native/build_tools.py --binutils binutils-2.46.0.tar.xz --out ld-windows --linker-only --host x86_64-w64-mingw32
@@ -58,10 +61,8 @@ Copy `native-tools` to the Windows machine and build:
 python build/portable.py --apk "game.apk" --master "20240404193219.bin.e" --unity-player "D:\Unity\win64_nondevelopment_il2cpp" --unity-symbols "D:\Unity\UnityPlayer_Win64_il2cpp_x64.pdb" --llvm "D:\LLVM-18.1.8\bin" --out "D:\reincomp-native" --native "D:\native-tools" --check 40
 ```
 
-On Windows itself, a Visual Studio developer prompt can build the tools with
-MSVC and the LLVM 18.1.8 release (`--llvm`, with `--ld`), but those tools are
-not byte-exact. `recompiler/native/diff-shard.mjs` shows at which stage a shard
-that `--check` reported differs.
+`recompiler/native/diff-shard.mjs` shows at which stage a shard that
+`--check` reported differs.
 
 `--check N` recompiles N shards spread over the game, the player methods and
 the link with the kit's WebAssembly tools in Node and stops at the first

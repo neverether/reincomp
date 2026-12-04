@@ -62,6 +62,20 @@ class NativeLifter(unittest.TestCase):
             self.prepared(LIFT.replace('manager.traces, guide', 'manager.traces, other'))
 
 
+class WindowsCompilers(unittest.TestCase):
+    def test_tools_are_not_built_with_the_microsoft_abi(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            argv, windows = sys.argv, build_tools.WINDOWS
+            sys.argv = ['build_tools.py', '--llvm', tmp, '--ld', __file__, '--out', str(Path(tmp, 'out'))]
+            build_tools.WINDOWS = True
+            try:
+                with self.assertRaises(SystemExit) as stop:
+                    build_tools.main()
+            finally:
+                sys.argv, build_tools.WINDOWS = argv, windows
+            self.assertEqual(stop.exception.code, build_tools.WINDOWS_ABI)
+
+
 class Linker(unittest.TestCase):
     def test_bfd_hashes_names_in_32_bits(self):
         with tempfile.TemporaryDirectory() as tmp:
