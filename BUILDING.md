@@ -37,18 +37,31 @@ keeps its traces in the browser lifter's order (`recompiler/native/trace-map.h`)
 and ld hashes symbol names in 32 bits as WebAssembly does. A stopped build
 resumes from the shards it finished.
 
-Build the tools once in a Visual Studio developer prompt with the LLVM 18.1.8
-Windows distribution. ld is cross-built on Linux or macOS with MinGW-w64 GCC
-from `binutils-2.46.0.tar.xz` (the kit's `sources/` copy):
+Build the tools on Linux or macOS for Windows, on libc++ like the browser
+tools: with MSVC's C++ library LLVM can order equal elements differently, and
+one game shard in forty came out with two stack slots swapped. Put llvm-mingw's
+`bin` first on PATH (its clang and libc++ build lift, poll and coff) and
+build ld with MinGW-w64 GCC from `binutils-2.46.0.tar.xz` (the kit's
+`sources/` copy). `--llvm-config` is any LLVM 18.1.8 for the build machine;
+LLVM 18.1.8 itself is built for Windows from its source tarball:
 
 ```sh
 python3 recompiler/native/build_tools.py --binutils binutils-2.46.0.tar.xz --out ld-windows --linker-only --host x86_64-w64-mingw32
+PATH="/path/to/llvm-mingw/bin:$PATH" python3 recompiler/native/build_tools.py --host x86_64-w64-mingw32 \
+    --llvm-source llvm-project-18.1.8.src.tar.xz --llvm-config /path/to/llvm-18/bin/llvm-config \
+    --ld ld-windows/ld.exe --out native-tools
 ```
 
+Copy `native-tools` to the Windows machine and build:
+
 ```powershell
-python recompiler/native/build_tools.py --llvm "D:\LLVM-18.1.8" --ld "ld-windows\ld.exe" --out "D:\reincomp-native-tools"
-python build/portable.py --apk "game.apk" --master "20240404193219.bin.e" --unity-player "D:\Unity\win64_nondevelopment_il2cpp" --unity-symbols "D:\Unity\UnityPlayer_Win64_il2cpp_x64.pdb" --llvm "D:\LLVM-18.1.8\bin" --out "D:\reincomp-native" --native "D:\reincomp-native-tools" --check 40
+python build/portable.py --apk "game.apk" --master "20240404193219.bin.e" --unity-player "D:\Unity\win64_nondevelopment_il2cpp" --unity-symbols "D:\Unity\UnityPlayer_Win64_il2cpp_x64.pdb" --llvm "D:\LLVM-18.1.8\bin" --out "D:\reincomp-native" --native "D:\native-tools" --check 40
 ```
+
+On Windows itself, a Visual Studio developer prompt can build the tools with
+MSVC and the LLVM 18.1.8 release (`--llvm`, with `--ld`), but those tools are
+not byte-exact. `recompiler/native/diff-shard.mjs` shows at which stage a shard
+that `--check` reported differs.
 
 `--check N` recompiles N shards spread over the game, the player methods and
 the link with the kit's WebAssembly tools in Node and stops at the first
