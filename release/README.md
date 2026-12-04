@@ -46,7 +46,10 @@ windowed launcher) before the EXE is linked.
 `build VERSION --native TOOLS` compiles the EXE with the native tools in
 TOOLS (`recompiler/native/build_tools.py`, see BUILDING.md) instead of Edge,
 which machine.json then need not name; `report.json` records
-`"exeBuilder": "native"`. The browser build stays the default for releases
+`"exeBuilder": "native"`. If a native build stops, `build VERSION --native TOOLS --resume`
+moves its folder aside (`<version>.stopped-<time>`), starts again from an empty
+one and reuses the stopped build's compiled shards; a browser build cannot
+resume. The browser build stays the default for releases
 until a native build has made the same EXE as the browser.
 
 ## Machine

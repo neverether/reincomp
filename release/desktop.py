@@ -146,11 +146,32 @@ def check(version):
             'exeSHA256': portable['sha256']}}
 
 
-def build(version, tools, native=None, check=0):
+def set_aside(out):
+    """Move a stopped build's folder out of the way; the new build still starts from an empty one."""
+    stopped = out.with_name(f'{out.name}.stopped-{time.strftime("%Y%m%d-%H%M%S")}')
+    out.rename(stopped)
+    return stopped
+
+
+def carry_shards(stopped, work):
+    """The native shard cache of a stopped build, moved into the new one. Only objects
+    of the same tools, kit plan and semantics are used: the cache is keyed by them."""
+    shards = stopped/'work/native/shards'
+    if not shards.is_dir():
+        return None
+    (work/'native').mkdir(parents=True, exist_ok=True)
+    return shards.rename(work/'native/shards')
+
+
+def build(version, tools, native=None, check_shards=0, resume=False):
     facts = check(version)
     out = tools['work']/version
+    stopped = None
     if out.exists():
-        raise SystemExit(f'{out} exists: every release starts from an empty folder')
+        if not (native and resume):
+            raise SystemExit(f'{out} exists: every release starts from an empty folder')
+        stopped = set_aside(out)
+        log(f'Stopped build moved to {stopped}')
     out.mkdir(parents=True)
     work = out/'work'
     from types import SimpleNamespace
@@ -185,8 +206,10 @@ def build(version, tools, native=None, check=0):
     exe = out/'Nier Reincarnation.exe'
     if native:
         log('EXE (native tools)')
+        if stopped and (carried := carry_shards(stopped, work)):
+            log(f'Reusing the compiled shards in {carried}')
         run(a.node, ROOT/'build/portable_native.mjs', site, a.apk, a.master, exe, native, a.jobs, 'new',
-            '--work', work/'native', '--check', check)
+            '--work', work/'native', '--check', check_shards)
     else:
         log('EXE (browser link)')
         run(a.node, ROOT/'build/portable_web.cjs', site, a.apk, a.master, exe, a.edge, a.jobs, 'new')
@@ -537,11 +560,15 @@ def main():
                              'instead of the browser; the browser build stays the release default')
     parser.add_argument('--check', type=int, default=0, metavar='N',
                         help='build --native: compare N shards, the player methods and the link with the browser tools')
+    parser.add_argument('--resume', action='store_true',
+                        help='build --native: set a stopped build\'s folder aside and reuse its compiled shards')
     a = parser.parse_args()
     if a.native and a.stage != 'build':
         parser.error('--native applies to build')
     if a.check and not a.native:
         parser.error('--check compares the native tools; add --native')
+    if a.resume and not a.native:
+        parser.error('--resume reuses native shards; add --native (a browser build always starts clean)')
     if a.stage == 'check':
         facts = check(a.version)
         print(json.dumps(facts, indent=2))
@@ -564,7 +591,7 @@ def main():
     if a.native:
         if not (a.native/'tools.json').is_file():
             raise SystemExit(f'{a.native} has no tools.json: build it with recompiler/native/build_tools.py')
-        build(a.version, machine(a.machine, tuple(t for t in TOOLS if t != 'edge')), a.native.resolve(), a.check)
+        build(a.version, machine(a.machine, tuple(t for t in TOOLS if t != 'edge')), a.native.resolve(), a.check, a.resume)
     else:
         build(a.version, machine(a.machine))
 

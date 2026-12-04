@@ -87,5 +87,41 @@ class Publish(unittest.TestCase):
                 desktop.check_files(files, release)
 
 
+class Resume(unittest.TestCase):
+    def test_a_stopped_native_build_is_set_aside_and_its_shards_carried(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp, '0.6.3')
+            shards = out/'work/native/shards/gen'
+            shards.mkdir(parents=True)
+            (shards/'unity-00000.o').write_bytes(b'o')
+            (shards/'unity-00000.targets').write_text('defined 1\n')
+            stopped = desktop.set_aside(out)
+            self.assertFalse(out.exists())
+            self.assertTrue(stopped.name.startswith('0.6.3.stopped-'))
+            out.mkdir()
+            carried = desktop.carry_shards(stopped, out/'work')
+            self.assertEqual(carried, out/'work/native/shards')
+            self.assertEqual((carried/'gen/unity-00000.targets').read_text(), 'defined 1\n')
+            self.assertFalse((stopped/'work/native/shards').exists())
+
+    def test_nothing_to_carry_from_a_build_stopped_before_the_exe(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            stopped = Path(tmp, '0.6.3.stopped-1')
+            (stopped/'work').mkdir(parents=True)
+            self.assertIsNone(desktop.carry_shards(stopped, Path(tmp, '0.6.3/work')))
+
+    def test_only_a_native_build_resumes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, '0.6.3').mkdir()
+            original = desktop.check
+            desktop.check = lambda version: {}
+            try:
+                with self.assertRaises(SystemExit):
+                    desktop.build('0.6.3', {'work': Path(tmp)}, native=None, resume=True)
+            finally:
+                desktop.check = original
+            self.assertTrue(Path(tmp, '0.6.3').exists())
+
+
 if __name__ == '__main__':
     unittest.main()
