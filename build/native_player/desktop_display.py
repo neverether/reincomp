@@ -9,6 +9,41 @@ from urllib.request import Request as ControlRequest, urlopen
 from fastapi import APIRouter, Form, Request
 
 WINDOW_MODES = {"windowed": "Windowed", "borderless": "Borderless fullscreen", "exclusive": "Exclusive fullscreen"}
+# Windows' class of display adapters: one subkey per adapter with a driver.
+DISPLAY_CLASS = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"
+
+
+def gpu_ids(registry=None):
+    """The PCI IDs (PCI\\VEN_xxxx&DEV_xxxx...) of the display adapters Windows has drivers for, or None if unreadable."""
+    if registry is None:
+        try:
+            import winreg as registry
+        except ImportError:
+            return None
+    ids = []
+    try:
+        with registry.OpenKey(registry.HKEY_LOCAL_MACHINE, DISPLAY_CLASS) as root:
+            index = 0
+            while True:
+                try:
+                    name = registry.EnumKey(root, index)
+                except OSError:
+                    break
+                index += 1
+                try:
+                    with registry.OpenKey(root, name) as adapter:
+                        ids.append(str(registry.QueryValueEx(adapter, "MatchingDeviceId")[0]))
+                except OSError:
+                    pass
+    except OSError:
+        return None
+    return ids
+
+
+def offer_dlss(ids):
+    """DLSS is offered where an NVIDIA GPU is installed. When the GPUs cannot be read it stays offered: the
+    game itself turns DLSS off on another vendor's GPU."""
+    return not ids or any("VEN_10DE" in i.upper() for i in ids)
 
 
 def install(control, token):
@@ -28,7 +63,7 @@ def install(control, token):
     display.UPSCALE = [("off", "pods.display.option.upscale_off")]
     if fsr:
         display.UPSCALE += [("fsr31", "AMD FSR 3.1"), ("fsr4", "AMD FSR 4")]
-        if present("DlssBridge.dll", "nvngx_dlss.dll"):
+        if present("DlssBridge.dll", "nvngx_dlss.dll") and offer_dlss(gpu_ids()):
             display.UPSCALE.append(("dlss", "NVIDIA DLSS"))
     router = APIRouter()
 

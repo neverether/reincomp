@@ -110,7 +110,9 @@ struct Pass {
     void init(const SceneFrame& frame,uint32_t w,uint32_t h){
         width=w;height=h;outW=frame.width;outH=frame.height;
         crash_guard::begin();
-        bridge.open(requestedChoice(),width,height,outW,outH,frame.reversed);
+        // An error is not a crash: the marker goes with it, and the error says why.
+        try{bridge.open(requestedChoice(),width,height,outW,outH,frame.reversed);}
+        catch(...){crash_guard::end();throw;}
         auto& g=gl();g.framebuffers(1,&fb);
         g.attach(fb,GL_COLOR_ATTACHMENT0,bridge.texture(Interop::Depth),0);
         g.attach(fb,GL_COLOR_ATTACHMENT1,bridge.texture(Interop::Motion),0);

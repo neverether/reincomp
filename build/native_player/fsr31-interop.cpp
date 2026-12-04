@@ -42,6 +42,15 @@ const GLenum writeLayouts[4] = {GL_LAYOUT_GENERAL_EXT, GL_LAYOUT_GENERAL_EXT, GL
 }
 
 void Interop::selectDevice() {
+    // DLSS runs only on NVIDIA GPUs. Elsewhere the game plays without an
+    // upscaler: NVIDIA's runtime is not loaded, and FSR is not used in its place.
+    if (choice_ == Choice::Dlss) {
+        const auto vendor = reinterpret_cast<const char*>(glGetString(GL_VENDOR));
+        const std::string name = vendor ? vendor : "";
+        if (name.find("NVIDIA") == std::string::npos)
+            throw std::runtime_error("NVIDIA DLSS needs an NVIDIA GPU, and this one is from " + (name.empty() ? std::string("an unknown vendor") : name) +
+                                     ": the game plays without an upscaler. Choose AMD FSR in Pod Programs > Display instead");
+    }
     uint8_t uuid[VK_UUID_SIZE]{};
     gl().uuid(GL_DEVICE_UUID_EXT, 0, uuid);
     glCheck("OpenGL GPU UUID");
