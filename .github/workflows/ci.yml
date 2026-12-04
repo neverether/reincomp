@@ -102,5 +102,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: node recompiler/native/tests/compile-library.mjs
+      - run: node recompiler/native/tests/compile-library.mjs && node recompiler/native/tests/link-and-cache.mjs
       - run: g++ -std=c++17 -O2 recompiler/native/tests/trace-map.cpp -o trace-map && ./trace-map

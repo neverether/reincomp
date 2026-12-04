@@ -171,13 +171,36 @@ async function kitFile(kit, name, expected) {
   return new DiskFile(file);
 }
 
-// The cache generation: what the objects are made from and with.
-async function generation(kit, plan, tools) {
-  const parts = [JSON.stringify(plan), await fileSHA256(path.join(kit, "aarch64.bc")),
-    await fileSHA256(fileURLToPath(import.meta.url)), await fileSHA256(fileURLToPath(new URL("tools.mjs", import.meta.url)))];
-  for (const name of ["lift", "poll", "coff"]) parts.push(await fileSHA256(tools.program(name)));
-  for (const lib of plan.libraries) parts.push(await fileSHA256(path.join(kit, lib.heads)));
-  return sha256(parts.join("\n"));
+// The cache generation: what the objects are made from and with. Besides the
+// tools and the kit's inputs, the shard recipe: how this driver compiles a
+// shard. Recipe 1 is named by the SHA-256 of compile.mjs and tools.mjs as they
+// were when it was first used, so caches made then keep their key; change it
+// whenever a change here or in tools.mjs changes a shard's object.
+const SHARD_RECIPE = ["465a23a02e53831a773529767a7c203215b7d87ac0688619e3237e534a746ac1",
+  "a4fa15b36e11d42f7c662b313d5e14ca41f9d320d323d17ca69ee65468161c54"];
+// The same files checked out with CRLF line endings, as a Windows checkout may
+// have them: a cache made there under recipe 1 is taken over under its key.
+const SHARD_RECIPE_CRLF = ["2adeb83a028f0da71d380da692746bedea3d128a61a9e94d1d82d98e25a5a18b",
+  "1658d77fcc01fe6ef83aa87cab109489b648326d583ca99702fa36ede1286605"];
+
+export async function generations(kit, plan, tools) {
+  const key = async recipe => {
+    const parts = [JSON.stringify(plan), await fileSHA256(path.join(kit, "aarch64.bc")), ...recipe];
+    for (const name of ["lift", "poll", "coff"]) parts.push(await fileSHA256(tools.program(name)));
+    for (const lib of plan.libraries) parts.push(await fileSHA256(path.join(kit, lib.heads)));
+    return sha256(parts.join("\n"));
+  };
+  return {current:await key(SHARD_RECIPE), crlf:await key(SHARD_RECIPE_CRLF)};
+}
+
+export async function shardCache(root, kit, plan, tools, log = () => {}) {
+  const {current, crlf} = await generations(kit, plan, tools);
+  const dir = path.join(root, current), older = path.join(root, crlf);
+  if (!fs.existsSync(dir) && fs.existsSync(older)) {
+    await fs.promises.rename(older, dir);
+    log("Reusing the shards compiled from a CRLF checkout");
+  }
+  return new ShardCache(dir);
 }
 
 // Recompiles a sample of finished shards with the kit's WebAssembly tools and
@@ -229,7 +252,7 @@ export async function compileWindows({kit, apk, master, output, toolsDir, work, 
   const read = await k.openApk(apkBlob);
   const metadata = await k.patchedMember(read, plan.metadata);
   await kitFile(kit, "aarch64.bc", kitFiles["aarch64.bc"]);
-  const cache = new ShardCache(path.join(work, "shards", await generation(kit, plan, tools)));
+  const cache = await shardCache(path.join(work, "shards"), kit, plan, tools, log);
   const groups = [], checked = [];
   for (const lib of plan.libraries) {
     log("Compiling " + lib.name + " for Windows…");
