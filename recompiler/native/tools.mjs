@@ -44,6 +44,13 @@ function execute(program, args, cwd) {
   });
 }
 
+// GNU ld's @file: libiberty's buildargv splits at white space and keeps
+// single-quoted text as it is, backslashes included (Windows paths). A single
+// quote ends the quoting, is escaped outside it, and quoting resumes.
+export function responseFile(args) {
+  return args.map(arg => "'" + String(arg).replaceAll("'", "'\\''") + "'").join("\n") + "\n";
+}
+
 export class NativeTools {
   constructor(dir, scratch = os.tmpdir()) {
     this.dir = path.resolve(dir);
@@ -104,7 +111,15 @@ export class NativeTools {
       if (!(file instanceof DiskFile)) throw new Error("Link input not on disk: " + arg);
       return file.path;
     });
-    await execute(this.program("ld"), ["-o", path.basename(output), ...resolved], out);
+    // Thousands of objects pass Windows' 32,767-character command line. ld
+    // reads the same arguments from a response file (libiberty's expandargv).
+    const list = path.resolve(out, path.basename(output) + ".rsp");
+    await fs.promises.writeFile(list, responseFile(["-o", path.basename(output), ...resolved]));
+    try {
+      await execute(this.program("ld"), ["@" + list], out);
+    } finally {
+      await fs.promises.rm(list, {force:true});
+    }
     return output;
   }
 }
