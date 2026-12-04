@@ -32,12 +32,20 @@ def main():
     parser.add_argument('--node',type=Path,default=executable('node','C:/Program Files/nodejs/node.exe'))
     parser.add_argument('--edge',type=Path,default=edge)
     parser.add_argument('--jobs',type=int,default=min(8,os.cpu_count() or 2))
+    parser.add_argument('--native',type=Path,metavar='TOOLS',
+                        help='compile with the native tools recompiler/native/build_tools.py made in TOOLS, without a browser')
+    parser.add_argument('--check',type=int,default=0,metavar='N',
+                        help='with --native: compare N shards, the player methods and the link with the browser tools')
     a = parser.parse_args()
     if os.name != 'nt' or sys.maxsize <= 2**32 or sys.version_info < (3,12):
         parser.error('Use 64-bit Windows Python 3.12 or newer')
     if not 1 <= a.jobs <= 64:
         parser.error('--jobs must be between 1 and 64')
-    for name in ('apk','master','unity_player','llvm','cxx','go','node','edge','unity_symbols'):
+    if a.check and not a.native:
+        parser.error('--check compares the native tools; add --native')
+    if a.native:
+        a.edge = None
+    for name in ('apk','master','unity_player','llvm','cxx','go','node','edge','unity_symbols','native'):
         value = getattr(a,name)
         if value:
             if not value.exists():
@@ -62,7 +70,11 @@ def main():
     prepare_windows_pod_files(release/'pods', bunker)
     build_native(a,work,bunker,release,abi)
     prepare_site(a,work,windows,bunker,release)
-    run(a.node,HERE/'portable_web.cjs',site,a.apk,a.master,target,a.edge,a.jobs,PORTABLE['sha256'])
+    if a.native:
+        run(a.node,HERE/'portable_native.mjs',site,a.apk,a.master,target,a.native,a.jobs,PORTABLE['sha256'],
+            '--work',work/'native','--check',a.check)
+    else:
+        run(a.node,HERE/'portable_web.cjs',site,a.apk,a.master,target,a.edge,a.jobs,PORTABLE['sha256'])
     print(target)
 
 
