@@ -125,6 +125,12 @@ def compile_adapter(work, dest, cxx, flags, original, bunker, abi):
         'static void *action_for(':'static void row_tap(void *, Method *);\nstatic void *action_for(',
     },'extern void il2cpp_free(void *);\nextern void *desktop_arena_tap_address(unsigned);\n',
        '\nvoid desktop_arena_tap(unsigned row, void *target){(row ? row_tap : open_popup)(target,NULL);}\n')
+    # The frame drives the voice step (desktopVoiceFrame): it never starts the phones' thread and hook.
+    adapted_module('voice_language_step',{})
+    adapted_module('voice_language',{
+        'pthread_t thread;\n    if (pthread_create(&thread, NULL, install, NULL)) return -1;\n    pthread_detach(thread);\n    return 0;':
+            '(void)install;\n    return -1;  /* the desktop players drive the step from their frame */',
+    })
     adapted_module('render_effects',{
         '((void *(*)(void *))active->pointer)(NULL)': 'il2cpp.runtime_invoke(active, NULL, NULL, NULL)',
         'free(type);': 'il2cpp_free(type);',

@@ -1,20 +1,26 @@
-// Bunker's controller code (controller_actions.c, controller_rules.c) in the
-// Linux player. The phones hook EventSystem.Update; here the player's input
+// Bunker's controller code (controller_actions.c, controller_rules.c) and a new
+// player's voice language step (voice_language.c) in the Linux player. The phones hook EventSystem.Update; here the player's input
 // calls it once a frame on Unity's main thread (desktop_input.h). The IL2CPP
 // entries it asks for are this library's own exports (api.S), which run the
 // original code.
 #include "../native_player/desktop-pad.h"
 #include "play_controller.h"
 #include <cstddef>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <string>
 extern "C" {
 #include "controller_actions.h"
+#include "voice_language.h"
 #define IL2CPP(name) void il2cpp_##name();
 #define IL2CPP_NAMES(X) X(domain_get) X(domain_get_assemblies) X(assembly_get_image) X(class_from_name) \
     X(class_get_method_from_name) X(class_get_field_from_name) X(field_get_value) X(class_get_type) X(type_get_object) \
     X(object_get_class) X(object_new) X(object_unbox) X(runtime_invoke) X(array_length) X(array_object_header_size) \
     X(runtime_class_init) X(field_static_get_value) X(field_static_set_value) X(gchandle_new_weakref) \
-    X(gchandle_get_target) X(gchandle_free)
+    X(gchandle_get_target) X(gchandle_free) X(class_get_parent) X(class_get_methods) X(method_get_name) \
+    X(method_get_param_count) X(field_get_offset) X(array_new) X(method_get_object) X(method_get_from_reflection) \
+    X(string_chars) X(string_length) X(thread_attach) X(get_corlib)
 IL2CPP_NAMES(IL2CPP)
 #undef IL2CPP
 }
@@ -68,9 +74,25 @@ play_controller::Core linuxPadCore() {
     return core;
 }
 
+namespace {
+void say(const char *line) { std::fprintf(stderr,"%s\n",line); }
+// The phones hook EventSystem.Update for the voice step; here the frame drives it. Once per
+// device: the marker lies beside the saves ($REINCOMP_PLAYER_DATA/save, as the launcher lays it out).
+void voiceFrame() {
+    static const bool ready=[] {
+        const char *data=std::getenv("REINCOMP_PLAYER_DATA");
+        if (!data || !*data) return false;
+        const std::string marker=std::string(data)+"/save/voice_language.asked";
+        return voice_language_init(resolve,say,marker.c_str(),0)==0 && voice_language_prepare()==0;
+    }();
+    if (ready) voice_language_frame();
+}
+}
+
 // Unity's main thread, once a frame after the input was read.
 void linuxPadFrame(bool covered) {
     static const bool prepared=(bunker_pad_prepare(resolve),true);
     (void)prepared;
     bunker_pad_frame(nullptr,covered);
+    voiceFrame();
 }

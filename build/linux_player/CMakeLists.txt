@@ -3,13 +3,14 @@ project(LinuxGameAssembly LANGUAGES C CXX ASM)
 find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 set(root "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 file(STRINGS "${GENERATED}/objects.txt" objects)
-# Bunker's controller code, from the pinned Bunker checkout (-DBUNKER=<folder>).
+# Bunker's controller code and voice language step, from the pinned Bunker checkout (-DBUNKER=<folder>).
 if(NOT BUNKER)
-  message(FATAL_ERROR "Set BUNKER to the pinned Bunker checkout: the player builds in its controller code.")
+  message(FATAL_ERROR "Set BUNKER to the pinned Bunker checkout: the player builds in its controller and voice code.")
 endif()
 set(bunker_core "${BUNKER}/android/app/src/main/cpp")
 add_library(GameAssembly SHARED api.S asset_bundles.cpp engine_bridge.cpp firebase_linux.cpp display_settings.cpp game_assembly.cpp game_pages.cpp game_traces.S movie_player.cpp native_gc.cpp octo_download.cpp play_core.cpp
     "${bunker_core}/controller_rules.c" "${bunker_core}/controller_actions.c"
+    "${bunker_core}/voice_language.c" "${bunker_core}/voice_language_step.c"
     "${root}/runtime/elfload.c" "${root}/runtime/runtime.cpp" "${root}/runtime/cooperative_poll.cpp"
     "${root}/runtime/format.cpp" "${root}/host/libc.cpp" "${root}/host/logging.cpp"
     "${root}/host/signal_host.cpp" "${root}/host/semaphore_host.cpp" "${root}/host/nonlocal_jmp.cpp"
@@ -19,7 +20,8 @@ target_compile_features(GameAssembly PRIVATE cxx_std_17)
 target_compile_options(GameAssembly PRIVATE -O2 -fvisibility=hidden)
 target_compile_definitions(GameAssembly PRIVATE ADDRESS_SIZE_BITS=64)
 target_include_directories(GameAssembly PRIVATE "${GENERATED}" "${root}/runtime" "${root}/host" "${root}/third_party/remill-include" "${bunker_core}")
-set_source_files_properties("${bunker_core}/controller_rules.c" "${bunker_core}/controller_actions.c" PROPERTIES COMPILE_OPTIONS "-std=gnu11")
+set_source_files_properties("${bunker_core}/controller_rules.c" "${bunker_core}/controller_actions.c"
+    "${bunker_core}/voice_language.c" "${bunker_core}/voice_language_step.c" PROPERTIES COMPILE_OPTIONS "-std=gnu11")
 # A verification build: the core writes what each press met to bunker-pad.log beside the player.
 if(BUNKER_PAD_TRACE)
   target_compile_definitions(GameAssembly PRIVATE BUNKER_PAD_TRACE)

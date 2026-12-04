@@ -78,6 +78,7 @@ void desktop_header_tap(void *);
 #include "arena_season.h"
 #include "big_hunt_season.h"
 #include "controller_actions.h"
+#include "voice_language.h"
 }
 #include "desktop-pad.h"
 static void *bunkerApi(const char *name){
@@ -114,6 +115,13 @@ extern "C" __declspec(dllexport) void DesktopPadSettings(const char *text,float 
     const float values[]={settings.cursor_speed,settings.dead_zone,float(settings.direct_buttons),float(settings.walk_toggle),
                           float(settings.touchpad),float(settings.ring_fade)};
     std::copy(std::begin(values),std::end(values),out);
+}
+// A new player's voice language (Bunker's voice_language.c): the phones hook EventSystem.Update;
+// here the frame drives it, on Unity's main thread. Once per device: the marker lies beside the saves.
+static void desktopVoiceFrame(){
+    static const bool ready=voice_language_init(bunkerApi,bunkerLog,"../data/server/voice_language.asked",0)==0 &&
+                            voice_language_prepare()==0;
+    if(ready)voice_language_frame();
 }
 static void desktopPadFrame(){
     static const bool prepared=(bunker_pad_prepare(bunkerApi),true);
@@ -416,6 +424,7 @@ static void observePlayerFrame(){
     if(autoRun)desktop_skip::press(desktop_skip::Action::AutoRun,width(),height());
 #ifdef REINCOMP_BUNKER_MODULES
     desktopPadFrame();
+    desktopVoiceFrame();
 #endif
     if(frame_cpu::enabled)frame_cpu::begin(id);
     int renderInterval=checkpoint && applyInterval ? applyInterval(requestedRate) : 0;
