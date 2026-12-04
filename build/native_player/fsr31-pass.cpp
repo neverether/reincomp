@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -60,12 +61,55 @@ GLuint shader(GLenum type,const char *code){
     if(!ok){char log[1024]{};g.shaderLog(obj,sizeof(log),nullptr,log);g.deleteShader(obj);throw std::runtime_error(log);}
     return obj;
 }
+// A crash inside the GPU driver or AMD's FidelityFX ends the game before any
+// error can be caught (Radeon RX 6600 and 7800 XT under 0.6.2). A marker is
+// written before the upscaler is created and removed once its first frame is
+// drawn: if the marker of the same choice and build is still there at the next
+// start, that start crashed, and the game now plays without the upscaler. A
+// different choice or another install of Fsr31.dll (an update) tries again.
+namespace crash_guard {
+std::filesystem::path marker() {
+    const auto data=_wgetenv(L"REINCOMP_PLAYER_DATA");
+    return data && *data ? std::filesystem::path(data)/L"fsr31.starting" : std::filesystem::path();
+}
+std::string stamp() {
+    const auto choice=requestedChoice();
+    std::string text=choice==Choice::Dlss?"DLSS":choice==Choice::Fsr4?"FSR 4":"FSR 3";
+    // This DLL's size and time stand for the installed build.
+    HMODULE self{};wchar_t name[MAX_PATH]{};
+    if(GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                          reinterpret_cast<LPCWSTR>(&marker),&self) && GetModuleFileNameW(self,name,MAX_PATH)){
+        std::error_code error;
+        const auto size=std::filesystem::file_size(name,error);
+        const auto time=std::filesystem::last_write_time(name,error).time_since_epoch().count();
+        text+=", Fsr31.dll "+std::to_string(size)+" "+std::to_string(time);
+    }
+    return text;
+}
+void begin() {
+    const auto path=marker();
+    if(path.empty())return;
+    std::string last;
+    if(std::ifstream in{path})std::getline(in,last);
+    if(last==stamp())
+        throw std::runtime_error("the upscaler ("+last+") crashed the game the last time it started, so the game plays without it."
+                                 " Choose another upscaler in Pod Programs > Display, or update reincomp, to try it again");
+    std::ofstream(path,std::ios::trunc)<<stamp()<<'\n';
+    status("Upscaler start marker: %s",stamp().c_str());
+}
+void end() {
+    std::error_code ignored;
+    if(const auto path=marker();!path.empty())std::filesystem::remove(path,ignored);
+}
+}
+
 struct Pass {
     Interop bridge;
     uint32_t width{},height{},outW{},outH{};
     GLuint fb{}, program{}, sampler{}, vao{};
     void init(const SceneFrame& frame,uint32_t w,uint32_t h){
         width=w;height=h;outW=frame.width;outH=frame.height;
+        crash_guard::begin();
         bridge.open(requestedChoice(),width,height,outW,outH,frame.reversed);
         auto& g=gl();g.framebuffers(1,&fb);
         g.attach(fb,GL_COLOR_ATTACHMENT0,bridge.texture(Interop::Depth),0);
@@ -234,7 +278,7 @@ void __stdcall renderEvent(int,void *data){
             sampled=frame.index;
         }
         if(auto err=glGetError())throw std::runtime_error("OpenGL scene pass error "+std::to_string(err));
-        if(!haveHistory)status("First game frame reconstructed: %u",frame.index);
+        if(!haveHistory){status("First game frame reconstructed: %u",frame.index);crash_guard::end();}
         previous=frame;lastFrame=now;haveHistory=true;
     }catch(const std::exception& error){
         stopped=true;disable(error.what());publishedOutput.store(0,std::memory_order_release);
