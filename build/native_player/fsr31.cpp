@@ -1,5 +1,6 @@
 #include "fsr31.h"
 #include "dlss-bridge.h"
+#include "fsr31-gpu.h"
 #include <ffx_api/ffx_upscale.h>
 #include <ffx_api/vk/ffx_api_vk.h>
 #include <algorithm>
@@ -107,6 +108,7 @@ void Upscaler::extensions(Choice choice, std::vector<std::string>& instance, std
 void Upscaler::open(Choice choice, const Device& device, VkCommandBuffer commands,
                     uint32_t w, uint32_t h, uint32_t outW, uint32_t outH, bool reversed) {
     if (library_ || dlss_) throw std::logic_error("upscaler already opened");
+    status("Upscaler asked for: %s", choice == Choice::Dlss ? "DLSS" : choice == Choice::Fsr4 ? "FSR 4" : "FSR 3");
     if (choice == Choice::Dlss) {
         try {
             openDlss(device, commands, w, h, outW, outH, reversed);
@@ -178,6 +180,13 @@ void Upscaler::openFfx(bool preferFsr4, const Device& device, uint32_t w, uint32
         if (n[0] == '3' && best3 < 0) best3 = int(i);
     }
     status("FSR versions on this GPU: %s", offered.empty() ? "none" : offered.c_str());
+    // The loader's list is not enough for FSR 4: see fsr31-gpu.h.
+    VkPhysicalDeviceProperties gpu{};
+    reinterpret_cast<PFN_vkGetPhysicalDeviceProperties>(device.getInstanceProc(device.instance, "vkGetPhysicalDeviceProperties"))(device.gpu, &gpu);
+    if (preferFsr4 && best4 >= 0 && !fsr4Hardware(gpu.vendorID, gpu.deviceName)) {
+        status("AMD FSR 4 needs a Radeon RX 7000 or 9000 series GPU, not %s", gpu.deviceName);
+        best4 = -1;
+    }
     if (preferFsr4 && best4 >= 0) chosen = best4;
     else if (best3 >= 0) chosen = best3;
     else if (count) chosen = 0;
@@ -197,6 +206,7 @@ void Upscaler::openFfx(bool preferFsr4, const Device& device, uint32_t w, uint32
     if (reversed) description.flags |= FFX_UPSCALE_ENABLE_DEPTH_INVERTED;
     description.maxRenderSize = {w, h};
     description.maxUpscaleSize = {outW, outH};
+    status("Creating AMD FSR %s: %ux%u -> %ux%u", names[chosen], w, h, outW, outH);
     check(create(&context_, &description.header, nullptr), "ffxCreateContext");
     name_ = std::string("AMD FSR ") + names[chosen];
 }

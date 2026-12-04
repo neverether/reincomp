@@ -68,11 +68,12 @@ void Interop::selectDevice() {
     vkCheck(vkEnumeratePhysicalDevices(instance_, &count, nullptr), "enumerate GPUs");
     std::vector<VkPhysicalDevice> devices(count);
     vkCheck(vkEnumeratePhysicalDevices(instance_, &count, devices.data()), "read GPUs");
+    VkPhysicalDeviceProperties chosen{};
     for (auto gpu : devices) {
         VkPhysicalDeviceIDProperties id{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES};
         VkPhysicalDeviceProperties2 props{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &id};
         vkGetPhysicalDeviceProperties2(gpu, &props);
-        if (std::memcmp(uuid, id.deviceUUID, sizeof(uuid)) == 0) { gpu_ = gpu; break; }
+        if (std::memcmp(uuid, id.deviceUUID, sizeof(uuid)) == 0) { gpu_ = gpu; chosen = props.properties; break; }
     }
     if (!gpu_) throw std::runtime_error("Vulkan could not match the game's OpenGL GPU");
     vkGetPhysicalDeviceQueueFamilyProperties(gpu_, &count, nullptr);
@@ -84,23 +85,46 @@ void Interop::selectDevice() {
     const float priority = 1;
     VkDeviceQueueCreateInfo q{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
     q.queueFamilyIndex = family_; q.queueCount = 1; q.pQueuePriorities = &priority;
+    vkEnumerateDeviceExtensionProperties(gpu_, nullptr, &available, nullptr);
+    std::vector<VkExtensionProperties> deviceHas(available);
+    vkEnumerateDeviceExtensionProperties(gpu_, nullptr, &available, deviceHas.data());
+    auto has = [&](const char *name) {
+        return std::any_of(deviceHas.begin(), deviceHas.end(), [&](const auto& e){ return !std::strcmp(name, e.extensionName); });
+    };
+    // Every feature the GPU has is enabled, as before, now with those of the
+    // extensions AMD's FidelityFX backend uses (see the list below).
+    VkPhysicalDeviceSubgroupSizeControlFeaturesEXT subgroups{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_SIZE_CONTROL_FEATURES_EXT};
+    VkPhysicalDeviceSynchronization2FeaturesKHR sync2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES_KHR};
+    VkPhysicalDeviceCoherentMemoryFeaturesAMD coherent{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_COHERENT_MEMORY_FEATURES_AMD};
     VkPhysicalDeviceVulkan12Features v12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
     VkPhysicalDeviceVulkan11Features v11{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES, &v12};
     VkPhysicalDeviceFeatures2 features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &v11};
+    auto chain = [&](void *next) {
+        static_cast<VkBaseOutStructure*>(next)->pNext = static_cast<VkBaseOutStructure*>(features.pNext);
+        features.pNext = next;
+    };
+    if (has(VK_EXT_SUBGROUP_SIZE_CONTROL_EXTENSION_NAME)) chain(&subgroups);
+    if (has(VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME)) chain(&sync2);
+    if (has(VK_AMD_DEVICE_COHERENT_MEMORY_EXTENSION_NAME)) chain(&coherent);
     vkGetPhysicalDeviceFeatures2(gpu_, &features);
     // The 3.1 provider resolves the KHR spellings even on devices where these
     // commands are already part of Vulkan 1.1.
     std::vector<const char*> extensions = {VK_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME, VK_KHR_EXTERNAL_SEMAPHORE_WIN32_EXTENSION_NAME,
         VK_KHR_GET_MEMORY_REQUIREMENTS_2_EXTENSION_NAME, VK_KHR_DEDICATED_ALLOCATION_EXTENSION_NAME, VK_KHR_BIND_MEMORY_2_EXTENSION_NAME};
-    vkEnumerateDeviceExtensionProperties(gpu_, nullptr, &available, nullptr);
-    std::vector<VkExtensionProperties> deviceHas(available);
-    vkEnumerateDeviceExtensionProperties(gpu_, nullptr, &available, deviceHas.data());
+    // AMD's FidelityFX backend uses each of these when the GPU lists it, and
+    // asks for their commands by their extension names: enable what is there.
+    // Leaving subgroup size control off crashed FSR 3 and 4 on a Radeon RX 6600.
+    for (const char *name : {VK_EXT_SUBGROUP_SIZE_CONTROL_EXTENSION_NAME, VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME,
+                             VK_KHR_SHADER_FLOAT16_INT8_EXTENSION_NAME, VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME,
+                             VK_AMD_DEVICE_COHERENT_MEMORY_EXTENSION_NAME, VK_AMD_BUFFER_MARKER_EXTENSION_NAME})
+        if (has(name)) extensions.push_back(name);
     for (const auto& name : deviceWanted) {
         if (std::any_of(extensions.begin(), extensions.end(), [&](const char *e){ return name == e; })) continue;
-        if (std::any_of(deviceHas.begin(), deviceHas.end(), [&](const auto& e){ return name == e.extensionName; }))
-            extensions.push_back(name.c_str());
+        if (has(name.c_str())) extensions.push_back(name.c_str());
         else status("The GPU lacks %s, which DLSS asks for", name.c_str());
     }
+    status("Vulkan device %s (vendor %04x): subgroup size control %s, synchronization2 %s",
+           chosen.deviceName, chosen.vendorID, subgroups.subgroupSizeControl ? "on" : "off", sync2.synchronization2 ? "on" : "off");
     VkDeviceCreateInfo device{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     device.pQueueCreateInfos = &q; device.queueCreateInfoCount = 1; device.pNext = &features;
     device.ppEnabledExtensionNames = extensions.data(); device.enabledExtensionCount = uint32_t(extensions.size());

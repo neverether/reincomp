@@ -58,6 +58,10 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./field-step.exe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $compiler -std=c++17 -O2 -static build/native_player/tests/fsr4-gpu.cpp -o fsr4-gpu.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./fsr4-gpu.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python build/build.py --compile-only --out out --cxx $compiler
 
   launcher:
