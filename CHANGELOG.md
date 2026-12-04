@@ -3,6 +3,15 @@
 What changed, newest first, by date and area. A release's heading comes
 above the dated sections it holds.
 
+## 0.6.3 (2026-12-05)
+
+- Windows and Linux include Bunker 1.15.1: a new player chooses the voice language (English or Japanese) before the name, on the game's own settings screen cut down to that choice. It applies at once, is asked once per device, and players who are not new never see it.
+- Windows: AMD FSR on Radeon GPUs. With FSR 3, FSR 4 or DLSS chosen, the game crashed at start on a Radeon RX 6600 and an RX 7800 XT. The game's Vulkan device now turns on the features AMD's FidelityFX uses when the GPU has them (subgroup size control among them), which is the likely cause; it is not yet confirmed on a Radeon. FSR 4 is offered to Radeon RX 7000 and 9000 series GPUs only, and older Radeons get FSR 3.1.
+- Windows: NVIDIA DLSS only on NVIDIA GPUs. Pod Programs > Display offers it only when an NVIDIA GPU is installed, and with DLSS chosen on another GPU the game plays without an upscaler instead of switching to FSR.
+- Windows: if an upscaler crashed the game while starting, the next start plays without it; choosing another upscaler, or updating, tries again. fsr31.log names the upscaler asked for, the GPU and each step, so a report shows where it stopped.
+- Build: release/desktop.py build --native compiles the Windows EXE with native tools instead of the browser builder's WebAssembly ones, byte for byte the same EXE in about half the time. 0.6.3 was built this way. The browser build stays the default.
+- Known issue on Linux: closing the game while it waits for a new player's name does not end it; the save is kept. Closing during play is not affected.
+
 ## 0.6.2 (2026-12-04)
 
 - Windows and Linux include Bunker 1.15.0. Pod Programs' Content section chooses summons, Record events, Variation events and Bonus quests by family or one by one, with each banner's lineup, quests and rewards behind its i, and a saved player can be deleted from its page after a backup.
