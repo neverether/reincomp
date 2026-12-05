@@ -163,6 +163,9 @@ def carry_shards(stopped, work):
     return shards.rename(work/'native/shards')
 
 
+DLSS_BRIDGE_SOURCES = ('build/native_player/dlss-bridge.cpp', 'build/native_player/dlss-bridge.h', 'build/dlss_bridge.py')
+
+
 def build(version, tools, native=None, check_shards=0, resume=False):
     facts = check(version)
     out = tools['work']/version
@@ -200,6 +203,15 @@ def build(version, tools, native=None, check_shards=0, resume=False):
     prepare_windows_pod_files(release/'pods', bunker)
     log('Native: host objects, player DLLs, adapter')
     build_native(a, work, bunker, release, abi)
+    # DlssBridge.dll needs MSVC, so the previous kit's copy is kept unless cl is on PATH; a bridge
+    # whose source changed since the previous release must be rebuilt, or DLSS would not open.
+    if shutil.which('cl'):
+        log('DLSS bridge (MSVC)')
+        run(sys.executable, ROOT/'build/dlss_bridge.py', '--out', release/'game', '--work', work/'dlss-bridge')
+    elif subprocess.run(['git', 'diff', '--quiet', 'v' + facts['previous']['reincomp'], '--', *DLSS_BRIDGE_SOURCES],
+                        cwd=ROOT).returncode:
+        raise SystemExit('The DLSS bridge changed since the previous release: build from a Visual Studio x64 '
+                         'developer prompt (vcvars64.bat) so DlssBridge.dll is rebuilt')
     log('Kit')
     report = prepare_site(a, work, windows, bunker, release, verify=False)
     check_kit(windows)
