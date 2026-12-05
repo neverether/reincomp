@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"io"
 	"net"
 	"net/http"
@@ -92,16 +93,25 @@ func TestLinuxRemotePlay(t *testing.T) {
 	write(t, l.window, "#!/bin/sh\nprintf 'window\\t77\\n'\ncat >/dev/null\n", 0755)
 	t.Setenv("DISPLAY", ":77")
 	write(t, filepath.Join(l.data, "player-"+filepath.Base(runtimeDir), "Reincarnation.x86_64"),
-		"#!/bin/sh\n", 0755)
+		"#!/bin/sh\ncp \"$REINCOMP_VIEW_STATE\" \"$REINCOMP_INSTALL_ROOT/view-seen\"\n", 0755)
 	t.Chdir(root)
 	if err := runLinux(root, linuxOptions{noLauncher: true}); err != nil {
 		t.Fatal(err)
+	}
+	read := func(name string) string {
+		b, _ := os.ReadFile(filepath.Join(root, name))
+		return strings.TrimSpace(string(b))
 	}
 	if _, err := os.Stat(filepath.Join(root, "server-started")); err == nil {
 		t.Fatal("a server started on this computer")
 	}
 	if log, _ := os.ReadFile(filepath.Join(l.data, "server.log")); !strings.Contains(string(log), "127.0.0.2") {
 		t.Fatalf("server.log = %q", log)
+	}
+	// Pod Programs are the server's, forwarded from 8090 plus the port offset here.
+	var seen map[string]string
+	if json.Unmarshal([]byte(read("view-seen")), &seen) != nil || seen["url"] != "http://127.0.0.1:"+strconv.Itoa(8090+offset) || seen["token"] == "" {
+		t.Fatalf("bunker-view.json = %s", read("view-seen"))
 	}
 }
 

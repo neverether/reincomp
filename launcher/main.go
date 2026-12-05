@@ -420,6 +420,15 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 			setup.checkURL, setup.checkToken = address, token
 			setup.mu.Unlock()
 		}
+	} else if pods != "" {
+		// Pod Programs run beside the server, on 8090 plus the port offset, forwarded from here. The game
+		// wants a token in the file; the server's pages ask for none.
+		b, _ := json.Marshal(map[string]string{"url": "http://127.0.0.1:" + strconv.Itoa(assetPort-baseAssetPort+8090),
+			"token": token, "theme": readLauncherPreferences(data).Theme})
+		if err := os.WriteFile(view, b, 0o600); err != nil {
+			return err
+		}
+		defer os.Remove(view)
 	}
 	if setup != nil {
 		// Pre-game editor requests may pause/resume Lunar Tear or change display
