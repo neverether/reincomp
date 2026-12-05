@@ -3,6 +3,15 @@
 What changed, newest first, by date and area. A release's heading comes
 above the dated sections it holds.
 
+## 0.6.4 (2026-12-05)
+
+- Windows and Linux include Bunker 1.15.3: Pod Programs' Content decides every summon on the Summons screen (463 with All, not just the 155 home banners) and names each one apart; event login bonuses give the stamps of the days a faster Original calendar skips; Deck Builder's All maxed deck writes as it is shown, with the same win rate and Force on the card and in the write summary.
+- Windows: sharper AMD FSR and NVIDIA DLSS. Both were given the camera jitter with the wrong sign, so each frame's detail landed in the wrong place: the picture was soft, and at Performance and Ultra Performance it smeared like watercolour and broke edges and lettering into blocks. On an RTX 4090 at 1920x1080 the fine detail's match with native rendering went from 0.08 to 0.83 for DLSS Quality and from 0.14 to 0.75 for FSR 3.1 Quality, with no ghosting while the camera moves.
+- Windows: DLSS uses NVIDIA's transformer model (preset K) at every quality, DLAA included, and the Display page's Sharpening applies to DLSS as it does to FSR (20% by default, 0 for none).
+- Linux: menus and the Summons screen no longer slow to a slideshow after 4-star summons. Unity cleared the whole unused capacity of the lists it reuses one call at a time, and after a 4-star costume reveal one list stayed large and was refilled every frame: about 183,000 slow calls a frame until the game restarted. The Linux player now fills large lists as the Windows player does. On the test machine the Summons screen stays at 44-51 ms a frame through 14 ten-draws, where 0.6.3 went from 67 to 177 ms after three.
+- Build: release builds compile DlssBridge.dll when MSVC is on the PATH, and stop when the bridge changed since the previous release and cannot be compiled.
+- Known issue on Linux: closing the game while it waits for a new player's name does not end it; the save is kept. Closing during play is not affected.
+
 ## 0.6.3 (2026-12-05)
 
 - Windows and Linux include Bunker 1.15.1: a new player chooses the voice language (English or Japanese) before the name, on the game's own settings screen cut down to that choice. It applies at once, is asked once per device, and players who are not new never see it.
