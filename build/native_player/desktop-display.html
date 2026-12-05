@@ -29,7 +29,7 @@
       <div class="setting"><label for="fsr-quality">Quality</label>
         <input type="range" name="fsr_quality" id="fsr-quality" min="0" max="4" step="1" value="{{ settings.fsr_quality }}">
         <output for="fsr-quality">{{ modes[settings.fsr_quality] }}</output></div>
-      <div class="setting" id="fsr-sharpening"{% if settings.upscale == "dlss" %} hidden{% endif %}><label for="fsr-sharpness">Sharpening</label>
+      <div class="setting" id="fsr-sharpening"><label for="fsr-sharpness">Sharpening</label>
         <input type="range" name="fsr_sharpness" id="fsr-sharpness" min="0" max="100" value="{{ settings.fsr_sharpness }}">
         <output for="fsr-sharpness">{{ settings.fsr_sharpness }}%</output></div>
     </div>
@@ -38,8 +38,6 @@
         const mode = document.getElementById("upscale");
         const show = () => {
           document.getElementById("fsr-controls").hidden = mode.value === "off";
-          // DLSS has no sharpening setting.
-          document.getElementById("fsr-sharpening").hidden = mode.value === "dlss";
         };
         mode.addEventListener("change", show);
         const labels = {{ modes|tojson }};

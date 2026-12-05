@@ -70,6 +70,10 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./fsr4-gpu.exe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $compiler -std=c++17 -O2 -static build/native_player/tests/dlss-sharpen.cpp -o dlss-sharpen.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./dlss-sharpen.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python build/build.py --compile-only --out out --cxx $compiler
 
   launcher:

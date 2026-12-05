@@ -11,6 +11,8 @@
 #include <cstring>
 #include <string>
 
+static_assert(DLSS_BRIDGE_PRESET_K == NVSDK_NGX_DLSS_Hint_Render_Preset_K, "DLSS preset K changed its value");
+
 namespace {
 // A project ID for applications without an NVIDIA application ID.
 const char *const project = "6e2a3b51-4c9f-4b8e-9d3a-7c1f0e5a2b84";
@@ -99,6 +101,13 @@ extern "C" __declspec(dllexport) int DlssBridgeOpen(const DlssBridgeOpenDesc *op
     // The render size is chosen by the player; DLSS accepts any size within its range.
     create.Feature.InPerfQualityValue = open->renderWidth >= open->outputWidth ? NVSDK_NGX_PerfQuality_Value_DLAA
                                                                                 : NVSDK_NGX_PerfQuality_Value_MaxQuality;
+    // The preset is a hint per quality mode, read when the feature is created.
+    // Every mode gets the one asked for, so a runtime update that changes the
+    // defaults does not change the picture.
+    for (const char *mode : {NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_DLAA, NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_Quality,
+                             NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_Balanced, NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_Performance,
+                             NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_UltraPerformance, NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_UltraQuality})
+        NVSDK_NGX_Parameter_SetUI(parameters, mode, open->preset);
     create.InFeatureCreateFlags = NVSDK_NGX_DLSS_Feature_Flags_MVLowRes | NVSDK_NGX_DLSS_Feature_Flags_AutoExposure;
     if (open->depthInverted) create.InFeatureCreateFlags |= NVSDK_NGX_DLSS_Feature_Flags_DepthInverted;
     result = NGX_VULKAN_CREATE_DLSS_EXT1(open->device, open->commands, 1, 1, &feature, parameters, &create);

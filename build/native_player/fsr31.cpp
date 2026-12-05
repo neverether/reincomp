@@ -1,6 +1,8 @@
 #include "fsr31.h"
 #include "dlss-bridge.h"
 #include "fsr31-gpu.h"
+#include "fsr31-sharpen.h"
+#include "fsr31-sharpen.spv.h"
 #include <ffx_api/ffx_upscale.h>
 #include <ffx_api/vk/ffx_api_vk.h>
 #include <algorithm>
@@ -59,10 +61,117 @@ Bridge& bridge() {
     }();
     return b;
 }
+// DLSS 4's transformer model at every quality (dlss-bridge.h).
+constexpr uint32_t dlssPreset = DLSS_BRIDGE_PRESET_K;
 DlssBridgeImage bridged(const Image& image) {
     return {image.handle, image.view, image.description.format, image.description.extent.width, image.description.extent.height};
 }
+void vkCheck(VkResult result, const char *operation) {
+    if (result != VK_SUCCESS) throw std::runtime_error(std::string(operation) + " returned " + std::to_string(result));
 }
+}
+
+// RCAS after DLSS (fsr31-sharpen.h). DLSS writes into an image of its own,
+// and the sharpening pass reads that and writes the shared output: the pass
+// takes the place of DLSS's write, so no copy is added.
+struct Upscaler::Sharpen {
+    VkDevice device{};
+    Image image{};
+    VkDeviceMemory memory{};
+    VkShaderModule shader{};
+    VkDescriptorSetLayout layout{};
+    VkPipelineLayout pipelineLayout{};
+    VkPipeline pipeline{};
+    VkDescriptorPool pool{};
+    VkDescriptorSet set{};
+
+    Sharpen(const Device& gpu, const Image& output, VkCommandBuffer commands) : device(gpu.device) {
+        try { create(gpu, output, commands); } catch (...) { destroy(); throw; }
+    }
+    ~Sharpen() { destroy(); }
+    void create(const Device& gpu, const Image& output, VkCommandBuffer commands) {
+        auto& d = image.description;
+        d = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+        d.imageType = VK_IMAGE_TYPE_2D; d.extent = output.description.extent; d.format = output.description.format;
+        d.mipLevels = 1; d.arrayLayers = 1; d.samples = VK_SAMPLE_COUNT_1_BIT; d.tiling = VK_IMAGE_TILING_OPTIMAL;
+        d.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+        vkCheck(vkCreateImage(device, &d, nullptr, &image.handle), "create the DLSS output image");
+        VkMemoryRequirements required{};
+        vkGetImageMemoryRequirements(device, image.handle, &required);
+        VkPhysicalDeviceMemoryProperties types{};
+        vkGetPhysicalDeviceMemoryProperties(gpu.gpu, &types);
+        uint32_t index = 0;
+        for (; index < types.memoryTypeCount; ++index)
+            if ((required.memoryTypeBits & (1u << index)) && (types.memoryTypes[index].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)) break;
+        if (index == types.memoryTypeCount) throw std::runtime_error("the DLSS output image has no device-local memory type");
+        VkMemoryAllocateInfo allocate{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, nullptr, required.size, index};
+        vkCheck(vkAllocateMemory(device, &allocate, nullptr, &memory), "allocate the DLSS output image");
+        vkCheck(vkBindImageMemory(device, image.handle, memory, 0), "bind the DLSS output image");
+        VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+        view.image = image.handle; view.viewType = VK_IMAGE_VIEW_TYPE_2D; view.format = d.format;
+        view.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        vkCheck(vkCreateImageView(device, &view, nullptr, &image.view), "create the DLSS output view");
+
+        VkShaderModuleCreateInfo module{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, nullptr, 0, sizeof(sharpenSpirv), sharpenSpirv};
+        vkCheck(vkCreateShaderModule(device, &module, nullptr, &shader), "create the sharpening shader");
+        VkDescriptorSetLayoutBinding bindings[2]{};
+        for (uint32_t i = 0; i < 2; ++i) bindings[i] = {i, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr};
+        VkDescriptorSetLayoutCreateInfo setLayout{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, nullptr, 0, 2, bindings};
+        vkCheck(vkCreateDescriptorSetLayout(device, &setLayout, nullptr, &layout), "create the sharpening bindings");
+        VkPushConstantRange strength{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(float)};
+        VkPipelineLayoutCreateInfo pipelineInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, nullptr, 0, 1, &layout, 1, &strength};
+        vkCheck(vkCreatePipelineLayout(device, &pipelineInfo, nullptr, &pipelineLayout), "create the sharpening layout");
+        VkComputePipelineCreateInfo compute{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+        compute.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_COMPUTE_BIT, shader, "main"};
+        compute.layout = pipelineLayout;
+        vkCheck(vkCreateComputePipelines(device, VK_NULL_HANDLE, 1, &compute, nullptr, &pipeline), "create the sharpening pass");
+        VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 2};
+        VkDescriptorPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, nullptr, 0, 1, 1, &size};
+        vkCheck(vkCreateDescriptorPool(device, &poolInfo, nullptr, &pool), "create the sharpening descriptor pool");
+        VkDescriptorSetAllocateInfo setInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, nullptr, pool, 1, &layout};
+        vkCheck(vkAllocateDescriptorSets(device, &setInfo, &set), "allocate the sharpening bindings");
+        VkDescriptorImageInfo images[2] = {{VK_NULL_HANDLE, image.view, VK_IMAGE_LAYOUT_GENERAL},
+                                           {VK_NULL_HANDLE, output.view, VK_IMAGE_LAYOUT_GENERAL}};
+        VkWriteDescriptorSet writes[2]{};
+        for (uint32_t i = 0; i < 2; ++i)
+            writes[i] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, i, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &images[i]};
+        vkUpdateDescriptorSets(device, 2, writes, 0, nullptr);
+        barrier(commands, VK_IMAGE_LAYOUT_UNDEFINED, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0,
+                VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
+    }
+    void barrier(VkCommandBuffer commands, VkImageLayout from, VkPipelineStageFlags srcStage, VkAccessFlags srcAccess,
+                 VkPipelineStageFlags dstStage, VkAccessFlags dstAccess) {
+        VkImageMemoryBarrier b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, nullptr, srcAccess, dstAccess, from, VK_IMAGE_LAYOUT_GENERAL,
+                               VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, image.handle, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
+        vkCmdPipelineBarrier(commands, srcStage, dstStage, 0, 0, nullptr, 0, nullptr, 1, &b);
+    }
+    // Before DLSS writes the image: the last frame's sharpening has read it.
+    void beforeUpscale(VkCommandBuffer commands) {
+        barrier(commands, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT,
+                VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
+    }
+    void record(VkCommandBuffer commands, float strength) {
+        barrier(commands, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_SHADER_WRITE_BIT,
+                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+        vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+        vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_COMPUTE, pipelineLayout, 0, 1, &set, 0, nullptr);
+        vkCmdPushConstants(commands, pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(strength), &strength);
+        const auto& size = image.description.extent;
+        vkCmdDispatch(commands, (size.width + 7) / 8, (size.height + 7) / 8, 1);
+    }
+    void destroy() {
+        if (pool) vkDestroyDescriptorPool(device, pool, nullptr);
+        if (pipeline) vkDestroyPipeline(device, pipeline, nullptr);
+        if (pipelineLayout) vkDestroyPipelineLayout(device, pipelineLayout, nullptr);
+        if (layout) vkDestroyDescriptorSetLayout(device, layout, nullptr);
+        if (shader) vkDestroyShaderModule(device, shader, nullptr);
+        if (image.view) vkDestroyImageView(device, image.view, nullptr);
+        if (image.handle) vkDestroyImage(device, image.handle, nullptr);
+        if (memory) vkFreeMemory(device, memory, nullptr);
+        pool = VK_NULL_HANDLE; pipeline = VK_NULL_HANDLE; pipelineLayout = VK_NULL_HANDLE; layout = VK_NULL_HANDLE;
+        shader = VK_NULL_HANDLE; image = {}; memory = VK_NULL_HANDLE;
+    }
+};
 
 Choice requestedChoice() {
     const char *value = std::getenv("REINCOMP_UPSCALER");
@@ -79,10 +188,13 @@ void Upscaler::renderSize(unsigned quality, uint32_t width, uint32_t height, uin
     y = std::max(1u, uint32_t(height / ratios[quality]));
 }
 
+Upscaler::Upscaler() = default;
 Upscaler::~Upscaler() { close(); }
 void Upscaler::close() {
     if (context_) reinterpret_cast<PfnFfxDestroyContext>(destroy_)(&context_, nullptr);
     if (library_) FreeLibrary(library_);
+    sharpen_.reset();
+    sharpenFailed_ = false;
     if (dlss_ && bridge().close) bridge().close(dlssDevice_);
     context_ = nullptr;
     library_ = nullptr;
@@ -141,10 +253,12 @@ void Upscaler::openDlss(const Device& device, VkCommandBuffer commands,
     desc.renderWidth = w; desc.renderHeight = h; desc.outputWidth = outW; desc.outputHeight = outH;
     desc.depthInverted = reversed;
     char version[64]{}, message[256]{};
+    desc.preset = dlssPreset;
     if (b.open(&desc, version, sizeof(version), message, sizeof(message))) throw std::runtime_error(message);
     dlss_ = true;
     dlssDevice_ = device.device;
-    name_ = std::string("NVIDIA DLSS ") + version;
+    device_ = device;
+    name_ = std::string("NVIDIA DLSS ") + version + ", preset " + char('A' + dlssPreset - 1);
 }
 
 void Upscaler::openFfx(bool preferFsr4, const Device& device, uint32_t w, uint32_t h, uint32_t outW, uint32_t outH, bool reversed) {
@@ -220,10 +334,24 @@ void Upscaler::record(VkCommandBuffer commands, const Frame& frame) {
     // other way (fsr31-camera.cpp; its motion vectors already allow for it).
     const float jitterX = -frame.jitterX, jitterY = -frame.jitterY;
     if (dlss_) {
-        DlssBridgeFrame f{bridged(frame.color), bridged(frame.depth), bridged(frame.motion), bridged(frame.output),
+        const float strength = rcasStrength(frame.sharpness);
+        if (strength > 0 && !sharpen_ && !sharpenFailed_) {
+            try {
+                sharpen_ = std::make_unique<Sharpen>(device_, frame.output, commands);
+                status("Sharpening after DLSS: %.0f%% (RCAS strength %.3f)", frame.sharpness * 100, strength);
+            } catch (const std::exception& e) {
+                // DLSS still draws, unsharpened.
+                sharpenFailed_ = true;
+                status("Sharpening after DLSS unavailable: %s", e.what());
+            }
+        }
+        const bool sharpen = sharpen_ != nullptr;
+        if (sharpen) sharpen_->beforeUpscale(commands);
+        DlssBridgeFrame f{bridged(frame.color), bridged(frame.depth), bridged(frame.motion), bridged(sharpen ? sharpen_->image : frame.output),
                           jitterX, jitterY, float(input.width), float(input.height), frame.elapsedMs, frame.reset};
         char message[256]{};
         if (bridge().evaluate(commands, &f, message, sizeof(message))) throw std::runtime_error(message);
+        if (sharpen) sharpen_->record(commands, strength);
         return;
     }
     auto resource = [](const Image& image, uint32_t state) {

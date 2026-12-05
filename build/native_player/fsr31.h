@@ -2,6 +2,7 @@
 
 #include <windows.h>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 #include <vulkan/vulkan.h>
@@ -43,7 +44,7 @@ struct Device {
 
 class Upscaler {
 public:
-    Upscaler() = default;
+    Upscaler();
     Upscaler(const Upscaler&) = delete;
     Upscaler& operator=(const Upscaler&) = delete;
     ~Upscaler();
@@ -63,8 +64,12 @@ public:
 private:
     void openFfx(bool preferFsr4, const Device& device, uint32_t w, uint32_t h, uint32_t outW, uint32_t outH, bool reversed);
     void openDlss(const Device& device, VkCommandBuffer commands, uint32_t w, uint32_t h, uint32_t outW, uint32_t outH, bool reversed);
+    struct Sharpen;
     HMODULE library_{};
     void *context_{};
+    Device device_{};
+    std::unique_ptr<Sharpen> sharpen_;
+    bool sharpenFailed_{};
     void *dispatch_{}, *destroy_{};
     VkDevice dlssDevice_{};
     bool dlss_{};

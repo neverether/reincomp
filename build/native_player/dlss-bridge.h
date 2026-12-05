@@ -11,7 +11,11 @@
 extern "C" {
 #endif
 
-#define DLSS_BRIDGE_VERSION 1u
+#define DLSS_BRIDGE_VERSION 2u
+
+// NVIDIA's render presets (NVSDK_NGX_DLSS_Hint_Render_Preset): K is DLSS 4's
+// transformer model, NVIDIA's preset for the best image at Quality and DLAA.
+#define DLSS_BRIDGE_PRESET_K 11u
 
 typedef struct DlssBridgeImage {
     VkImage image;
@@ -32,6 +36,7 @@ typedef struct DlssBridgeOpenDesc {
     VkCommandBuffer commands;  // recording; the feature is created in it
     uint32_t renderWidth, renderHeight, outputWidth, outputHeight;
     uint32_t depthInverted;
+    uint32_t preset;  // a DLSS_BRIDGE_PRESET_ value, used at every quality and for DLAA
 } DlssBridgeOpenDesc;
 
 typedef struct DlssBridgeFrame {
