@@ -5,6 +5,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -83,7 +84,13 @@ func TestLinuxRemotePlay(t *testing.T) {
 	}
 	root, runtimeDir := linuxInstall(t)
 	l := at(root)
-	_, offset := remoteServer(t)
+	asset, offset := remoteServer(t)
+	go http.Serve(asset, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/bunker/settings/linux" {
+			w.Write([]byte(`{"platform":"linux","display":"fps=60\n","controller":"swap=on\n"}`))
+		}
+	}))
+	write(t, filepath.Join(l.data, "pods", "display.conf"), "fps=30\n", 0644)
 	t.Setenv("REINCOMP_BUNKER_PORT_OFFSET", strconv.Itoa(offset))
 	write(t, filepath.Join(l.data, "launcher.json"), `{"serverHost":"127.0.0.2"}`, 0600)
 	write(t, filepath.Join(root, masterName), "master", 0644)
@@ -93,7 +100,7 @@ func TestLinuxRemotePlay(t *testing.T) {
 	write(t, l.window, "#!/bin/sh\nprintf 'window\\t77\\n'\ncat >/dev/null\n", 0755)
 	t.Setenv("DISPLAY", ":77")
 	write(t, filepath.Join(l.data, "player-"+filepath.Base(runtimeDir), "Reincarnation.x86_64"),
-		"#!/bin/sh\ncp \"$REINCOMP_VIEW_STATE\" \"$REINCOMP_INSTALL_ROOT/view-seen\"\n", 0755)
+		"#!/bin/sh\necho \"$REINCOMP_CONTROLLER_CONF\" > \"$REINCOMP_INSTALL_ROOT/player-conf\"\ncp \"$REINCOMP_VIEW_STATE\" \"$REINCOMP_INSTALL_ROOT/view-seen\"\n", 0755)
 	t.Chdir(root)
 	if err := runLinux(root, linuxOptions{noLauncher: true}); err != nil {
 		t.Fatal(err)
@@ -112,6 +119,19 @@ func TestLinuxRemotePlay(t *testing.T) {
 	var seen map[string]string
 	if json.Unmarshal([]byte(read("view-seen")), &seen) != nil || seen["url"] != "http://127.0.0.1:"+strconv.Itoa(8090+offset) || seen["token"] == "" {
 		t.Fatalf("bunker-view.json = %s", read("view-seen"))
+	}
+	// The server's Display and Controller are kept apart from this computer's.
+	remote := filepath.Join(l.data, "remote", "pods")
+	if got := read("player-conf"); got != filepath.Join(remote, "controller.conf") {
+		t.Fatalf("the player's Controller = %q", got)
+	}
+	for path, want := range map[string]string{filepath.Join(remote, "controller.conf"): "swap=on\n", filepath.Join(l.data, "pods", "display.conf"): "fps=30\n"} {
+		if got, _ := os.ReadFile(path); string(got) != want {
+			t.Fatalf("%s = %q, want %q", path, got, want)
+		}
+	}
+	if state, _ := os.ReadFile(linuxDisplayFile(l.data)); !strings.Contains(string(state), "fps=60\n") {
+		t.Fatalf("the player's display = %q", state)
 	}
 }
 
@@ -199,5 +219,41 @@ func TestForwardPorts(t *testing.T) {
 			t.Fatalf("port %d after stop: %v", port, err)
 		}
 		l.Close()
+	}
+}
+
+func TestServerClientDays(t *testing.T) {
+	data := t.TempDir()
+	answer := ""
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/bunker/settings/windows" {
+			w.Write([]byte(answer))
+		}
+	}))
+	defer server.Close()
+	port := server.Listener.Addr().(*net.TCPAddr).Port
+	marker := filepath.Join(data, "server", "client-days.reset")
+	display := filepath.Join(remoteData(data), "pods", "display.conf")
+	for _, tc := range []struct {
+		host, answer  string
+		fails, marked bool
+		display       string
+	}{
+		// The day starts again the first time on a server, then once per clearing it counts, and on another server.
+		{"127.0.0.1", `{"platform":"windows","display":"fps=60\n","clientDays":4}`, false, true, "fps=60\n"},
+		{"127.0.0.1", `{"platform":"windows","display":"fps=60\n","clientDays":4}`, false, false, "fps=60\n"},
+		{"127.0.0.1", `{"platform":"windows","display":null,"clientDays":5}`, false, true, ""},
+		{"localhost", `{"platform":"windows","display":"fps=30\n","clientDays":5}`, false, true, "fps=30\n"},
+		{"localhost", `{"platform":"windows","display":"fps=30\n","clientDays":5}`, false, false, "fps=30\n"},
+		{"localhost", `{"platform":"linux","display":"fps=90\n","clientDays":9}`, true, false, "fps=30\n"},
+	} {
+		answer = tc.answer
+		os.Remove(marker)
+		err := syncServerSettings(data, tc.host, port, false)
+		got, _ := os.ReadFile(display)
+		_, marked := os.Stat(marker)
+		if (err != nil) != tc.fails || (marked == nil) != tc.marked || string(got) != tc.display {
+			t.Fatalf("%s %s: error %v, reset %v, display %q", tc.host, tc.answer, err, marked == nil, got)
+		}
 	}
 }

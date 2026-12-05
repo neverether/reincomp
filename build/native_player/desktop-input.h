@@ -125,6 +125,8 @@ static void loadTuning(){
     if(now<next || !padLink.settings)return;
     next=now+1000;
     static const std::wstring path=[]{
+        // The launcher names another file with a Bunker server on another computer.
+        if(const auto *file=_wgetenv(L"REINCOMP_CONTROLLER_CONF"))return std::wstring(file);
         const auto *data=_wgetenv(L"REINCOMP_PLAYER_DATA");
         return data?std::wstring(data)+L"\\pods\\controller.conf":std::wstring();
     }();

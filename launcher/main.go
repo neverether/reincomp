@@ -450,6 +450,15 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 		}
 	}
 
+	// The Display and Controller of a server on another computer are kept apart from this computer's.
+	settings := data
+	if host != "" {
+		settings = remoteData(data)
+		if err := syncServerSettings(data, host, assetPort, l.linux); err != nil {
+			fmt.Fprintf(log, "Display and Controller from the Bunker server: %v. The last ones are used.\n", err)
+		}
+	}
+
 	var octoLibrary string
 	if desktop && host == "" {
 		helper := filepath.Join(root, "game", "octo_cache.py")
@@ -600,7 +609,7 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 	makePlayer := func() (*exec.Cmd, error) {
 		cmd := exec.Command(game, args...)
 		if l.linux {
-			display, err := savedDisplay(data, fps, render)
+			display, err := savedDisplay(settings, fps, render)
 			if err != nil {
 				return nil, err
 			}
@@ -618,7 +627,7 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 				}
 			}
 		} else if desktop {
-			display, err := savedDisplay(data, fps, render)
+			display, err := savedDisplay(settings, fps, render)
 			if err != nil {
 				return nil, err
 			}
@@ -627,7 +636,8 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 				display.windowMode = "borderless"
 			}
 			windowSize := display.size
-			if setup == nil && render == "" {
+			// The resolution of a server on another computer is not this window's last size.
+			if setup == nil && render == "" && host == "" {
 				if size, max := previousWindowSize(data); size != "" {
 					windowSize, maximized = size, max
 				}
@@ -659,6 +669,9 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 			}
 		}
 		cmd.Env = append(cmd.Environ(), "REINCOMP_BUNKER_PORT_OFFSET="+portOffset)
+		if host != "" {
+			cmd.Env = append(cmd.Env, "REINCOMP_CONTROLLER_CONF="+filepath.Join(settings, "pods", "controller.conf"))
+		}
 		if desktop && !l.linux {
 			cmd.Env = append(cmd.Env, "REINCOMP_OCTO_LIBRARY="+octoLibrary)
 		}
@@ -677,7 +690,7 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 			session.started = func(pid int) { menu.send("player " + strconv.Itoa(pid)) }
 		}
 		session.applyDisplay = func(pid int, resize bool) error {
-			display, err := savedDisplay(data, fps, render)
+			display, err := savedDisplay(settings, fps, render)
 			if err != nil {
 				return err
 			}
@@ -705,7 +718,8 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 	}
 	if e != nil {
 		stopped := gameStopped(e, processExitCode, gameLog.Name())
-		if (desktop || l.linux) && !errors.Is(e, errReturnToLauncher) {
+		// The renderer on a Bunker server host is the server's to change.
+		if (desktop || l.linux) && host == "" && !errors.Is(e, errReturnToLauncher) {
 			if note, ok := softwareAfterStartCrash(data, started, e, gameLog); ok {
 				return fmt.Errorf("%w\n\n%s", stopped, note)
 			}
