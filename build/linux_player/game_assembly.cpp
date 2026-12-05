@@ -15,6 +15,7 @@
 #include "signal_delivery.h"
 #include "liveness.h"
 #include "asset_bundles.h"
+#include "component_list.h"
 #include "desktop_input.h"
 #include "fastaes_native.h"
 #include "firebase_app.h"
@@ -228,6 +229,7 @@ class Assembly {
                 return engine.at(key).native;
             });
             if (!slot.call) slot.call=input.bind(name,fn);
+            if (!slot.call) slot.call=bindComponentList(name,fn);
             if (!slot.call) slot.call=bindLinuxGamePages(name,fn);
             if (!slot.call && fn) slot.call=bindUnityMethod(name,fn,8080+bunkerOffset,streamingAssets);
             if (!slot.native) ++numBindings;
@@ -235,6 +237,31 @@ class Assembly {
             slot.native=fn;
         }
         return fn ? slot.marker : 0;
+    }
+    Callback bindComponentList(const char *name, void *fn) {
+        if (!fn || std::strcmp(name,"UnityEngine.Component::GetComponentsForListInternal")) return {};
+        // The engine's own calls are registered with the rest before the game runs.
+        auto native=[this](const char *key) {
+            std::lock_guard lock(engineLock);
+            auto it=engine.find(key);
+            return it==engine.end() ? nullptr : it->second.native;
+        };
+        using P=component_list::P;
+        return [fn,native](State &s) {
+            static const component_list::Engine calls{
+                reinterpret_cast<P(*)(P)>(native("UnityEngine.Component::get_gameObject")),
+                reinterpret_cast<component_list::Array *(*)(P,P,uint8_t,uint8_t,uint8_t,uint8_t,P)>(
+                    native("UnityEngine.GameObject::GetComponentsInternal")),
+                reinterpret_cast<P(*)(P,P)>(native("UnityEngine.GameObject::TryGetComponentInternal")),
+                [](component_list::Array *,P *slot,P value) {
+                    recomp::WriteGuestMemory(reinterpret_cast<addr_t>(slot),&value,sizeof(value));
+                }};
+            auto component=reinterpret_cast<P>(s.gpr.x0.qword), type=reinterpret_cast<P>(s.gpr.x1.qword);
+            auto list=reinterpret_cast<P>(s.gpr.x2.qword);
+            if (!calls.gameObject || !calls.components ||
+                !component_list::fill(calls,component,type,list,component_list::interfaceQuery(s.gpr.x30.qword)))
+                reinterpret_cast<void(*)(P,P,P)>(fn)(component,type,list);
+        };
     }
     uint64_t runCallback(addr_t pc,const std::vector<addr_t> &args) {
         Args values{};
@@ -397,10 +424,18 @@ public:
         if (!modules.Open("libil2cpp.so",RTLD_NOW)) fail("could not initialize original IL2CPP module");
         std::fprintf(stderr,"Linux GameAssembly: initialized %zu game constructors\n",initCount);
     }
-    uint64_t run(addr_t pc, const Args &args) {
+    struct Invocation {
+        std::atomic<unsigned> &depth;
+        explicit Invocation(std::atomic<unsigned> &value):depth(value){++depth;}
+        ~Invocation(){--depth;}
+    };
+    GuestThread &guestThread() {
         auto &local=threads.local();
         if (!local.execution) local.execution=std::make_shared<GuestThread>(signals,collector,local);
-        auto &thread=*static_cast<GuestThread *>(local.execution.get());
+        return *static_cast<GuestThread *>(local.execution.get());
+    }
+    uint64_t run(addr_t pc, const Args &args) {
+        auto &thread=guestThread();
         State state{};
         auto previous = recomp::CurrentExecutionState();
         if (previous) state = *previous;
@@ -409,13 +444,19 @@ public:
         state.gpr.x30.qword = bunker::windows::GuestThreadReturnAddress();
         state.gpr.x0.qword=args[0]; state.gpr.x1.qword=args[1]; state.gpr.x2.qword=args[2];
         state.gpr.x3.qword=args[3]; state.gpr.x4.qword=args[4]; state.gpr.x5.qword=args[5];
-        struct Invocation {
-            std::atomic<unsigned> &depth;
-            explicit Invocation(std::atomic<unsigned> &value):depth(value){++depth;}
-            ~Invocation(){--depth;}
-        } invocation(thread.roots->depth);
+        Invocation invocation(thread.roots->depth);
         runtime.Run(state,pc);
         return state.gpr.x0.qword;
+    }
+    // The pinned Android il2cpp_gc_wbarrier_set_field is STR X2,[X1]; RET.
+    // Unity calls it for each reference it writes into a managed object or
+    // array, and a translated invocation costs many times the store. The
+    // calling thread is registered with the collector as for any other call,
+    // and the store keeps a guest store's reservation invalidation.
+    uint64_t store(const Args &args) {
+        Invocation invocation(guestThread().roots->depth);
+        recomp::WriteGuestMemory(args[1],&args[2],sizeof(addr_t));
+        return 0;
     }
     ~Assembly() {
         if (firebase) firebase->CloseAfterManagedShutdown();
@@ -427,6 +468,7 @@ public:
 #include "api.inc"
 #undef API
         };
+        if (pc == il2cpp_gc_wbarrier_set_field) return store(args);
         if (traceCalls && pc==il2cpp_runtime_invoke && args[0]) {
             bool first;
             {

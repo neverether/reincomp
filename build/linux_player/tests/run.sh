@@ -1,5 +1,5 @@
 #!/bin/sh
-# The Linux player's controller tests, on Linux:
+# The Linux player's controller and component-list tests, on Linux:
 #   build/linux_player/tests/run.sh BUNKER
 # BUNKER is the pinned Bunker checkout (its controller_rules.c is part of the player).
 set -eu
@@ -10,3 +10,5 @@ trap 'rm -rf "$out"' EXIT
 gcc -std=gnu11 -Wall -Wextra -c "$core/controller_rules.c" -o "$out/rules.o"
 g++ -std=c++17 -Wall -Wextra -I"$core" "$here/test_play_controller.cpp" "$out/rules.o" -o "$out/test" -lm
 "$out/test"
+g++ -std=c++17 -Wall -Wextra "$here/test_component_list.cpp" -o "$out/component_list"
+"$out/component_list"
