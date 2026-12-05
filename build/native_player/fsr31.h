@@ -18,6 +18,8 @@ struct Image {
 };
 
 // Motion vectors are current-to-previous UV offsets, excluding camera jitter.
+// jitterX and jitterY are what the camera added to its projection, in render
+// pixels: the picture moves by minus that.
 // All images must belong to the supplied device and command buffer's queue family.
 struct Frame {
     Image color, depth, motion, output;

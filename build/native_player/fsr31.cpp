@@ -214,9 +214,14 @@ void Upscaler::openFfx(bool preferFsr4, const Device& device, uint32_t w, uint32
 void Upscaler::record(VkCommandBuffer commands, const Frame& frame) {
     const auto input = frame.color.description.extent;
     const auto output = frame.output.description.extent;
+    // FSR and DLSS take the jitter as the shift of the rendered picture, in
+    // render pixels. The camera adds Frame's jitter to the projection's third
+    // column, and with OpenGL's projection (w = -z) that moves the picture the
+    // other way (fsr31-camera.cpp; its motion vectors already allow for it).
+    const float jitterX = -frame.jitterX, jitterY = -frame.jitterY;
     if (dlss_) {
         DlssBridgeFrame f{bridged(frame.color), bridged(frame.depth), bridged(frame.motion), bridged(frame.output),
-                          frame.jitterX, frame.jitterY, float(input.width), float(input.height), frame.elapsedMs, frame.reset};
+                          jitterX, jitterY, float(input.width), float(input.height), frame.elapsedMs, frame.reset};
         char message[256]{};
         if (bridge().evaluate(commands, &f, message, sizeof(message))) throw std::runtime_error(message);
         return;
@@ -234,7 +239,7 @@ void Upscaler::record(VkCommandBuffer commands, const Frame& frame) {
     pass.renderSize = {input.width, input.height};
     pass.upscaleSize = {output.width, output.height};
     pass.motionVectorScale = {float(input.width), float(input.height)};
-    pass.jitterOffset = {frame.jitterX, frame.jitterY};
+    pass.jitterOffset = {jitterX, jitterY};
     pass.sharpness = std::clamp(frame.sharpness, 0.f, 1.f);
     pass.enableSharpening = pass.sharpness > 0;
     pass.frameTimeDelta = frame.elapsedMs;

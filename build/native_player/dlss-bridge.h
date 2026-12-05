@@ -36,7 +36,7 @@ typedef struct DlssBridgeOpenDesc {
 
 typedef struct DlssBridgeFrame {
     DlssBridgeImage color, depth, motion, output;
-    float jitterX, jitterY;        // pixels, as applied to the projection
+    float jitterX, jitterY;        // render pixels the jitter moved the picture by
     float motionScaleX, motionScaleY;
     float elapsedMs;
     uint32_t reset;
