@@ -207,12 +207,16 @@ func runLinux(root string, options linuxOptions) error {
 		}
 		return linuxWindow(root, assets, dump, view)
 	}
-	assets, err := linuxLibrary(root, kind, path)
-	if err != nil {
-		return err
-	}
-	if err := linkLinuxNotices(root, assets); err != nil {
-		return err
+	// A server on another computer has the game files.
+	assets := l.assets
+	if readLauncherPreferences(l.data).ServerHost == "" {
+		var err error
+		if assets, err = linuxLibrary(root, kind, path); err != nil {
+			return err
+		}
+		if err := linkLinuxNotices(root, assets); err != nil {
+			return err
+		}
 	}
 	if _, err := prepareLinuxPlayer(root, nil); err != nil {
 		return err
@@ -226,7 +230,7 @@ func runLinux(root string, options linuxOptions) error {
 
 func linuxWindow(root, assets, dump, view string) error {
 	l := at(root)
-	ready := resourcesReady(assets)
+	ready := resourcesReady(assets) || readLauncherPreferences(l.data).ServerHost != ""
 	setup, err := startLauncher(root, l.server, assets, l.packagedMaster, dump, ready, false, nil)
 	if errors.Is(err, context.Canceled) {
 		return nil

@@ -162,7 +162,8 @@ func run(root, resourceDir, assets, fps, render string, prepareOnly, fullscreen,
 	var setup *resourceWindow
 	view := filepath.Join(data, "bunker-view.json")
 	os.Remove(view)
-	readyFiles := resourcesReady(assets)
+	// A server on another computer has the game files.
+	readyFiles := resourcesReady(assets) || desktop && readLauncherPreferences(data).ServerHost != ""
 	if desktop && readyFiles && !showLauncher && !regularFile(filepath.Join(data, "manual-deploy")) {
 		prefs := readLauncherPreferences(data)
 		exe, _ := os.Executable()
@@ -231,7 +232,8 @@ func playSessions(root, data, assets, game, server, view, native, apk, fps, rend
 				}
 				return nil
 			}
-			setup, e = startLauncher(root, server, assets, "", "", resourcesReady(assets), false, update)
+			ready := resourcesReady(assets) || readLauncherPreferences(data).ServerHost != ""
+			setup, e = startLauncher(root, server, assets, "", "", ready, false, update)
 			if e != nil {
 				return e
 			}
@@ -246,6 +248,7 @@ func playSessions(root, data, assets, game, server, view, native, apk, fps, rend
 		setup.busy = false
 		setup.checkURL = ""
 		setup.checkToken = ""
+		setup.checkHost = ""
 		setup.send("reset-program")
 		setup.status = "Lunar Tear is stopped."
 		setup.mu.Unlock()
@@ -259,8 +262,14 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 	// The Bunker's pages (Pod Programs) are served when the pods folder is there.
 	l := at(root)
 	keepPreviousRun(l.logFolders(root)...)
-	if err := installBundledNotices(root, assets); err != nil {
-		return err
+	host := ""
+	if desktop { // as the asset port, for the desktop players
+		host = readLauncherPreferences(data).ServerHost
+	}
+	if host == "" {
+		if err := installBundledNotices(root, assets); err != nil {
+			return err
+		}
 	}
 	pods := l.pods
 	if _, e := os.Stat(filepath.Join(pods, "app", "desktop_runtime.py")); e != nil {
@@ -269,7 +278,7 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 		}
 		pods = ""
 	}
-	if pods != "" {
+	if pods != "" && host == "" {
 		if err := l.migrateStoryEnemies(assets); err != nil {
 			return err
 		}
@@ -288,8 +297,11 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 		assetPort = baseAssetPort + offset
 	}
 	portOffset := strconv.Itoa(assetPort - baseAssetPort)
-	serve := exec.Command(server, "-data", filepath.Join(data, l.serverLeaf), "-assets", assets, "-port-offset", portOffset, "-stdin")
-	hideHelperWindow(serve)
+	log, e := os.Create(filepath.Join(data, "server.log"))
+	if e != nil {
+		return e
+	}
+	defer log.Close()
 	token := ""
 	if pods != "" {
 		secret := make([]byte, 24)
@@ -297,59 +309,85 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 			return e
 		}
 		token = hex.EncodeToString(secret)
-		serve.Args = append(serve.Args, "-control", "127.0.0.1:0")
-		serve.Env = append(os.Environ(), "BUNKER_CONTROL_TOKEN="+token)
 	}
-	hold, e := serve.StdinPipe() // closing it stops the server, also when this program dies
-	if e != nil {
-		return e
-	}
-	out, e := serve.StdoutPipe()
-	if e != nil {
-		return e
-	}
-	log, e := os.Create(filepath.Join(data, "server.log"))
-	if e != nil {
-		return e
-	}
-	defer log.Close()
-	serve.Stderr = log
-	if e := serve.Start(); e != nil {
-		return fmt.Errorf("The server did not start: %v", e)
-	}
-	defer func() {
-		hold.Close()
-		if update, ok := result.(*launcherUpdate); ok {
-			// Reopen the launcher immediately so it can show which service
-			// is still stopping. The updater waits for the actual process exit.
-			go func() { update.serverDone <- serve.Wait() }()
-		} else {
-			serve.Wait()
+	control := make(chan string, 1)
+	if host != "" {
+		fmt.Fprintf(log, "Playing on the Bunker server at %s (port offset %s).\n", host, portOffset)
+		if err := checkServerPorts(host, assetPort); err != nil {
+			fmt.Fprintln(log, err)
+			return err
 		}
-	}()
-	ready, control := make(chan string, 1), make(chan string, 1)
-	go func() {
-		lines := bufio.NewReader(out)
-		line, _ := lines.ReadString('\n')
-		ready <- line
-		if pods != "" { // the second line names the control endpoint
-			var answer struct{ Control string }
-			line, _ = lines.ReadString('\n')
-			json.Unmarshal([]byte(line), &answer)
-			control <- answer.Control
+		// The players reach it on this computer's ports, as they would this computer's server.
+		stop, err := forwardPorts(host, remotePorts(assetPort))
+		if err != nil {
+			fmt.Fprintln(log, err)
+			return err
 		}
-		io.Copy(io.Discard, out)
-	}()
-	select {
-	case line := <-ready:
-		if !strings.Contains(line, "\"game\"") {
-			if l.linux {
-				return linuxServerFailure(log.Name())
+		defer stop()
+		if setup != nil {
+			setup.mu.Lock()
+			setup.checkHost, setup.checkPort = host, assetPort
+			setup.mu.Unlock()
+		}
+		defer func() {
+			if update, ok := result.(*launcherUpdate); ok {
+				// This computer has no server for the update to wait for.
+				go func() { update.serverDone <- nil }()
 			}
-			return fmt.Errorf("The server did not start. See %s.", log.Name())
+		}()
+	} else {
+		serve := exec.Command(server, "-data", filepath.Join(data, l.serverLeaf), "-assets", assets, "-port-offset", portOffset, "-stdin")
+		hideHelperWindow(serve)
+		if pods != "" {
+			serve.Args = append(serve.Args, "-control", "127.0.0.1:0")
+			serve.Env = append(os.Environ(), "BUNKER_CONTROL_TOKEN="+token)
 		}
-	case <-time.After(3 * time.Minute):
-		return fmt.Errorf("The server took too long to start. See %s.", log.Name())
+		hold, e := serve.StdinPipe() // closing it stops the server, also when this program dies
+		if e != nil {
+			return e
+		}
+		out, e := serve.StdoutPipe()
+		if e != nil {
+			return e
+		}
+		serve.Stderr = log
+		if e := serve.Start(); e != nil {
+			return fmt.Errorf("The server did not start: %v", e)
+		}
+		defer func() {
+			hold.Close()
+			if update, ok := result.(*launcherUpdate); ok {
+				// Reopen the launcher immediately so it can show which service
+				// is still stopping. The updater waits for the actual process exit.
+				go func() { update.serverDone <- serve.Wait() }()
+			} else {
+				serve.Wait()
+			}
+		}()
+		ready := make(chan string, 1)
+		go func() {
+			lines := bufio.NewReader(out)
+			line, _ := lines.ReadString('\n')
+			ready <- line
+			if pods != "" { // the second line names the control endpoint
+				var answer struct{ Control string }
+				line, _ = lines.ReadString('\n')
+				json.Unmarshal([]byte(line), &answer)
+				control <- answer.Control
+			}
+			io.Copy(io.Discard, out)
+		}()
+		select {
+		case line := <-ready:
+			if !strings.Contains(line, "\"game\"") {
+				if l.linux {
+					return linuxServerFailure(log.Name())
+				}
+				return fmt.Errorf("The server did not start. See %s.", log.Name())
+			}
+		case <-time.After(3 * time.Minute):
+			return fmt.Errorf("The server took too long to start. See %s.", log.Name())
+		}
 	}
 
 	var session *playerSession
@@ -369,7 +407,7 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 			defer stopConverter()
 		}
 	}
-	if pods != "" {
+	if pods != "" && host == "" {
 		var address string
 		select {
 		case address = <-control:
@@ -404,7 +442,7 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 	}
 
 	var octoLibrary string
-	if desktop {
+	if desktop && host == "" {
 		helper := filepath.Join(root, "game", "octo_cache.py")
 		if regularFile(helper) {
 			// Keep another launcher for this install from replacing a cache entry
