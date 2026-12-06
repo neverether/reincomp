@@ -25,7 +25,8 @@
     {{ choice("renderer", "Renderer", renderers) }}
     <div id="software-note"{% if settings.renderer != "software" %} hidden{% endif %}>
       {% if settings.renderer_reason == "start-crash" %}<p id="software-reason">Software was chosen because the game closed while it was starting on the GPU. Choose GPU again after updating your graphics driver.</p>{% endif %}
-      <p>Software draws the game on the CPU instead of the graphics card, for a graphics driver that crashes the game or shows a black screen. Expect about 10 to 25 FPS. The upscalers need the graphics card, so they are off. The renderer changes the next time the game starts.</p>
+      <p>Software rendering runs on the CPU: expect about 10–25 FPS at 540p on a desktop CPU, less on a laptop; higher resolutions cost much more. FSR and DLSS are unavailable.</p>
+      <p>It is for a graphics driver that crashes the game or shows a black screen. The renderer changes the next time the game starts.</p>
     </div>
     {% endif %}
     {% if upscalers|length > 1 %}

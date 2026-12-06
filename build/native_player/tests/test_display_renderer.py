@@ -108,7 +108,8 @@ class RendererPage(unittest.TestCase):
         self.assertIn('<option value="software" selected>', html)
         self.assertIn('<div id="software-note">', html)
         self.assertIn('<div id="upscaler" hidden>', html)
-        self.assertIn("Expect about", html)
+        self.assertIn("Software rendering runs on the CPU: expect about 10–25 FPS at 540p", html)
+        self.assertIn("FSR and DLSS are unavailable.", html)
         self.assertNotIn('id="software-reason"', html)
 
     def test_after_a_start_crash(self):

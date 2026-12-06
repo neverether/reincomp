@@ -5,7 +5,7 @@ above the dated sections it holds.
 
 ## Unreleased
 
-- Windows and Linux: Pod Programs > Display has Renderer: GPU or Software (slow, for troubleshooting). Software draws the game with Mesa's llvmpipe on the CPU, for a graphics driver that crashes the game or leaves it black; it is slow and the upscalers are off. If the game crashes on the GPU before it starts drawing, the next start uses Software, and the message and the Display page say so and how to go back. `game.log` names the renderer of each start. The Windows release grows by about 23 MB (62 MB installed) for Mesa 26.3.1's two DLLs.
+- Windows and Linux: Pod Programs > Display has Renderer: GPU or Software (slow, for troubleshooting). Software draws the game with Mesa's llvmpipe on the CPU, for a graphics driver that crashes the game or leaves it black: about 10–25 FPS at 540p on a desktop CPU (25–29 FPS on a Ryzen 7 7800X3D in a field, 10 FPS at 1080p), less on a laptop, and FSR and DLSS are unavailable. It keeps the chosen resolution and frame rate. If the game crashes on the GPU before it starts drawing, the next start uses Software, and the message and the Display page say so and how to go back. `game.log` names the renderer of each start. The Windows release grows by about 23 MB (62 MB installed) for Mesa 26.3.1's two DLLs.
 
 ## 0.6.4 (2026-12-05)
 
