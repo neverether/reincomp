@@ -3,6 +3,10 @@
 What changed, newest first, by date and area. A release's heading comes
 above the dated sections it holds.
 
+## 2026-12-06
+
+- Windows: Escape leaves an Anecdote's sheet and the game's other web pages again (issue 23). A page took the keyboard when it opened or was clicked, so Escape, the game's Back, never reached the game until the window lost and regained focus. Escape in a page now hands the keyboard back to the game, which takes it as Back. The sheet's own back arrow is unchanged: as in the original page, it opens Notices, and it does nothing while a reward window or the card's animation is showing.
+
 ## 0.6.4 (2026-12-05)
 
 - Windows and Linux include Bunker 1.15.3: Pod Programs' Content decides every summon on the Summons screen (463 with All, not just the 155 home banners) and names each one apart; event login bonuses give the stamps of the days a faster Original calendar skips; Deck Builder's All maxed deck writes as it is shown, with the same win rate and Force on the card and in the write summary.

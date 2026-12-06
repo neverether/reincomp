@@ -233,6 +233,17 @@ struct BunkerView::Impl:std::enable_shared_from_this<Impl> {
         auto self=weak.lock();if(!self||!arguments)return S_OK;
         COREWEBVIEW2_KEY_EVENT_KIND kind{};UINT key=0;
         if(FAILED(arguments->get_KeyEventKind(&kind))||FAILED(arguments->get_VirtualKey(&key)))return S_OK;
+        // A game page (an Anecdote's sheet, the notices) takes the keyboard when it shows or is clicked,
+        // and Escape, the game's Back, then never reached the game: its pages have no Back of their own.
+        // Escape hands the keyboard back to the game window and tells it of the press (web_controller::PageEscape).
+        if(self->pageEvent&&key==VK_ESCAPE){
+          arguments->put_Handled(TRUE);
+          COREWEBVIEW2_PHYSICAL_KEY_STATUS status{};arguments->get_PhysicalKeyStatus(&status);
+          if(kind==COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN&&!status.WasKeyDown){
+            SetFocus(self->window);PostMessageW(self->window,web_controller::PageEscape,0,0);
+          }
+          return S_OK;
+        }
         if(key=='B'&&(GetKeyState(VK_CONTROL)<0||GetAsyncKeyState(VK_CONTROL)<0)){
           arguments->put_Handled(TRUE);
           COREWEBVIEW2_PHYSICAL_KEY_STATUS status{};arguments->get_PhysicalKeyStatus(&status);

@@ -583,7 +583,22 @@ int main(){
     // While the game does not have the keyboard, Escape is not asked about and Unity answers alone.
     keyboardFocus=HWND(3);windowsKey=VK_ESCAPE;fired=requests.size();next();
     assert(requests.size()==fired && !escape(1));unityEscape=true;assert(escape(1));unityEscape=false;
-    keyboardFocus=HWND(1);windowsKey=0;next();next();
+    keyboardFocus=HWND(1);windowsKey=0;next();next();clockMs+=300;next();
+    // A game page (an Anecdote's sheet) holds the keyboard, and gives it back to the game window on Escape
+    // (bunker_view.cpp, DesktopPageEscape): the press, still held there, is one Back for the game.
+    keyboardFocus=HWND(3);windowsKey=VK_ESCAPE;fired=requests.size();next();assert(!escape(1));
+    keyboardFocus=HWND(1);desktop_input::pageEscape();next();
+    assert(requests.size()==fired+1 && requests.back()==(desktop_pad::B|desktop_pad::HostBack) && escape(1));
+    next();assert(!escape(1) && escape(0));windowsKey=0;next();assert(escape(2));
+    next();next();clockMs+=300;next();
+    // A tap that ended before the next frame (Unity never saw the key: the page had it) is a Back too.
+    keyboardFocus=HWND(1);desktop_input::pageEscape();fired=requests.size();next();
+    assert(requests.size()==fired+1 && escape(1));
+    next();assert(escape(2) && !escape(0));next();next();clockMs+=300;next();
+    // One the game never got the keyboard back for, or that is old, is not.
+    keyboardFocus=HWND(3);desktop_input::pageEscape();next();keyboardFocus=HWND(1);next();assert(!escape(1));
+    desktop_input::pageEscape();clockMs+=600;next();assert(requests.size()==fired+1 && !escape(1));
+    next();clockMs+=300;next();
     // Lists: in the menus the left stick and the D-pad scroll both ways and do not move anyone.
     static std::vector<std::array<float,4>> scrolls;
     static float wheelY;

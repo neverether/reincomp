@@ -394,6 +394,7 @@ extern "C" __declspec(dllexport) void FlyingMomSetDelta(float seconds){
 }
 extern "C" __declspec(dllexport) void DesktopMouseEdge(bool down,float x,float y){desktop_input::mouseEdge(down,x,y);}
 extern "C" __declspec(dllexport) void DesktopMouseDrag(float x,float y){desktop_input::mouseDrag(x,y);}
+extern "C" __declspec(dllexport) void DesktopPageEscape(){desktop_input::pageEscape();}
 extern "C" __declspec(dllexport) void CompareMenuPointer(bool sparse,uint64_t *counts){
     counts[0]=desktop_input::mouseChecks;counts[1]=desktop_input::idleChecks;
     desktop_input::mouseChecks=desktop_input::idleChecks=0;

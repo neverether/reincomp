@@ -92,6 +92,11 @@ static LRESULT CALLBACK events(HWND window,UINT message,WPARAM w,LPARAM l,UINT_P
     if(message==WM_DEVICECHANGE || message==WM_INPUT_DEVICE_CHANGE){
         if(auto changed=reinterpret_cast<void(*)()>(GetProcAddress(GetModuleHandleW(L"EngineCalls.dll"),"DesktopGamepadsChanged")))changed();
     }
+    if(message==bunker::web_controller::PageEscape){
+        static auto escape=reinterpret_cast<void(*)()>(GetProcAddress(GetModuleHandleW(L"EngineCalls.dll"),"DesktopPageEscape"));
+        if(escape)escape();
+        return 0;
+    }
     if(message==game_pages::dispatch){game_pages::consume(window,bunker&&bunker->IsVisible());return 0;}
     if(message==WM_APP+0x36d){
         game_pages::overlay(w!=0);

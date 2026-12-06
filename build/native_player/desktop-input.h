@@ -110,6 +110,10 @@ struct EscapeKey {
     }
 };
 static EscapeKey escapeKey;
+// Escape pressed in one of the game's web pages, which gave the keyboard back to the game (DesktopPageEscape).
+// The key went to the page, so Unity never saw it, and a tap can end before the next frame polls it.
+static std::atomic<ULONGLONG> pageEscapeAt{};
+static void pageEscape(){pageEscapeAt.store(GetTickCount64());}
 static int frameNumber;
 static desktop_pad::Tuning tuning;
 // Pod Programs' Controller page writes the file; a change applies within a second.
@@ -684,7 +688,9 @@ static void advance(){
     static Shortcut enterKey,pageUp,pageDown;
     if(enterKey.sample(fieldInput,false,heldKey(VK_RETURN) && GetAsyncKeyState(VK_MENU)>=0,false) && padLink.request)
         padLink.request(desktop_pad::A|desktop_pad::Key);
-    escapeKey.sample(heldKey(VK_ESCAPE),current,GetTickCount64());
+    const ULONGLONG pageEscaped=pageEscapeAt.exchange(0);
+    const bool fromPage=fieldInput && pageEscaped && GetTickCount64()-pageEscaped<500;
+    escapeKey.sample(heldKey(VK_ESCAPE) || fromPage,current,GetTickCount64());
     // Lists: the left stick and the D-pad in the menus, the mouse wheel and Page Up and Page Down anywhere.
     // Both ways go to the game side, which uses the one the list scrolls along (a list that scrolls only
     // sideways takes an amount down when there is none to the right, so the wheel and Page keys move it too).
