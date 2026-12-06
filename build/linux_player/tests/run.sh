@@ -14,3 +14,5 @@ g++ -std=c++17 -Wall -Wextra "$here/test_component_list.cpp" -o "$out/component_
 "$out/component_list"
 g++ -std=c++17 -Wall -Wextra -pthread "$here/test_write_barrier.cpp" -o "$out/write_barrier"
 "$out/write_barrier"
+g++ -std=c++17 -Wall -Wextra -pthread "$here/test_engine_slot.cpp" -o "$out/engine_slot"
+"$out/engine_slot"

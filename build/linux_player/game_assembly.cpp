@@ -17,6 +17,7 @@
 #include "asset_bundles.h"
 #include "component_list.h"
 #include "write_barrier.h"
+#include "engine_slot.h"
 #include "desktop_input.h"
 #include "fastaes_native.h"
 #include "firebase_app.h"
@@ -165,7 +166,7 @@ class Assembly {
     std::string dataDirectory;
     alignas(8) std::array<char, 3 * 152> standardStreams{};
     std::map<std::string, addr_t> imports;
-    struct EngineBinding { addr_t marker; void *native=nullptr; Callback call; };
+    struct EngineBinding { addr_t marker; void *native=nullptr; Callback call; EngineSlot<State> slot; };
     std::map<std::string,EngineBinding> engine;
     std::map<addr_t,EngineBinding *> byMarker;
     std::atomic<size_t> numBindings{0};
@@ -238,6 +239,7 @@ class Assembly {
             if (!slot.native) ++numBindings;
             if (!fn) --numBindings;
             slot.native=fn;
+            slot.slot.publish(slot.call);
         }
         return fn ? slot.marker : 0;
     }
@@ -287,14 +289,11 @@ public:
         };
         for (auto name:names) {
             auto &slot=engine[name];
-            slot.marker=bind([this,&slot,name](State &s){
-                Callback callback;
-                {
-                    std::lock_guard lock(engineLock);
-                    callback=slot.call;
-                }
+            // engine_slot.h: the binding published at registration, without a lock or copy.
+            slot.marker=bind([&slot,name](State &s){
+                auto *callback=slot.slot.get();
                 if (!callback) fail("unimplemented Unity internal call " + std::string(name));
-                callback(s);
+                (*callback)(s);
             });
             byMarker.emplace(slot.marker,&slot);
         }
