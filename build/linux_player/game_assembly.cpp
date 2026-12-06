@@ -18,6 +18,7 @@
 #include "component_list.h"
 #include "write_barrier.h"
 #include "engine_slot.h"
+#include "metadata_leaves.h"
 #include "desktop_input.h"
 #include "fastaes_native.h"
 #include "firebase_app.h"
@@ -424,6 +425,18 @@ public:
         module.initializers.assign(initializers,initializers+initCount);
         modules.Add(std::move(module));
         if (!modules.Open("libil2cpp.so",RTLD_NOW)) fail("could not initialize original IL2CPP module");
+        // metadata_leaves.h: the exports that are one load (or ADD) and RET in the loaded image.
+        static constexpr uint32_t exports[] = {
+#define API(name, address) address,
+#include "api.inc"
+#undef API
+        };
+        for (auto pc:exports) {
+            metadata_leaves::Leaf leaf;
+            if (metadata_leaves::decode([](uint64_t address){ uint32_t word; recomp::ReadGuestMemory(&word,address,sizeof(word)); return word; },pc,leaf) &&
+                !leaves.add(leaf)) break;
+        }
+        std::fprintf(stderr,"Linux GameAssembly: %u IL2CPP metadata getters read directly\n",leaves.size());
         std::fprintf(stderr,"Linux GameAssembly: initialized %zu game constructors\n",initCount);
     }
     struct Invocation {
@@ -456,12 +469,33 @@ public:
         if (firebase) firebase->CloseAfterManagedShutdown();
         threads.retireCurrent();
     }
+    metadata_leaves::Table leaves;
+    metadata_leaves::SubclassCache subclassChecks;
+    std::atomic<pthread_t> subclassOwner{};
+    static inline thread_local uint64_t checkedLeaves = 0;
     uint64_t call(uint32_t pc, Args args) {
         enum : uint32_t {
 #define API(name, address) name = address,
 #include "api.inc"
 #undef API
         };
+        if (auto *leaf=leaves.find(pc); leaf && args[0]) {
+            const auto value=metadata_leaves::read(*leaf,uintptr_t(args[0]));
+            const auto bit=uint64_t(1)<<leaf->index;
+            if (!(checkedLeaves & bit)) {
+                // Each thread's first read of each getter is checked against the original.
+                if (run(pc,args)!=value) fail("IL2CPP metadata getter differs from the original at "+std::to_string(pc));
+                checkedLeaves|=bit;
+            }
+            return value;
+        }
+        if (pc == il2cpp_class_is_subclass_of && pthread_equal(pthread_self(),subclassOwner.load(std::memory_order_relaxed)))
+            return subclassChecks.check(reinterpret_cast<const void *>(args[0]),reinterpret_cast<const void *>(args[1]),args[2]&0xff,
+                                        [&]{ return (run(pc,args)&0xff)!=0; });
+        if (pc == il2cpp_thread_detach || pc == il2cpp_shutdown) {
+            auto owner=pthread_self();
+            if (pthread_equal(owner,subclassOwner.load())) subclassOwner.store(pthread_t{});
+        }
         if (traceCalls && pc==il2cpp_runtime_invoke && args[0]) {
             bool first;
             {
@@ -503,6 +537,7 @@ public:
             std::fprintf(stderr,"Linux GameAssembly: entering original il2cpp_init with %zu Unity bindings\n",numBindings.load());
             auto result=run(pc,args);
             std::fprintf(stderr,"Linux GameAssembly: original il2cpp_init returned %#llx\n",(unsigned long long)result);
+            if (result & 0xff) { subclassChecks.clear(); subclassOwner.store(pthread_self()); }   // the domain's thread
             return result;
         }
         return run(pc,args);
