@@ -16,6 +16,7 @@
 #include "liveness.h"
 #include "asset_bundles.h"
 #include "component_list.h"
+#include "write_barrier.h"
 #include "desktop_input.h"
 #include "fastaes_native.h"
 #include "firebase_app.h"
@@ -92,10 +93,12 @@ struct GuestThread {
             (config.inheritedMask && signals.Mask(token,2,&*config.inheritedMask,nullptr)))
             fail("could not register guest thread signals");
         roots=collector.attach(uintptr_t(stack)+guard,stackSize);
+        write_barrier::depth=&roots->depth;   // this thread is the collector's now
         std::lock_guard lock(registryLock);
         registry.emplace(pthread_self(),this);
     }
     ~GuestThread() {
+        if (write_barrier::depth==&roots->depth) write_barrier::depth=nullptr;
         collector.retire(roots);
         signals.DropThread(token);
         std::lock_guard lock(registryLock);
@@ -448,16 +451,6 @@ public:
         runtime.Run(state,pc);
         return state.gpr.x0.qword;
     }
-    // The pinned Android il2cpp_gc_wbarrier_set_field is STR X2,[X1]; RET.
-    // Unity calls it for each reference it writes into a managed object or
-    // array, and a translated invocation costs many times the store. The
-    // calling thread is registered with the collector as for any other call,
-    // and the store keeps a guest store's reservation invalidation.
-    uint64_t store(const Args &args) {
-        Invocation invocation(guestThread().roots->depth);
-        recomp::WriteGuestMemory(args[1],&args[2],sizeof(addr_t));
-        return 0;
-    }
     ~Assembly() {
         if (firebase) firebase->CloseAfterManagedShutdown();
         threads.retireCurrent();
@@ -468,7 +461,6 @@ public:
 #include "api.inc"
 #undef API
         };
-        if (pc == il2cpp_gc_wbarrier_set_field) return store(args);
         if (traceCalls && pc==il2cpp_runtime_invoke && args[0]) {
             bool first;
             {
@@ -518,6 +510,24 @@ public:
 thread_local Assembly *Assembly::mapping = nullptr;
 }
 
+extern "C" uint64_t linux_il2cpp_invoke(uint32_t pc, const uint64_t *registers);
+// write_barrier.h: a registered thread stores directly, keeping a guest
+// store's reservation invalidation; another thread runs the translated export
+// once (api.S keeps it as il2cpp_gc_wbarrier_set_field_translated), which
+// registers the thread.
+extern "C" __attribute__((visibility("default"))) void il2cpp_gc_wbarrier_set_field(void *object, void **slot, void *value) {
+    write_barrier::set(object,slot,value,
+        [](void **target,void *reference){ recomp::WriteGuestMemory(reinterpret_cast<addr_t>(target),&reference,sizeof(reference)); },
+        [](void *owner,void **target,void *reference){
+            enum : uint32_t {
+#define API(name, address) name = address,
+#include "api.inc"
+#undef API
+            };
+            const uint64_t registers[6]={uintptr_t(owner),uintptr_t(target),uintptr_t(reference)};
+            linux_il2cpp_invoke(il2cpp_gc_wbarrier_set_field,registers);
+        });
+}
 extern "C" uint64_t linux_il2cpp_invoke(uint32_t pc, const uint64_t *registers) {
     static Assembly assembly;
     Args args{};
