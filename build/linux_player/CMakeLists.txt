@@ -17,11 +17,7 @@ add_library(GameAssembly SHARED api.S asset_bundles.cpp engine_bridge.cpp fireba
     "${root}/host/signal_delivery.cpp" "${root}/runtime/signal_frame.cpp"
     "${root}/host/module_registry.cpp" "${root}/host/module_registry_elf.cpp" "${root}/host/firebase_app.cpp" ${objects})
 target_compile_features(GameAssembly PRIVATE cxx_std_17)
-# The runtime and bridge read thread_locals on every Unity<->game call. In a
-# library Unity loads with dlopen, the default model calls __tls_get_addr for
-# each read; TLS descriptors resolve to the thread's static TLS block when glibc
-# placed the library's 160 bytes there, and fall back to the dynamic path when not.
-target_compile_options(GameAssembly PRIVATE -O2 -fvisibility=hidden -mtls-dialect=gnu2)
+target_compile_options(GameAssembly PRIVATE -O2 -fvisibility=hidden)
 target_compile_definitions(GameAssembly PRIVATE ADDRESS_SIZE_BITS=64)
 target_include_directories(GameAssembly PRIVATE "${GENERATED}" "${root}/runtime" "${root}/host" "${root}/third_party/remill-include" "${bunker_core}")
 set_source_files_properties("${bunker_core}/controller_rules.c" "${bunker_core}/controller_actions.c"
