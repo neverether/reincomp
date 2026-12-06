@@ -548,6 +548,8 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 		return e
 	}
 	defer gameLog.Close()
+	// The renderer of the latest start, for the crash fallback below.
+	var started displaySettings
 	makePlayer := func() (*exec.Cmd, error) {
 		cmd := exec.Command(game, args...)
 		if l.linux {
@@ -555,6 +557,8 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 			if err != nil {
 				return nil, err
 			}
+			started = display
+			logRenderer(gameLog, display)
 			if err := writeLinuxDisplay(data, display); err != nil {
 				return nil, err
 			}
@@ -585,6 +589,11 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 			if err != nil {
 				return nil, err
 			}
+			if err = placeSoftwareRenderer(dir, display.software); err != nil {
+				return nil, err
+			}
+			started = display
+			logRenderer(gameLog, display)
 			cmd.Env = append(cmd.Env, "REINCOMP_LAUNCHER_URL="+menu.homeURL)
 			if !sound {
 				cmd.Args = append(cmd.Args, "-nosound")
@@ -642,8 +651,19 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 		}
 		e = cmd.Run()
 	}
+	if desktop && !l.linux {
+		if err := removeSoftwareRenderer(dir); err != nil {
+			fmt.Fprintf(io.MultiWriter(gameLog, os.Stdout), "reincomp: %v\n", err)
+		}
+	}
 	if e != nil {
-		return gameStopped(e, processExitCode, gameLog.Name())
+		stopped := gameStopped(e, processExitCode, gameLog.Name())
+		if (desktop || l.linux) && !errors.Is(e, errReturnToLauncher) {
+			if note, ok := softwareAfterStartCrash(data, started, e, gameLog); ok {
+				return fmt.Errorf("%w\n\n%s", stopped, note)
+			}
+		}
+		return stopped
 	}
 	return nil
 }

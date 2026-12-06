@@ -82,6 +82,8 @@ def main():
     ap.add_argument('--notices', type=Path, help='use a prepared Bunker notice pack')
     ap.add_argument('--upscalers', type=Path, help='folder with the pinned AMD FSR and NVIDIA DLSS runtime DLLs '
                     '(and DlssBridge.dll, if built elsewhere)')
+    ap.add_argument('--software-renderer', type=Path, help="folder with the pinned Mesa opengl32.dll and "
+                    "libgallium_wgl.dll for software rendering (default: from Mesa's pinned MSVC build)")
     ap.add_argument('--clang', default=shutil.which('clang'), help='LLVM 18 clang executable')
     ap.add_argument('--cxx', help='MinGW-w64 g++ (default: the one on PATH)')
     ap.add_argument('--toolchain', type=Path, help='your own folder with remill-lift, aarch64.bc and poll-instrument')

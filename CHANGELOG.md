@@ -3,6 +3,10 @@
 What changed, newest first, by date and area. A release's heading comes
 above the dated sections it holds.
 
+## Unreleased
+
+- Windows and Linux: Pod Programs > Display has Renderer: GPU or Software (slow, for troubleshooting). Software draws the game with Mesa's llvmpipe on the CPU, for a graphics driver that crashes the game or leaves it black; it is slow and the upscalers are off. If the game crashes on the GPU before it starts drawing, the next start uses Software, and the message and the Display page say so and how to go back. `game.log` names the renderer of each start. The Windows release grows by about 23 MB (62 MB installed) for Mesa 26.3.1's two DLLs.
+
 ## 0.6.4 (2026-12-05)
 
 - Windows and Linux include Bunker 1.15.3: Pod Programs' Content decides every summon on the Summons screen (463 with All, not just the 155 home banners) and names each one apart; event login bonuses give the stamps of the days a faster Original calendar skips; Deck Builder's All maxed deck writes as it is shown, with the same win rate and Force on the card and in the write summary.
