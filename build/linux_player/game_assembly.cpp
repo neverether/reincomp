@@ -438,10 +438,12 @@ public:
     }
     uint64_t run(addr_t pc, const Args &args) {
         auto &thread=guestThread();
-        State state{};
+        // Unity calls into the game about a thousand times a frame (each script's
+        // Update among them): initialise the State once, from the caller's when
+        // there is one, rather than clearing it and then copying over it.
         auto previous = recomp::CurrentExecutionState();
-        if (previous) state = *previous;
-        else state.gpr.sp.qword = uintptr_t(thread.stack) + thread.guard + thread.stackSize;
+        State state = previous ? State(*previous) : State{};
+        if (!previous) state.gpr.sp.qword = uintptr_t(thread.stack) + thread.guard + thread.stackSize;
         state.sr.tpidr_el0.qword = uintptr_t(thread.tls.data());
         state.gpr.x30.qword = bunker::windows::GuestThreadReturnAddress();
         state.gpr.x0.qword=args[0]; state.gpr.x1.qword=args[1]; state.gpr.x2.qword=args[2];
