@@ -540,6 +540,9 @@ def main():
     time.sleep(0.5)
     sh("xdotool", "key", "y")
     check("page: a click on it leaves the keyboard with the game", game_out.expect(r"^key y$", 5))
+    # Escape is the game's Back: on Windows a page held it from the game (issue 23).
+    sh("xdotool", "key", "Escape")
+    check("page: Escape over it is the game's", game_out.expect(r"^key Escape$", 5))
     assets.do("uniwebview://close?reason=1")
     check("page: a uniwebview link is a message for the game", view.expect(r"^event p1@MessageReceived@uniwebview://close\?reason=1$", 10))
     assets.do("https://example.invalid/elsewhere")
