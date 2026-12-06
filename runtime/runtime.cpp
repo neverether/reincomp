@@ -61,6 +61,9 @@ struct ExecutionContext {
   const bool *terminal_pending = &kNoTerminalPending;  // &terminal->requested_
   PendingGuestTransfer transfer{};
   bool call_protocol_used = false;
+  // This thread's poll binding (PollFastView) while the context runs; read by
+  // --inline-poll=state sites through State::_1 (SetExecutionPollView).
+  void *poll_view = nullptr;
   State *state = nullptr;
   ExecutionContext *previous = nullptr;
   recomp::ThreadExitDomain *terminal = nullptr;
@@ -72,8 +75,15 @@ static_assert(offsetof(GuestCallFrame, previous) == 0 && offsetof(GuestCallFrame
               sizeof(GuestCallFrame) == 32, "inline guest-call frame layout");
 static_assert(offsetof(ExecutionContext, calls) == 0 && offsetof(ExecutionContext, terminal_pending) == 8 &&
               offsetof(ExecutionContext, transfer) == 16 && offsetof(PendingGuestTransfer, active) == 0 &&
-              offsetof(ExecutionContext, call_protocol_used) == 48, "inline guest-call context layout");
+              offsetof(ExecutionContext, call_protocol_used) == 48 && offsetof(ExecutionContext, poll_view) == 56 &&
+              offsetof(ExecutionContext, state) == 64,
+              "inline guest-call context layout");
+// --direct-calls=state / --inline-poll=state read the running ExecutionContext
+// from this unused State word (Remill padding after the GPRs).
+static_assert(offsetof(State, _1) == 1064 && offsetof(State, gpr.pc) == 1056 && offsetof(State, gpr.sp) == 1040,
+              "inline State context slot");
 struct ExecutionTag; constexpr recomp::ThreadLocalRef<ExecutionContext *, ExecutionTag> execution{};
+struct PollViewTag; constexpr recomp::ThreadLocalRef<void *, PollViewTag> current_poll_view{};
 
 bool returns_to(const State &state, const GuestCallFrame &frame) {
   return state.gpr.pc.qword == frame.expected_pc && state.gpr.sp.qword == frame.caller_sp;
@@ -385,6 +395,10 @@ bool recomp::IsOnlyExecutionState(const State &state) noexcept {
   return frame && frame->state == &state && !frame->previous;
 }
 State *recomp::CurrentExecutionState() noexcept { return execution ? execution->state : nullptr; }
+void recomp::SetExecutionPollView(void *view) noexcept {
+  current_poll_view = view;
+  for (ExecutionContext *frame = execution; frame; frame = frame->previous) frame->poll_view = view;
+}
 Memory *recomp::Runtime::Run(State &state, addr_t address, Memory *memory) {
   return RunInDomain(state,address,memory,nullptr);
 }
@@ -432,6 +446,7 @@ Memory *recomp::Runtime::RunInDomain(State &state,addr_t address,Memory *memory,
   context.runtime=this;
   context.previous=execution;
   context.terminal=terminal;
+  context.poll_view=current_poll_view;
   if (terminal) context.terminal_pending=&terminal->requested_;
   GuestCallFrame root_call{nullptr,state.gpr.x30.qword,state.gpr.sp.qword,true};
   context.calls=&root_call;
@@ -440,16 +455,21 @@ Memory *recomp::Runtime::RunInDomain(State &state,addr_t address,Memory *memory,
     int denormal;
     recomp::fpenv::Saved environment;
     ThreadExitDomain *terminal;
-    explicit Scope(ThreadExitDomain *t) : previous_execution(execution), denormal(explicit_denormal), environment(recomp::fpenv::Save()), terminal(t) {}
+    State &state;
+    uint64_t previous_context;  // State::_1: a nested Run can share the State
+    explicit Scope(ThreadExitDomain *t, State &s) : previous_execution(execution), denormal(explicit_denormal), environment(recomp::fpenv::Save()), terminal(t),
+        state(s), previous_context(s._1) {}
     ~Scope() {
       clear_current_reservation();
+      state._1 = previous_context;
       execution = previous_execution;
       explicit_denormal = denormal;
       recomp::fpenv::Restore(environment);
       if (terminal) --terminal->active_frames_;
     }
-  } scope(terminal);
+  } scope(terminal, state);
   execution = &context;
+  state._1 = reinterpret_cast<uintptr_t>(&context);
   recomp::fpenv::Clear(FE_ALL_EXCEPT);
   explicit_denormal = 0;
   recomp::fpenv::SetRound(host_rounding(state.fpcr.rmode));
@@ -569,7 +589,12 @@ std::mutex guest_override_registration;
 constexpr size_t kOverrideFilterBits = 65536;
 }  // namespace
 // Read inline by lifted direct-call sites (poll_instrument --direct-calls).
+#ifdef _WIN32
 extern "C" uint64_t __bunker_guest_override_filter[kOverrideFilterBits / 64];
+#else
+// Lifted -fPIC code reads it PC-relative: it must not be preemptible.
+extern "C" __attribute__((visibility("hidden"))) uint64_t __bunker_guest_override_filter[kOverrideFilterBits / 64];
+#endif
 uint64_t __bunker_guest_override_filter[kOverrideFilterBits / 64];
 namespace {
 uint64_t (&guest_override_filter)[kOverrideFilterBits / 64] = __bunker_guest_override_filter;

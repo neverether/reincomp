@@ -116,6 +116,10 @@ int main(int argc, char **argv) {
   // __bunker_guest_poll_requested only when its request epoch is undelivered.
   // The binding is the host's thread_local __bunker_poll_binding; Windows
   // x86-64 hosts use --inline-poll=teb (TEB TLS slot, no MinGW emutls call).
+  // --inline-poll=state needs no thread-local at all (Linux, where a library
+  // loaded with dlopen has dynamic TLS): the site reads the binding through
+  // the ExecutionContext the runtime keeps in the State it runs (State::_1,
+  // ExecutionContext::poll_view), and calls when there is none.
   // The IR triple names the guest, so the host is chosen by flag. Sites,
   // ordinals and the slow path are unchanged.
   // --direct-calls (Windows x86-64 host, opt-in): a lifted direct call site
@@ -126,13 +130,15 @@ int main(int argc, char **argv) {
   // call; a pending transfer or a return elsewhere relinks the same frame in
   // __bunker_guest_call_finish. __bunker_guest_transfer_pending is read inline
   // too. Layouts are fixed by static_asserts in runtime.cpp.
+  // --direct-calls=state takes the ExecutionContext from the State (State::_1)
+  // instead of the TEB, for hosts without a cheap thread-local (Linux).
   // --inline-stores (opt-in): plain guest stores become volatile, align-1
   // stores in the IR, as tools/inline_lifted_helpers.py --inline-stores already
   // does after link (so the store-side reservation invalidation is dropped the
   // same way). The identity helpers __remill_compare_*, the carry flag and
   // __remill_function_return are inlined too.
   bool speed = false, static_allocas = false, inline_reads = false, fpsr_unobserved = false, inline_poll = false, inline_poll_teb = false,
-       direct_calls = false, inline_stores = false;
+       direct_calls = false, inline_stores = false, poll_state = false, calls_state = false;
   for (int i = 1; i + 2 < argc; ++i) {
     const llvm::StringRef flag(argv[i]);
     if (flag == "--speed") speed = static_allocas = inline_reads = fpsr_unobserved = true;
@@ -141,12 +147,14 @@ int main(int argc, char **argv) {
     else if (flag == "--fpsr-unobserved") fpsr_unobserved = true;
     else if (flag == "--inline-poll") inline_poll = true;
     else if (flag == "--inline-poll=teb") inline_poll = inline_poll_teb = true;
+    else if (flag == "--inline-poll=state") inline_poll = poll_state = true;
     else if (flag == "--direct-calls") direct_calls = true;
+    else if (flag == "--direct-calls=state") direct_calls = calls_state = true;
     else if (flag == "--inline-stores") inline_stores = true;
     else { llvm::errs() << "unknown flag " << flag << '\n'; return 2; }
   }
   if (argc < 3) {
-    llvm::errs() << "usage: poll-instrument [--speed|--static-allocas|--inline-reads|--fpsr-unobserved|--inline-poll[=teb]|--direct-calls]... input.ll output.ll\n";
+    llvm::errs() << "usage: poll-instrument [--speed|--static-allocas|--inline-reads|--fpsr-unobserved|--inline-poll[=teb|=state]|--direct-calls[=state]|--inline-stores]... input.ll output.ll\n";
     return 2;
   }
   const char *input_path = argv[argc - 2], *output_path = argv[argc - 1];
@@ -170,7 +178,9 @@ int main(int argc, char **argv) {
       global->setDSOLocal(true);
       return global;
     };
-    auto *function = llvm::Function::Create(llvm::FunctionType::get(llvm::Type::getInt32Ty(context), false),
+    auto *function = llvm::Function::Create(poll_state
+        ? llvm::FunctionType::get(llvm::Type::getInt32Ty(context), {ptr}, false)
+        : llvm::FunctionType::get(llvm::Type::getInt32Ty(context), false),
         llvm::GlobalValue::InternalLinkage, "__bunker_guest_poll_fast", *module);
     function->addFnAttr(llvm::Attribute::AlwaysInline);
     auto *entry = llvm::BasicBlock::Create(context, "", function), *bound = llvm::BasicBlock::Create(context, "", function),
@@ -183,7 +193,20 @@ int main(int argc, char **argv) {
       return value;
     };
     llvm::Value *view;
-    if (inline_poll_teb) {
+    if (poll_state) {
+      // State::_1 (byte 1064) is the running ExecutionContext; its poll_view
+      // (byte 56) is this thread's binding. No context: ask the runtime.
+      // Only a context whose state (byte 64) is this State: a copied State can
+      // carry another Run's context.
+      auto *context_slot = load(ptr, builder.CreateConstInBoundsGEP1_64(builder.getInt8Ty(), function->getArg(0), 1064));
+      auto *owned = llvm::BasicBlock::Create(context, "", function, bound), *known = llvm::BasicBlock::Create(context, "", function, bound);
+      builder.CreateCondBr(builder.CreateIsNull(context_slot), call, owned);
+      builder.SetInsertPoint(owned);
+      auto *owner = load(ptr, builder.CreateConstInBoundsGEP1_64(builder.getInt8Ty(), context_slot, 64));
+      builder.CreateCondBr(builder.CreateICmpEQ(owner, function->getArg(0)), known, call);
+      builder.SetInsertPoint(known);
+      view = load(ptr, builder.CreateConstInBoundsGEP1_64(builder.getInt8Ty(), context_slot, 56));
+    } else if (inline_poll_teb) {
       // Windows x86-64 host: TEB TLS slot read through GS (address space 256).
       auto *offset = load(i64, external("__bunker_poll_tls_offset", i64));
       auto *teb = llvm::BasicBlock::Create(context, "", function, bound);
@@ -225,7 +248,20 @@ int main(int argc, char **argv) {
       return function;
     };
     // The thread's ExecutionContext pointer; 0 offset or null context takes `slow`.
-    auto context_of = [&](llvm::IRBuilder<> &builder, llvm::Function *function, llvm::BasicBlock *slow) {
+    auto context_of = [&](llvm::IRBuilder<> &builder, llvm::Function *function, llvm::BasicBlock *slow) -> llvm::Value * {
+      if (calls_state) {
+        // State::_1 (byte 1064): the ExecutionContext running this State.
+        // Only a context whose state (byte 64) is this State: a copied State
+        // can carry another Run's context.
+        auto *owned = llvm::BasicBlock::Create(context, "ctx.owned", function), *bound = llvm::BasicBlock::Create(context, "ctx.bound", function);
+        auto *value = builder.CreateAlignedLoad(ptr, builder.CreateConstInBoundsGEP1_64(i8, function->getArg(0), 1064), llvm::MaybeAlign(8), true);
+        builder.CreateCondBr(builder.CreateIsNull(value), slow, owned);
+        builder.SetInsertPoint(owned);
+        auto *owner = builder.CreateAlignedLoad(ptr, builder.CreateConstInBoundsGEP1_64(i8, value, 64), llvm::MaybeAlign(8));
+        builder.CreateCondBr(builder.CreateICmpEQ(owner, function->getArg(0)), bound, slow);
+        builder.SetInsertPoint(bound);
+        return value;
+      }
       if (!tls_offset) tls_offset = external("__bunker_exec_tls_offset", i64);
       auto *offset = builder.CreateAlignedLoad(i64, tls_offset, llvm::MaybeAlign(8));
       auto *teb = llvm::BasicBlock::Create(context, "ctx.teb", function), *bound = llvm::BasicBlock::Create(context, "ctx.bound", function);
@@ -502,7 +538,8 @@ int main(int argc, char **argv) {
     uint64_t ordinal = 0;
     for (auto *site : sites) {
       llvm::IRBuilder<> builder(site);
-      auto *check = builder.CreateCall(poll_check);
+      auto *check = poll_check.getFunctionType()->getNumParams()
+          ? builder.CreateCall(poll_check, {function.getArg(0)}) : builder.CreateCall(poll_check);
       // Split manually so the lifted block name and its PHIs retain their
       // normal semantics. LLVM updates successor PHIs on splitBasicBlock.
       auto *before = site->getParent();

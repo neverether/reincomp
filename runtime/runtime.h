@@ -42,6 +42,9 @@ bool WithGuestMemoryMutation(addr_t address, size_t size,
 std::vector<State *> CurrentExecutionFrames(State &top);
 bool IsOnlyExecutionState(const State &state) noexcept;
 State *CurrentExecutionState() noexcept;
+// This thread's poll binding view (cooperative_poll.h PollFastView, or null),
+// for --inline-poll=state sites: kept in every ExecutionContext of the thread.
+void SetExecutionPollView(void *view) noexcept;
 // Leave a native import and enter a non-returning guest function with X0 set.
 // Its unwinder must see the original guest caller's LR and stack.
 [[noreturn]] void TailCallFromHostImport(addr_t target, addr_t argument);
