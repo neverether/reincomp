@@ -124,7 +124,8 @@ class LinuxDesktopInput {
         int w=width(),h=height();
         const double now=seconds();
         const auto pad=joystick.read(now);
-        const bool focused=!focus || focus();
+        // The pane and the game's pages are in the game's window: while they have the keyboard the game is still in use.
+        const bool focused=!focus || focus() || (view && view->hasKeys());
         bunker(w,h,pad.connected && focused && pad.held[linux_pad::Bunker]);
         if (onFrame) onFrame();
         // A pane over the game takes the pointer and the keys the game would read.
@@ -137,6 +138,7 @@ class LinuxDesktopInput {
         f.mouse=at; f.wheel=wheel[1];
         f.mouseUsed=pressed || button || released || wheel[0] || wheel[1];
         f.key=[this](int code){ return key(code) || (keyDown && keyDown(code)); };
+        f.pageEscape=view && view->takeEscape();
         const auto out=play.frame(f,pad);
         lastBack=padBack; padBack=out.back;
         showRing(out);

@@ -1,7 +1,13 @@
 // The Bunker pane and the game's own pages, shown over the running game.
-// Windows puts them in the game's window as child windows. Here they share
-// one borderless window kept over the game's client area, cut to the shape of
-// what is showing so that the rest of the game stays visible and clickable.
+// As on Windows, they are in the game's window: they share one window, made a
+// child of the game's X11 window (XReparentWindow) at its top left and kept at
+// its size, cut to the shape of what is showing so that the rest of the game
+// stays visible and clickable. Being the game's child, it moves, hides and
+// stacks with the game, under a window manager, XWayland or gamescope alike.
+// The pane and a page take the keyboard when they show or are clicked, as
+// WebView2 does on Windows; Escape in a page hands it back to the game, which
+// takes it as Back (an `escape` line), and a click on the game beside a page
+// hands it back too.
 #include "game.h"
 #include "json.h"
 #include "pad.h"
@@ -49,6 +55,10 @@ static struct {
     GPtrArray *clients;
     guint held_key;
     gboolean play_ring;  // the game's controller ring is showing (a `ring` line)
+    Window parent;       // the game window the overlay is a child of
+    gboolean trapped;    // X errors on windows the game's took with it are not this program's end
+    guint pointer;       // watching for a click on the game while a page has the keyboard
+    gboolean pressed;    // the button was down at the last look
 } g;
 
 static void update(void);
@@ -227,6 +237,87 @@ static void focus_game(void) {
 
 static int scale(void) { return g.overlay ? MAX(1, gtk_widget_get_scale_factor(g.overlay)) : 1; }
 
+static Window overlay_xid(void) {
+    return g.overlay && gtk_widget_get_realized(g.overlay) ? GDK_WINDOW_XID(gtk_widget_get_window(g.overlay)) : None;
+}
+
+// Put the overlay in the game's window, at its top left. A window manager
+// leaves it alone: it is no longer a window of the screen's but the game's.
+static void embed(void) {
+    const Window xid = overlay_xid();
+    if (!xid || !g.window || g.parent == g.window) return;
+    GdkDisplay *display = gdk_display_get_default();
+    gdk_x11_display_error_trap_push(display);
+    XReparentWindow(g.x, xid, g.window, 0, 0);
+    XSync(g.x, False);
+    if (gdk_x11_display_error_trap_pop(display)) return;
+    g.parent = g.window;
+    // The game's window can go at any moment, and the overlay with it, while
+    // GTK or WebKit still asks things of it (a cursor, a focus): an X error
+    // that would end the program. While embedded, errors no one else traps
+    // are let go; lose_overlay ends this.
+    if (!g.trapped) gdk_x11_display_error_trap_push(display);
+    g.trapped = TRUE;
+}
+
+// The overlay takes key events only while it has the keyboard. X gives a key
+// to the window under the pointer when it lies in the window that has the
+// keyboard: with the game's, a key over a page must pass on to the game.
+static void select_keys(gboolean on) {
+    if (!g.overlay || !gtk_widget_get_realized(g.overlay)) return;
+    GdkWindow *window = gtk_widget_get_window(g.overlay);
+    const GdkEventMask keys = GDK_KEY_PRESS_MASK | GDK_KEY_RELEASE_MASK, now = gdk_window_get_events(window);
+    gdk_window_set_events(window, on ? now | keys : now & ~keys);
+}
+
+// Whether the X keyboard focus is in the overlay (GTK gives it to the window
+// or to a child of its own).
+static gboolean has_keys(void) {
+    const Window xid = overlay_xid();
+    if (!xid) return FALSE;
+    Window focus = None;
+    int revert;
+    GdkDisplay *display = gdk_display_get_default();
+    gdk_x11_display_error_trap_push(display);
+    XGetInputFocus(g.x, &focus, &revert);
+    for (int depth = 0; focus > PointerRoot && focus != xid && depth < 8; ++depth) {
+        Window root, parent = None, *children = NULL;
+        unsigned count = 0;
+        if (!XQueryTree(g.x, focus, &root, &parent, &children, &count)) parent = None;
+        if (children) XFree(children);
+        focus = parent;
+    }
+    gdk_x11_display_error_trap_pop_ignored(display);
+    return focus == xid;
+}
+
+static gboolean watch_pointer(gpointer unused);
+// The keyboard to the overlay, and to WIDGET in it (a page, the pane).
+static void give_keys(GtkWidget *widget) {
+    const Window xid = overlay_xid();
+    if (!xid || !gtk_widget_get_visible(g.overlay)) return;
+    select_keys(TRUE);
+    GdkDisplay *display = gdk_display_get_default();
+    gdk_x11_display_error_trap_push(display);
+    XSetInputFocus(g.x, xid, RevertToParent, CurrentTime);
+    XSync(g.x, False);
+    gdk_x11_display_error_trap_pop_ignored(display);
+    if (widget) gtk_widget_grab_focus(widget);
+    g.pressed = TRUE;  // the click that gave it is not a click beside the page
+    if (!g.pointer) g.pointer = g_timeout_add(30, watch_pointer, NULL);
+}
+
+// The keyboard back to the game, when the overlay has it.
+static void return_keys(void) {
+    select_keys(FALSE);
+    if (!g.window || !has_keys()) return;
+    GdkDisplay *display = gdk_display_get_default();
+    gdk_x11_display_error_trap_push(display);
+    XSetInputFocus(g.x, g.window, RevertToParent, CurrentTime);
+    XSync(g.x, False);
+    gdk_x11_display_error_trap_pop_ignored(display);
+}
+
 // A page's frame in the overlay: the game gives it in Unity screen pixels.
 static GdkRectangle frame(const Page *p) {
     const int s = scale(), width = MAX(1, g.gw / s), height = MAX(1, g.gh / s);
@@ -244,12 +335,39 @@ static void place_page(Page *p) {
     gtk_fixed_move(GTK_FIXED(g.fixed), p->view->widget, r.x, r.y);
 }
 
-static void transient(GtkWidget *overlay, gpointer unused) {
+// While a page has the keyboard, a click on the game beside it is the game's
+// keyboard again: the game's window gets the click, and nothing tells this
+// program of it, so the pointer is looked at.
+static gboolean watch_pointer(gpointer unused) {
+    if (!has_keys() || (g.pane && g.pane->visible)) {
+        g.pointer = 0;
+        return G_SOURCE_REMOVE;
+    }
+    Window root, child;
+    int rx, ry, x, y;
+    unsigned mask = 0;
     GdkDisplay *display = gdk_display_get_default();
     gdk_x11_display_error_trap_push(display);
-    if (g.window) XSetTransientForHint(g.x, GDK_WINDOW_XID(gtk_widget_get_window(overlay)), g.window);
+    const Bool same = XQueryPointer(g.x, g.window, &root, &child, &rx, &ry, &x, &y, &mask);
     gdk_x11_display_error_trap_pop_ignored(display);
+    const gboolean down = (mask & (Button1Mask | Button2Mask | Button3Mask)) != 0;
+    if (same && down && !g.pressed && x >= 0 && y >= 0 && x < g.gw && y < g.gh) {
+        const int s = scale();
+        gboolean on_page = FALSE;
+        GHashTableIter each;
+        gpointer value;
+        g_hash_table_iter_init(&each, g.pages);
+        while (g_hash_table_iter_next(&each, NULL, &value) && !on_page) {
+            const Page *p = value;
+            const GdkRectangle r = frame(p);
+            on_page = p->view->visible && x / s >= r.x && x / s < r.x + r.width && y / s >= r.y && y / s < r.y + r.height;
+        }
+        if (!on_page) return_keys();
+    }
+    g.pressed = down;
+    return G_SOURCE_CONTINUE;
 }
+
 
 static gboolean key_released(gpointer unused) {
     char keys[32];
@@ -266,16 +384,42 @@ static void hold_key(guint code) {
     if (!g.release) g.release = g_timeout_add(50, key_released, NULL);
 }
 static gboolean overlay_key(GtkWidget *overlay, GdkEventKey *event, gpointer unused) {
+    // Escape is the game's Back. A page of the game's has no Back of its own:
+    // the keyboard goes back to the game, which is told of the press.
+    if (event->keyval == GDK_KEY_Escape && !(g.pane && g.pane->visible)) {
+        if (event->type == GDK_KEY_PRESS && g.held_key != event->hardware_keycode) {
+            hold_key(event->hardware_keycode);
+            return_keys();
+            send_line("escape");
+        }
+        return TRUE;
+    }
     if (!ctrl_b(event)) return FALSE;
     if (event->type == GDK_KEY_PRESS && g.held_key != event->hardware_keycode) {
         hold_key(event->hardware_keycode);
+        // From a page of the game's the shortcut opens the pane, as it does from the game.
         if (g.pane && g.pane->visible) view_show(g.pane, FALSE);
+        else toggle();
     }
     return TRUE;
 }
 
+static gboolean pages_keys(GtkWidget *overlay, GdkEventFocus *event, gpointer unused) {
+    // While the overlay has the keyboard the game is still the window in use: it is told, as Unity is not.
+    send_line("keys %d", event->in ? 1 : 0);
+    if (!event->in) select_keys(FALSE);
+    return FALSE;
+}
+static gboolean page_pressed(GtkWidget *widget, GdkEventButton *event, gpointer unused) {
+    if (!has_keys() || !gtk_widget_has_focus(widget)) give_keys(widget);
+    return FALSE;
+}
+
 static void ensure_overlay(void) {
-    if (g.overlay) return;
+    if (g.overlay) {
+        embed();
+        return;
+    }
     g.overlay = gtk_window_new(GTK_WINDOW_TOPLEVEL);
     GtkWindow *window = GTK_WINDOW(g.overlay);
     gtk_window_set_title(window, "Bunker");
@@ -290,10 +434,50 @@ static void ensure_overlay(void) {
     g.fixed = gtk_fixed_new();
     gtk_container_add(GTK_CONTAINER(g.overlay), g.fixed);
     gtk_widget_show(g.fixed);
-    g_signal_connect(g.overlay, "realize", G_CALLBACK(transient), NULL);
     g_signal_connect(g.overlay, "key-press-event", G_CALLBACK(overlay_key), NULL);
     g_signal_connect(g.overlay, "key-release-event", G_CALLBACK(overlay_key), NULL);
+    g_signal_connect(g.overlay, "focus-in-event", G_CALLBACK(pages_keys), NULL);
+    g_signal_connect(g.overlay, "focus-out-event", G_CALLBACK(pages_keys), NULL);
     g_signal_connect(g.overlay, "delete-event", G_CALLBACK(gtk_true), NULL);
+    gtk_widget_realize(g.overlay);
+    gdk_window_set_override_redirect(gtk_widget_get_window(g.overlay), TRUE);
+    select_keys(FALSE);
+    // A window made again after the game's went (and took this one with it) takes back the pane and pages.
+    if (g.pane) gtk_fixed_put(GTK_FIXED(g.fixed), g.pane->widget, 0, 0);
+    GHashTableIter each;
+    gpointer value;
+    g_hash_table_iter_init(&each, g.pages);
+    while (g_hash_table_iter_next(&each, NULL, &value)) {
+        Page *p = value;
+        gtk_fixed_put(GTK_FIXED(g.fixed), p->view->widget, 0, 0);
+        place_page(p);
+    }
+    embed();
+}
+
+// The game's window went, and the overlay, its child, went with it: X destroys
+// a window's children with it. Before GTK hears of it, the pane and the pages
+// are taken out, so that they live on for the game's next window.
+static void lose_overlay(void) {
+    GdkDisplay *display = gdk_display_get_default();
+    gdk_x11_display_error_trap_push(display);
+    if (g.pane && gtk_widget_get_parent(g.pane->widget)) gtk_container_remove(GTK_CONTAINER(g.fixed), g.pane->widget);
+    GHashTableIter each;
+    gpointer value;
+    g_hash_table_iter_init(&each, g.pages);
+    while (g_hash_table_iter_next(&each, NULL, &value)) {
+        Page *p = value;
+        if (gtk_widget_get_parent(p->view->widget)) gtk_container_remove(GTK_CONTAINER(g.fixed), p->view->widget);
+    }
+    GtkWidget *overlay = g.overlay;
+    g.overlay = g.fixed = NULL;
+    g.parent = None;
+    gtk_widget_destroy(overlay);
+    XSync(g.x, False);
+    gdk_x11_display_error_trap_pop_ignored(display);
+    if (g.trapped) gdk_x11_display_error_trap_pop_ignored(display);
+    g.trapped = FALSE;
+    fprintf(stderr, "Bunker view: the game's window closed with the view in it.\n");
 }
 
 static void layout(void) {
@@ -303,7 +487,7 @@ static void layout(void) {
     gpointer page;
     g_hash_table_iter_init(&each, g.pages);
     while (g_hash_table_iter_next(&each, NULL, &page)) place_page(page);
-    gtk_window_move(GTK_WINDOW(g.overlay), g.gx / s, g.gy / s);
+    gtk_window_move(GTK_WINDOW(g.overlay), 0, 0);
     gtk_window_resize(GTK_WINDOW(g.overlay), width, height);
 }
 
@@ -324,20 +508,24 @@ static void update(void) {
         gtk_widget_hide(g.overlay);
         if (g.ring && (!g.play_ring || !g.window || !g.viewable)) gtk_widget_hide(g.ring);
     } else {
-        // A page is clicked and scrolled, never typed into: the game keeps the keyboard.
-        gtk_window_set_accept_focus(GTK_WINDOW(g.overlay), pane);
+        embed();
         layout();
         gtk_widget_show(g.overlay);
         gdk_window_shape_combine_region(gtk_widget_get_window(g.overlay), pane ? NULL : region, 0, 0);
-        // A window manager places a new window where it likes.
         const int s = scale();
-        gdk_window_move_resize(gtk_widget_get_window(g.overlay), g.gx / s, g.gy / s, MAX(1, g.gw / s), MAX(1, g.gh / s));
+        gdk_window_move_resize(gtk_widget_get_window(g.overlay), 0, 0, MAX(1, g.gw / s), MAX(1, g.gh / s));
     }
     cairo_region_destroy(region);
 }
 
 static void show_page(Page *p) {
+    const gboolean was = p->view->visible;
     view_show(p->view, p->shown && p->opaque && !(g.pane && g.pane->visible));
+    // A page takes the keyboard when it shows, as WebView2 does on Windows.
+    if (p->view->visible && !was && !(g.pane && g.pane->visible)) {
+        update();
+        give_keys(p->view->widget);
+    }
 }
 
 static void pane_shown(View *pane, gboolean on, gpointer unused) {
@@ -351,11 +539,11 @@ static void pane_shown(View *pane, gboolean on, gpointer unused) {
         char keys[32];
         XQueryKeymap(g.x, keys);
         if (keys[56 / 8] & (1 << (56 % 8))) hold_key(56);
-        gtk_window_present_with_time(GTK_WINDOW(g.overlay), gdk_x11_get_server_time(gtk_widget_get_window(g.overlay)));
-        gtk_widget_grab_focus(pane->widget);
+        give_keys(pane->widget);
         pads_open();
     } else if (!on) {
         pads_close();
+        return_keys();
         focus_game();
     }
 }
@@ -371,6 +559,7 @@ static void toggle(void) {
         g.pane = view_new_pane(profile_open(folder), g.state, g.home, pane_shown, NULL);
         g_free(folder);
         gtk_fixed_put(GTK_FIXED(g.fixed), g.pane->widget, 0, 0);
+        g_signal_connect(g.pane->widget, "button-press-event", G_CALLBACK(page_pressed), NULL);
         view_show(g.pane, TRUE);
     } else view_toggle(g.pane);
 }
@@ -399,6 +588,10 @@ static void follow(void) {
 
 static GdkFilterReturn x_event(GdkXEvent *native, GdkEvent *event, gpointer unused) {
     const XEvent *e = native;
+    if (e->type == DestroyNotify && g.overlay && e->xdestroywindow.window == overlay_xid()) {
+        lose_overlay();
+        return GDK_FILTER_REMOVE;
+    }
     if (!g.window || e->xany.window != g.window) return GDK_FILTER_CONTINUE;
     if (e->type == DestroyNotify) detach();
     else if (e->type == ConfigureNotify || e->type == ReparentNotify || e->type == MapNotify || e->type == UnmapNotify || e->type == PropertyNotify) follow();
@@ -425,7 +618,7 @@ static void attach(Window window) {
         return;
     }
     fprintf(stderr, "Bunker view: game window 0x%lx, %dx%d at %d,%d\n", (unsigned long)window, g.gw, g.gh, g.gx, g.gy);
-    if (g.overlay && gtk_widget_get_realized(g.overlay)) transient(g.overlay, NULL);
+    if (g.overlay || g.pane || g_hash_table_size(g.pages)) ensure_overlay();
     if (!g.tracker) g.tracker = g_timeout_add(250, track_tick, NULL);
     if (g.attached) g.attached();
     update();
@@ -525,6 +718,7 @@ static void page_command(const char *json) {
             g_free(folder);
             g_hash_table_insert(g.pages, p->id, p);
             gtk_fixed_put(GTK_FIXED(g.fixed), p->view->widget, 0, 0);
+            g_signal_connect(p->view->widget, "button-press-event", G_CALLBACK(page_pressed), NULL);
         }
         const gboolean size = !strcmp(action, "size"), position = !strcmp(action, "position");
         if (size || position || !strcmp(action, "init") || !strcmp(action, "frame")) {

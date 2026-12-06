@@ -52,6 +52,7 @@ struct Frame {
     bool mouseUsed=false;    // the mouse moved, pressed or scrolled
     float wheel=0;           // Unity's mouseScrollDelta.y
     std::function<bool(int)> key;  // a Unity key held, or pressed during this frame
+    bool pageEscape=false;   // Escape pressed in one of the game's pages, which gave the keyboard back (Unity never saw it)
 };
 
 struct Output {
@@ -301,7 +302,7 @@ public:
         // Enter confirms as A does (not with Alt: Alt+Enter is the window's), and Esc also closes an item's pop-up.
         if (enterKey.sample(game,false,(key(Return) || key(KeypadEnter)) && !key(LeftAlt) && !key(RightAlt),false))
             request(desktop_pad::A|desktop_pad::Key);
-        escapeKey.sample(core,game && key(Escape),f.frame,f.now);
+        escapeKey.sample(core,(game && key(Escape)) || f.pageEscape,f.frame,f.now);
 
         // Lists: the left stick and the D-pad in the menus, the mouse wheel and Page Up and Page Down anywhere.
         Point left_stick=connected && game ? bunker::desktop_touch::thumb(pad.lx,up_positive(pad.ly),7849*tuning.dead) : Point{};

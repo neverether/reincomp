@@ -333,6 +333,14 @@ void screens() {
     CHECK(r.c.escape(2,r.f.frame,r.f.now)==1 && r.c.escape(0,r.f.frame,r.f.now)==0);
     r.step(.3); r.step(.3);
     CHECK(r.c.escape(0,r.f.frame,r.f.now)==-1);
+    // Escape pressed in one of the game's pages, which lies over the game and had the keyboard (the window's
+    // `escape`): Unity never saw the key, and a tap shorter than a frame is still one Back.
+    r.f.covered=true; r.f.pageEscape=true; r.step(); r.f.pageEscape=false;
+    CHECK(requests.size()==4 && r.c.escape(1,r.f.frame,r.f.now)==1 && r.c.escape(0,r.f.frame,r.f.now)==1);
+    r.step();
+    CHECK(r.c.escape(2,r.f.frame,r.f.now)==1 && r.c.escape(0,r.f.frame,r.f.now)==0 && r.c.escape(1,r.f.frame,r.f.now)==0);
+    r.step(.3); r.step(.3); r.f.covered=false; r.step();
+    CHECK(r.c.escape(0,r.f.frame,r.f.now)==-1 && requests.size()==4);
     // Each key of the direct buttons.
     requests.clear(); shown={};
     const int expect[][2]={{'q',desktop_pad::LB},{'e',desktop_pad::RB},{'1',desktop_pad::X},{'2',desktop_pad::Y},{'3',desktop_pad::RT},

@@ -6,6 +6,7 @@ above the dated sections it holds.
 ## 2026-12-06
 
 - Windows: Escape leaves an Anecdote's sheet and the game's other web pages again (issue 23). A page took the keyboard when it opened or was clicked, so Escape, the game's Back, never reached the game until the window lost and regained focus. Escape in a page now hands the keyboard back to the game, which takes it as Back. The sheet's own back arrow is unchanged: as in the original page, it opens Notices, and it does nothing while a reward window or the card's animation is showing.
+- Linux: the Bunker pane and the game's own pages are now in the game's window, as on Windows, instead of a window of their own kept over it. They move, hide and stack with the game whatever the window manager (and should under XWayland and gamescope, where a second window over the game is not shown); the pane and a page take the keyboard when they show or are clicked, so a page's text boxes can be typed into; Escape in a page hands the keyboard back to the game as its Back, and a click on the game beside a page hands it back too.
 
 ## 0.6.4 (2026-12-05)
 

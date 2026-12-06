@@ -140,7 +140,10 @@ def pods_site(site, path, headers):
 def asset_site(site, path, headers):
     if path.startswith("/missing"):
         return 404, "text/html", "<body style='background:#000'>gone", {}
-    return 200, "text/html", page(NOTICE, "NOTICE " + path, "/next"), {}
+    # A text box, as the game's inquiry form has: what is typed in it is sent here.
+    box = ("<input id=box style='position:fixed;left:0;top:40px;width:100%;height:40px;font:20px sans-serif' "
+           "oninput=\"fetch('/typed?v='+encodeURIComponent(this.value))\">")
+    return 200, "text/html", page(NOTICE, "NOTICE " + path, "/next", box), {}
 
 
 def sh(*command, **options):
@@ -420,10 +423,11 @@ def main():
     check("toggle: the pane covers the game's client area exactly", overlay, (shown("^Bunker$") and geometry(shown("^Bunker$")[-1]), gg))
     check("toggle: the pane's first page is <launcher>?game", wait(lambda: launcher.saw(r"^/tok/\?game$"), 20))
     check("toggle: it is drawn over the game", wait(lambda: pixel(gg["x"] + 600, gg["y"] + 50, "pane") == GAME_PAGE, 20), pixel(gg["x"] + 600, gg["y"] + 50))
-    focus = sh("xdotool", "getwindowfocus")
-    check("toggle: the pane has the keyboard", wait(lambda: sh("xdotool", "getwindowfocus") != str(game_window) and game_out.expect("^focus out$", 5), 5), focus)
-    transient = sh("xprop", "-id", str(overlay), "WM_TRANSIENT_FOR") if overlay else ""
-    check("toggle: the pane is transient for the game's window", hex(game_window) in transient, transient)
+    # -f: the window that has the keyboard, not the window of the screen's it lies in.
+    focus = sh("xdotool", "getwindowfocus", "-f")
+    check("toggle: the pane has the keyboard", wait(lambda: sh("xdotool", "getwindowfocus", "-f") != str(game_window) and game_out.expect("^focus out$", 5), 5), focus)
+    tree = sh("xwininfo", "-children", "-id", str(overlay)) if overlay else ""
+    check("toggle: the pane is a window in the game's window, as on Windows", re.search(r"Parent window id: %s\b" % hex(game_window), tree), tree)
 
     sh("xdotool", "windowmove", str(game_window), "320", "220")
     check("follow: the pane moves with the game", over_game(10), (shown("^Bunker$") and geometry(shown("^Bunker$")[-1]), geometry(game_window)))
@@ -527,6 +531,8 @@ def main():
     view.seen.clear()
     check("page: the game's header field is sent", assets.saw(r"^/notice.html$", lambda h: h.get("X-Reincomp-Test") == "yes"))
     check("page: nothing is shown before show", not shown("^Bunker$"))
+    game_out.none(r"^$", 1); game_out.seen.clear()  # what the game printed before is not about the page
+    view.seen.clear()
     tell("page " + json.dumps({"action": "show", "id": "p1", "text": "fade-1"}))
     check("page: ShowTransitionFinished", view.expect(r"^event p1@ShowTransitionFinished@fade-1$", 10))
     over = over_game(10)
@@ -534,15 +540,34 @@ def main():
           wait(lambda: pixel(*inside, "page") == NOTICE, 15) and pixel(gg["x"] + gg["w"] // 4 + 5, gg["y"] + gg["h"] // 4 + 5) == NOTICE
           and pixel(gg["x"] + gg["w"] // 4 - 5, gg["y"] + gg["h"] // 4 - 5) == GAME, (pixel(*inside), pixel(*outside)))
     check("page: the game shows around it", pixel(*outside) == GAME, pixel(*outside))
+    # As WebView2 on Windows, a page takes the keyboard when it shows and when it is clicked.
+    def game_has_keys():
+        return sh("xdotool", "getwindowfocus", "-f") == str(game_window)
+    check("page: it takes the keyboard when it shows", wait(lambda: not game_has_keys(), 5) and game_out.expect("^focus out$", 5), sh("xdotool", "getwindowfocus", "-f"))
+    check("page: the game is told a page has the keyboard", view.expect(r"^keys 1$", 5))
+    box = (gg["x"] + gg["w"] // 4 + 60, gg["y"] + gg["h"] // 4 + 60)
+    sh("xdotool", "mousemove", str(box[0]), str(box[1]), "click", "1")
+    time.sleep(0.5)
+    game_out.seen.clear()
+    sh("xdotool", "type", "--delay", "50", "hello")
+    check("page: typing reaches its text box", wait(lambda: assets.saw(r"^/typed\?v=hello$"), 5), [p for p, _ in assets.requests if "typed" in p])
+    check("page: and not the game", game_out.none(r"^key ", 1))
+    # Escape is the game's Back (issue 23): the keyboard goes back to the game, which is told of the press.
+    view.seen.clear()
+    sh("xdotool", "key", "Escape")
+    check("page: Escape is the game's Back", view.expect(r"^escape$", 5))
+    check("page: and gives the game the keyboard", wait(game_has_keys, 5) and view.expect(r"^keys 0$", 5), sh("xdotool", "getwindowfocus", "-f"))
+    check("page: Escape is not typed into the page", game_out.none(r"^key Escape$", 1))
+    sh("xdotool", "key", "y")
+    check("page: then keys are the game's", game_out.expect(r"^key y$", 5))
+    check("page: it stays until the game hides it", pixel(*inside, "page-after-escape") == NOTICE, pixel(*inside))
+    sh("xdotool", "mousemove", str(inside[0]), str(inside[1]), "click", "1")
+    check("page: a click on it takes the keyboard again", wait(lambda: not game_has_keys(), 5), sh("xdotool", "getwindowfocus", "-f"))
     sh("xdotool", "mousemove", str(outside[0]), str(outside[1]), "click", "1")
     check("page: a click beside it reaches the game", game_out.expect(r"^button 20 20$", 5))
-    sh("xdotool", "mousemove", str(inside[0]), str(inside[1]), "click", "1")
-    time.sleep(0.5)
-    sh("xdotool", "key", "y")
-    check("page: a click on it leaves the keyboard with the game", game_out.expect(r"^key y$", 5))
-    # Escape is the game's Back: on Windows a page held it from the game (issue 23).
-    sh("xdotool", "key", "Escape")
-    check("page: Escape over it is the game's", game_out.expect(r"^key Escape$", 5))
+    check("page: and gives the game the keyboard", wait(game_has_keys, 5), sh("xdotool", "getwindowfocus", "-f"))
+    sh("xdotool", "key", "z")
+    check("page: the game has the keys after a click beside the page", game_out.expect(r"^key z$", 5))
     assets.do("uniwebview://close?reason=1")
     check("page: a uniwebview link is a message for the game", view.expect(r"^event p1@MessageReceived@uniwebview://close\?reason=1$", 10))
     assets.do("https://example.invalid/elsewhere")

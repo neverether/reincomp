@@ -2,7 +2,10 @@
 // The game's side of the Bunker pane. bunker-window listens on the socket the
 // launcher names in REINCOMP_VIEW_SOCKET; lines go both ways:
 //   game -> window: toggle | screen W H | page JSON | pad JSON
-//   window -> game: visible 0|1 | event ID@EVENT@PAYLOAD | status JSON
+//   window -> game: visible 0|1 | event ID@EVENT@PAYLOAD | status JSON | keys 0|1 | escape
+// The pane and the game's pages are in the game's window and take the keyboard as WebView2 does on Windows:
+// `keys 1` while they have it (the game is still the window in use, though Unity sees no keys), and
+// `escape` for Escape pressed in a page, which hands the keyboard back: the game's Back.
 // Everything here runs on Unity's main thread, once a frame, and never blocks.
 #include <cerrno>
 #include <cstdlib>
@@ -10,6 +13,7 @@
 #include <deque>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <fcntl.h>
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -21,17 +25,21 @@ struct BunkerViewPort {
     virtual bool send(std::string_view line)=0;
     // Reads what has arrived and returns whether the pane covers the game.
     virtual bool poll()=0;
+    // After poll: whether the pane or a page has the keyboard, and whether Escape was pressed in a page since the last take.
+    virtual bool hasKeys() const { return false; }
+    virtual bool takeEscape() { return false; }
 };
 
 class BunkerViewLink : public BunkerViewPort {
     std::string path,in,out;
     int fd=-1,wait=0;
-    bool covered=false;
+    bool covered=false,keys=false,escaped=false;
 
     void drop() {
         if (fd>=0) close(fd);
         fd=-1; in.clear(); out.clear();
         covered=false;  // A window that went away covers nothing.
+        keys=escaped=false;
         wait=120;       // Frames before the next attempt.
     }
     bool connected() {
@@ -87,9 +95,14 @@ public:
             std::string_view line(in.data(),end);
             if (line=="visible 1") covered=true;
             else if (line=="visible 0") covered=false;
+            else if (line=="keys 1") keys=true;
+            else if (line=="keys 0") keys=false;
+            else if (line=="escape") escaped=true;
             else if (line.substr(0,6)=="event ") events.emplace_back(line.substr(6));
             else if (line.substr(0,7)=="status ") statuses.emplace_back(line.substr(7));
         }
         return covered;
     }
+    bool hasKeys() const override { return keys; }
+    bool takeEscape() override { return std::exchange(escaped,false); }
 };
