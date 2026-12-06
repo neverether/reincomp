@@ -270,17 +270,15 @@ static void select_keys(gboolean on) {
     gdk_window_set_events(window, on ? now | keys : now & ~keys);
 }
 
-// Whether the X keyboard focus is in the overlay (GTK gives it to the window
-// or to a child of its own).
-static gboolean has_keys(void) {
-    const Window xid = overlay_xid();
-    if (!xid) return FALSE;
+// Whether the X keyboard focus is in WINDOW or a window in it.
+static gboolean focus_in(Window window) {
+    if (!window) return FALSE;
     Window focus = None;
     int revert;
     GdkDisplay *display = gdk_display_get_default();
     gdk_x11_display_error_trap_push(display);
     XGetInputFocus(g.x, &focus, &revert);
-    for (int depth = 0; focus > PointerRoot && focus != xid && depth < 8; ++depth) {
+    for (int depth = 0; focus > PointerRoot && focus != window && depth < 8; ++depth) {
         Window root, parent = None, *children = NULL;
         unsigned count = 0;
         if (!XQueryTree(g.x, focus, &root, &parent, &children, &count)) parent = None;
@@ -288,8 +286,10 @@ static gboolean has_keys(void) {
         focus = parent;
     }
     gdk_x11_display_error_trap_pop_ignored(display);
-    return focus == xid;
+    return focus == window;
 }
+// The overlay has the keyboard (GTK gives it to the window or to a child of its own).
+static gboolean has_keys(void) { return focus_in(overlay_xid()); }
 
 static gboolean watch_pointer(gpointer unused);
 // The keyboard to the overlay, and to WIDGET in it (a page, the pane).
@@ -521,8 +521,8 @@ static void update(void) {
 static void show_page(Page *p) {
     const gboolean was = p->view->visible;
     view_show(p->view, p->shown && p->opaque && !(g.pane && g.pane->visible));
-    // A page takes the keyboard when it shows, as WebView2 does on Windows.
-    if (p->view->visible && !was && !(g.pane && g.pane->visible)) {
+    // A page takes the keyboard when it shows, as WebView2 does on Windows: from the game, not from another program.
+    if (p->view->visible && !was && !(g.pane && g.pane->visible) && focus_in(g.window)) {
         update();
         give_keys(p->view->widget);
     }
