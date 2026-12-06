@@ -41,6 +41,16 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
+// The Windows player's VertexHelper.AddVert and Image.AddQuad fast paths
+// (native_player/ui-vertex.h): on the main thread, once Unity UI has
+// initialised them, they append a vertex or a sliced sprite's quad to the
+// helper's lists directly. ui-vertex.h names the main thread as Windows does.
+namespace linux_ui {
+static std::atomic<uint64_t> mainThread{};
+static struct { operator uint64_t() const { return mainThread.load(std::memory_order_relaxed); } } owner;
+static uint64_t GetCurrentThreadId() { return uint64_t(gettid()); }
+#include "../native_player/ui-vertex.h"
+}
 std::function<void(State &)> bindUnityMethod(const char *, void *, unsigned assetPort,const std::filesystem::path &);
 void installLinuxOctoDownloads(const unsigned &portOffset);
 void installLinuxGamePages(BunkerViewLink &view,const unsigned &portOffset);
@@ -326,6 +336,8 @@ public:
         });
         recomp::AddGuestOverride(0x84c33910,[](State &s){s.gpr.x0.qword=0;}); // GetExternalFilesDir
         recomp::AddGuestOverride(0x84c36d40,[](State &s){s.gpr.x0.qword=0;}); // IsExternalStorageWritable
+        recomp::AddGuestDirectEntry(linux_ui::ui_vertex::addVert,linux_ui::ui_vertex::append);
+        recomp::AddGuestDirectEntry(linux_ui::ui_vertex::addQuad,linux_ui::ui_vertex::appendQuad);
         recomp::PublishGuestOverrides();
         modules.SetProgramHeaderRunner([this](addr_t pc,addr_t info,uint64_t size,addr_t data){
             return int32_t(run(pc,{info,size,data}));
@@ -537,7 +549,10 @@ public:
             std::fprintf(stderr,"Linux GameAssembly: entering original il2cpp_init with %zu Unity bindings\n",numBindings.load());
             auto result=run(pc,args);
             std::fprintf(stderr,"Linux GameAssembly: original il2cpp_init returned %#llx\n",(unsigned long long)result);
-            if (result & 0xff) { subclassChecks.clear(); subclassOwner.store(pthread_self()); }   // the domain's thread
+            if (result & 0xff) {   // the domain's thread: the subclass cache's and ui-vertex.h's main thread
+                subclassChecks.clear(); subclassOwner.store(pthread_self());
+                linux_ui::mainThread.store(uint64_t(gettid()));
+            }
             return result;
         }
         return run(pc,args);
