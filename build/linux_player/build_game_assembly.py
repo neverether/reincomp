@@ -1,5 +1,6 @@
 """Build the Linux Unity IL2CPP adapter from the supported original game image."""
 import argparse
+import ctypes
 import hashlib
 import json
 from pathlib import Path
@@ -133,6 +134,31 @@ def first_scene_scripts(arm):
     return {BIAS + pc for pc in relocated_pointers(arm, slots).values() if pc}
 
 
+BUNKER_MODULES = ("text_buffer", "remain_days", "gimmick_capacity", "camera_edge")
+
+
+def patch_bunker_library(image, bunker, work):
+    """Bunker's checked word patches to the game code, the same set the Windows
+    build applies before its lift (native_release.py patch_runtime_library):
+    build/native_player/bunker-library-patches.c with the pinned Bunker modules,
+    compiled for this host. Fails on any original word that differs."""
+    mobile = Path(bunker) / "android/app/src/main/cpp"
+    helper = work / "bunker-library-patches.so"
+    subprocess.run(["gcc", "-std=c11", "-O2", "-shared", "-fPIC", "-I" + str(mobile),
+                    ROOT / "build/native_player/bunker-library-patches.c",
+                    *(mobile / (name + ".c") for name in BUNKER_MODULES), "-o", helper], check=True)
+    library = ctypes.CDLL(str(helper))
+    apply = library.apply_bunker_library_patches
+    apply.argtypes = [ctypes.POINTER(ctypes.c_ubyte)]
+    apply.restype = ctypes.c_char_p
+    # In the SHA-verified Global ELF the executable segment is addressed at its file offset.
+    patched = bytearray(image)
+    failure = apply((ctypes.c_ubyte * len(patched)).from_buffer(patched))
+    if failure:
+        raise ValueError(f"Bunker code patch did not match: {failure.decode()}")
+    return bytes(patched)
+
+
 def build(image_path, unity, tools, out, heads, jobs, scratch=None, bunker=None, trace=False):
     if jobs < 1:
         raise ValueError("--jobs must be positive")
@@ -165,19 +191,34 @@ def build(image_path, unity, tools, out, heads, jobs, scratch=None, bunker=None,
     # own (linux-patches.json: the Windows player's separately compiled
     # navigation, snap-scroll and liveness methods, here patched in the image the
     # whole game is lifted from). Each Linux patch names the bytes it replaces.
+    out.mkdir(parents=True, exist_ok=True)
+    # Bunker's game-code fixes, as the Windows build applies them before its lift
+    # (the text builder's capacity, remaining days, world map gimmick capacity,
+    # the widescreen story camera, the Hidden Stories season row). The lift reads
+    # this patched library; the patches below go on top of it.
+    bunkered = patch_bunker_library(image, bunker, out)
+    bunker_ranges = [at for page in range(0, len(image), 4096) if image[page:page + 4096] != bunkered[page:page + 4096]
+                     for at in range(page, min(page + 4096, len(image)), 4) if image[at:at + 4] != bunkered[at:at + 4]]
+    patched_library = out / "libil2cpp.bunker.so"
+    if not patched_library.exists() or patched_library.read_bytes() != bunkered:
+        patched_library.write_bytes(bunkered)
     patches = json.loads((ROOT / "game/patches.json").read_text())
     for patch in json.loads(Path(__file__).with_name("linux-patches.json").read_text()):
         at = int(patch["address"], 16) - BIAS
         if image[at:at + len(bytes.fromhex(patch["original"]))].hex() != patch["original"]:
             raise ValueError(f"The original code at {patch['address']} changed")
         patches.append({k: patch[k] for k in ("address", "bytes", "why")})
-    out.mkdir(parents=True, exist_ok=True)
+    for patch in patches:
+        at = int(patch["address"], 16) - BIAS
+        end = at + len(bytes.fromhex(patch["bytes"]))
+        if any(at <= word < end for word in bunker_ranges):
+            raise ValueError(f"{patch['address']} is patched both by Bunker and by reincomp")
     merged = out / "patches.json"
     if not merged.exists() or json.loads(merged.read_text()) != patches:
         merged.write_text(json.dumps(patches, indent=1) + "\n")
 
     def compile_heads(source, traces, options):
-        subprocess.run([sys.executable, ROOT / "recompiler/lift_all.py", "--lib", image_path,
+        subprocess.run([sys.executable, ROOT / "recompiler/lift_all.py", "--lib", patched_library,
                         "--bias", hex(BIAS), "--heads", source, "--toolchain", tools,
                         "--poll", tools / "poll-instrument", "--jobs", str(jobs), "--shard-size", "64",
                         "--target", "x86_64-linux-gnu", "--out", traces, "--image-cache", (scratch or out) / "images",
@@ -242,7 +283,7 @@ def build(image_path, unity, tools, out, heads, jobs, scratch=None, bunker=None,
         # The image lift_all.py lifted: the library with the merged patches,
         # named by its SHA-256 in the image cache.
         from lift_new_traces import load_image
-        flat, start, _ = load_image(image_path)
+        flat, start, _ = load_image(patched_library)
         flat = bytearray(flat)
         for patch in patches:
             at = int(patch["address"], 16) - BIAS - start

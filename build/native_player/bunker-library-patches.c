@@ -1,4 +1,5 @@
-// Apply the pinned Bunker modules to the Global APK's code before lifting it.
+// Apply the pinned Bunker modules to the Global APK's code before lifting it
+// (build/native_release.py for Windows, build/linux_player/build_game_assembly.py for Linux).
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
@@ -14,7 +15,13 @@ static int write_word(uint32_t *at, uint32_t value) {
     return 0;
 }
 
-__declspec(dllexport) const char *apply_bunker_library_patches(uint8_t *image) {
+#ifdef _WIN32
+#define BUNKER_EXPORT __declspec(dllexport)
+#else
+#define BUNKER_EXPORT __attribute__((visibility("default")))
+#endif
+
+BUNKER_EXPORT const char *apply_bunker_library_patches(uint8_t *image) {
     // These two game methods are adapted at their translated entry points.
     // Check the same Global instructions that the upstream modules expect.
     static const uint32_t roulette[] = {0xa9be4ff4, 0xa9017bfd, 0x910043fd, 0xd00237f4};
