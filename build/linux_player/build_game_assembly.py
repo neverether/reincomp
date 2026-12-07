@@ -161,12 +161,27 @@ def build(image_path, unity, tools, out, heads, jobs, scratch=None, bunker=None,
 
         write_heads(heads, bootstrap)
 
+    # The code patches of every player (game/patches.json) and the Linux player's
+    # own (linux-patches.json: the Windows player's separately compiled
+    # navigation, snap-scroll and liveness methods, here patched in the image the
+    # whole game is lifted from). Each Linux patch names the bytes it replaces.
+    patches = json.loads((ROOT / "game/patches.json").read_text())
+    for patch in json.loads(Path(__file__).with_name("linux-patches.json").read_text()):
+        at = int(patch["address"], 16) - BIAS
+        if image[at:at + len(bytes.fromhex(patch["original"]))].hex() != patch["original"]:
+            raise ValueError(f"The original code at {patch['address']} changed")
+        patches.append({k: patch[k] for k in ("address", "bytes", "why")})
+    out.mkdir(parents=True, exist_ok=True)
+    merged = out / "patches.json"
+    if not merged.exists() or json.loads(merged.read_text()) != patches:
+        merged.write_text(json.dumps(patches, indent=1) + "\n")
+
     def compile_heads(source, traces, options):
         subprocess.run([sys.executable, ROOT / "recompiler/lift_all.py", "--lib", image_path,
                         "--bias", hex(BIAS), "--heads", source, "--toolchain", tools,
                         "--poll", tools / "poll-instrument", "--jobs", str(jobs), "--shard-size", "64",
                         "--target", "x86_64-linux-gnu", "--out", traces, "--image-cache", (scratch or out) / "images",
-                        "--patches", ROOT / "game/patches.json",
+                        "--patches", merged,
                         *(["--scratch",scratch] if scratch else []),
                         *options], check=True)
         manifest = json.loads((traces / "result.json").read_bytes())
@@ -218,6 +233,31 @@ def build(image_path, unity, tools, out, heads, jobs, scratch=None, bunker=None,
         scene_generics, = generic_variant_groups(arm, (scene_references,))
         compile_group("first-scene-generics", scene_generics)
     entries = sorted(pc for obj in objects for pc in json.loads(obj.with_suffix(".done").read_bytes())["defs"])
+    spring = None
+    springs = ROOT / "build/native_player/abi-2019.4.29f1/spring_group.entries"
+    if not partial and springs.exists():
+        # The character spring animation's managed call group, compiled together
+        # at -O2 with its leaves inlined, as on Windows (build_spring_group.py);
+        # the link wraps the group's entries (spring.rsp).
+        # The image lift_all.py lifted: the library with the merged patches,
+        # named by its SHA-256 in the image cache.
+        from lift_new_traces import load_image
+        flat, start, _ = load_image(image_path)
+        flat = bytearray(flat)
+        for patch in patches:
+            at = int(patch["address"], 16) - BIAS - start
+            flat[at:at + len(bytes.fromhex(patch["bytes"]))] = bytes.fromhex(patch["bytes"])
+        lifted_image = (scratch or out) / "images" / (hashlib.sha256(flat).hexdigest() + ".bin")
+        builder = ROOT / "recompiler/tools/build_spring_group.py"
+        version = hashlib.sha256(builder.read_bytes() + springs.read_bytes() + lifted_image.stem.encode() +
+                                 (tools / "poll-instrument").read_bytes()).hexdigest()[:16]
+        spring = out / ("spring-" + version)
+        if not (spring / "spring.rsp").exists():
+            subprocess.run([sys.executable, builder, "--image", lifted_image, "--image-sha256", lifted_image.stem,
+                            "--heads", heads, "--lifter", tools / "remill-lift", "--semantics", tools,
+                            "--instrumenter", tools / "poll-instrument", "--clang", "/usr/lib/llvm-18/bin/clang",
+                            "--output", spring, "--entries", springs, "--target", "x86_64-linux-gnu",
+                            "--poll-flags", "--speed --inline-poll=state --direct-calls=state --inline-stores"], check=True)
     def generate(name, contents):
         path = out / name
         if not path.exists() or path.read_text() != contents:
@@ -229,6 +269,7 @@ def build(image_path, unity, tools, out, heads, jobs, scratch=None, bunker=None,
     generate("api.inc", "".join(f"API({name}, {BIAS + exports[name]:#x})\n" for name in names))
     generate("init.inc", f"constexpr uintptr_t initOffset = {init[3]:#x}, initCount = {init[5] // 8};\n")
     generate("objects.txt", "".join(str(obj) + "\n" for obj in objects))
+    generate("spring.rsp", (spring / "spring.rsp").read_text() if spring else "")
     generate("exports.map", "{ global: " + "; ".join(names) + "; local: *; };\n")
     build_dir = out / "cmake"
     subprocess.run(["cmake", "-S", Path(__file__).resolve().parent, "-B", build_dir,

@@ -65,6 +65,7 @@ extern "C" void *il2cpp_string_new(const char *);
 std::unique_ptr<bunker::windows::FirebaseAppService> linuxFirebase(
     const std::filesystem::path &, bunker::windows::FirebaseAppService::Runner,
     std::function<bool()>, std::function<bool(addr_t)>);
+extern "C" void __bunker_set_fpsr_unobserved(bool) noexcept;
 extern "C" const recomp::Trace linux_game_traces[];
 extern "C" const size_t linux_game_trace_count;
 static_assert(sizeof(recomp::Trace) == 16 && offsetof(recomp::Trace, entry) == 8);
@@ -287,6 +288,9 @@ class Assembly {
     }
 public:
     Assembly() : libc([this](addr_t pc,const std::vector<addr_t> &args){return runCallback(pc,args);}) {
+        // libil2cpp.so has no MRS/MSR FPSR (checked over the whole image, as for
+        // the Windows player), so per-operation FP exception clearing is unobservable.
+        __bunker_set_fpsr_unobserved(true);
         runtime.AddTraces(linux_game_traces, linux_game_trace_count);
         input.attach(&bunkerView);
         input.onFrame=[]{ deliverLinuxGamePages(); applyLinuxDisplay(); };

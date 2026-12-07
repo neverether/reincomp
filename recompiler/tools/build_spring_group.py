@@ -1,4 +1,4 @@
-"""Build the Windows spring-animation object and its GNU linker response file.
+"""Build the spring-animation object and its GNU linker response file (Windows, or Linux with --target).
 
 Pass the patched IL2CPP image, original trace heads, Remill lifter and semantics
 directory, poll instrumenter, LLVM clang, and a new output directory. Include
@@ -27,7 +27,7 @@ def build(args):
     with args.image.open('rb') as image:
         for chunk in iter(lambda: image.read(1024 * 1024), b''):
             digest.update(chunk)
-    if digest.hexdigest() not in IMAGE_HASHES:
+    if digest.hexdigest() not in IMAGE_HASHES | set(args.image_sha256 or ()):
         raise ValueError('IL2CPP image differs from the profiled patched build')
     names = {f'sub_{int(s, 16):x}' for s in args.entries.read_text().splitlines()}
     if args.output.exists():
@@ -39,7 +39,7 @@ def build(args):
         subprocess.run([args.lifter, '--arch', 'aarch64', '--os', 'linux', '--semantics_dir', args.semantics,
                         '--bytes_file', args.image, '--address', str(0x80000000), '--entry_addresses_file',
                         args.entries, '--trace_heads_file', args.heads, '--guest_call_transfer=true', '--ir_out', raw], check=True)
-        subprocess.run([args.instrumenter, '--speed', '--inline-poll=teb', '--direct-calls', raw, poll], check=True)
+        subprocess.run([args.instrumenter, *args.poll_flags.split(), raw, poll], check=True)
         ir = poll.read_text()
         if set(re.findall(r'^define ptr @(sub_[0-9a-f]+)\(', ir, re.M)) != names:
             raise ValueError('Lifted entries differ from the spring group')
@@ -55,7 +55,7 @@ def build(args):
         group.write_text(DEFINITION.sub(inline_leaf, ir))
         output = work / 'output'
         output.mkdir()
-        subprocess.run([args.clang, '-target', 'x86_64-w64-windows-gnu', '-O2', '-ffp-contract=off',
+        subprocess.run([args.clang, '-target', args.target, *(['-fPIC'] if 'linux' in args.target else []), '-O2', '-ffp-contract=off',
                         '-Wno-override-module', '-c', group, '-o', output / 'spring.o'], check=True)
         flags = [f'"{(args.output.resolve() / "spring.o").as_posix()}"']
         flags.extend(f'"-Wl,--wrap={n},--defsym=__wrap_{n}={n}_spring"' for n in sorted(names))
@@ -67,4 +67,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('image', 'heads', 'lifter', 'semantics', 'instrumenter', 'clang', 'output','entries'):
         parser.add_argument('--' + name, type=Path, required=True)
+    parser.add_argument('--target', default='x86_64-w64-windows-gnu')
+    parser.add_argument('--poll-flags', default='--speed --inline-poll=teb --direct-calls')
+    parser.add_argument('--image-sha256', action='append', help="also accept this image (the caller's patched image of a supported build)")
     build(parser.parse_args())

@@ -69,7 +69,11 @@ def main():
 
 def build(a,scratch):
     linux = 'linux' in a.target.split('-')
-    default_poll = '--speed --inline-poll' if linux else '--speed --inline-poll=teb'
+    # Linux has no cheap thread-local in a library Unity loads with dlopen, so
+    # its poll sites and direct guest calls reach the running ExecutionContext
+    # through the State; plain guest stores are inline, as the Windows player's
+    # link step makes them after linking.
+    default_poll = '--speed --inline-poll=state --direct-calls=state --inline-stores' if linux else '--speed --inline-poll=teb'
     flags = shlex.split(default_poll if a.poll_flags is None else a.poll_flags)
     if linux and any(flag in ('--inline-poll=teb', '--direct-calls') for flag in flags):
         raise SystemExit('the selected poll options require Windows TEB thread-local storage')

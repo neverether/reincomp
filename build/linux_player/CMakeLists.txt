@@ -29,3 +29,10 @@ endif()
 target_link_libraries(GameAssembly PRIVATE pthread dl atomic OpenSSL::Crypto)
 target_link_options(GameAssembly PRIVATE -Wl,-z,defs -Wl,--wrap=sub_825aad50 -Wl,--wrap=sub_853395b8 -Wl,--wrap=sub_85343504 -Wl,--wrap=sub_84bc1da8 -Wl,--wrap=sub_84bc1edc -Wl,--wrap=sub_84bc1efc "-Wl,--version-script=${GENERATED}/exports.map")
 set_target_properties(GameAssembly PROPERTIES PREFIX "" LINK_DEPENDS "${GENERATED}/exports.map")
+# The character spring animation group (build_spring_group.py): its object and
+# the wraps that send the group's entries to it. Empty for a partial build.
+file(READ "${GENERATED}/spring.rsp" spring)
+if(spring)
+  target_link_options(GameAssembly PRIVATE "@${GENERATED}/spring.rsp")
+  set_property(TARGET GameAssembly APPEND PROPERTY LINK_DEPENDS "${GENERATED}/spring.rsp")
+endif()

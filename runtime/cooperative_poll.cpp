@@ -33,7 +33,11 @@ struct BindingRef {
   operator PollBindingState *() const noexcept { return reinterpret_cast<PollBindingState *>(__bunker_poll_binding); }
 };
 constexpr BindingRef binding{};
-void SetBinding(PollBindingState *state) { __bunker_poll_binding = state ? &state->fast : nullptr; }
+void SetBinding(PollBindingState *state) {
+  __bunker_poll_binding = state ? &state->fast : nullptr;
+  // --inline-poll=state sites read it through the running ExecutionContext.
+  SetExecutionPollView(__bunker_poll_binding);
+}
 #endif
 }  // namespace
 uint64_t PollRequest::Request() {
