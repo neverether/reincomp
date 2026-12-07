@@ -54,6 +54,17 @@ static library at the pinned revision and compiles them into DlssBridge.dll; it
 ships NVIDIA's nvngx_dlss.dll unchanged. The SDK files are not part of this
 repository.
 
+## Mesa (software rendering)
+
+Pod Programs > Display > Renderer: Software draws the game with Mesa's
+llvmpipe on the CPU. The Windows release ships `opengl32.dll` and
+`libgallium_wgl.dll` unchanged in `game/software/`, from the Mesa 26.3.1 MSVC
+build of the mesa-dist-win project, pinned with its archive's digest in
+`release.lock.json` (`mesa_llvmpipe`). Mesa is MIT-licensed (some files carry
+other permissive licences), mesa-dist-win is MIT, and `libgallium_wgl.dll`
+links LLVM 23.1.6 (Apache-2.0 WITH LLVM-exception) and zlib. The texts are in
+`third_party/mesa/LICENSE.txt`. The Linux player uses the system's Mesa.
+
 These licence texts ship in the Windows release's licenses directory.
 
 ## The browser compiler

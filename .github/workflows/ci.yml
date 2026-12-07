@@ -27,10 +27,11 @@ jobs:
         run: python recompiler/tests/player-emblem.py
       - name: Test the release tool
         run: python release/test_desktop.py
-      - name: Test which upscalers the Display page offers
+      - name: Test which upscalers and renderers the Display page offers
         run: |
-          python -m pip install -q fastapi
+          python -m pip install -q fastapi jinja2 httpx python-multipart
           python build/native_player/tests/test_display_dlss.py
+          python build/native_player/tests/test_display_renderer.py
       - uses: msys2/setup-msys2@v2
         id: msys2
         with:

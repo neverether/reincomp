@@ -305,6 +305,13 @@ Without that prompt, put a `DlssBridge.dll` from a release in the
 `--upscalers` folder, or the build leaves DLSS out and the Display page offers
 only FSR.
 
+**Software rendering.** The build downloads Mesa's MSVC release archive
+pinned in `release.lock.json` (`mesa_llvmpipe`), checks it and the two DLLs it
+takes from it (`opengl32.dll`, `libgallium_wgl.dll`), and puts them in
+`game/software/`. It unpacks the 7-Zip archive with `tar`, which on Windows 10
+and later and on macOS reads 7-Zip. `--software-renderer <folder>` supplies
+the two pinned DLLs instead (required with `--no-download`).
+
 A pack is made from the game's own code. Keep it, and anything built from it,
 out of this repository.
 

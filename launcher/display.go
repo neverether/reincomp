@@ -21,6 +21,7 @@ type displaySettings struct {
 	nativeSizeUnknown      bool
 	upscaler               string // "", "fsr31", "fsr4" or "dlss"
 	fsrQuality, sharpness  int
+	software               bool // Mesa's llvmpipe on the CPU (renderer.go)
 }
 
 func desktopDisplay(conf, fps, size string, mode func() (int, int, int)) displaySettings {
@@ -79,10 +80,16 @@ func desktopDisplay(conf, fps, size string, mode func() (int, int, int)) display
 		}
 		return value
 	}
+	// The upscalers run on the GPU through Vulkan, which software rendering avoids.
+	software := settings["renderer"] == "software"
+	upscaler := map[string]string{"fsr31": "fsr31", "fsr4": "fsr4", "dlss": "dlss"}[settings["upscale"]]
+	if software {
+		upscaler = ""
+	}
 	return displaySettings{fps: fps, size: size, textureSkip: map[string]string{"half": "1", "quarter": "2"}[settings["textures"]],
 		effectsOff: effectsOff, idle: settings["idle"] == "on", windowMode: windowMode, nativeResolution: nativeResolution,
-		nativeSizeUnknown: nativeResolution && (width == 0 || height == 0), upscaler: map[string]string{"fsr31": "fsr31", "fsr4": "fsr4", "dlss": "dlss"}[settings["upscale"]],
-		fsrQuality: integer("fsr_quality", 1, 4), sharpness: integer("fsr_sharpness", 20, 100)}
+		nativeSizeUnknown: nativeResolution && (width == 0 || height == 0), upscaler: upscaler,
+		fsrQuality: integer("fsr_quality", 1, 4), sharpness: integer("fsr_sharpness", 20, 100), software: software}
 }
 
 // The launcher and its save commands can also be built on a non-Windows host.
@@ -152,6 +159,9 @@ func desktopCommand(game, root, data string, display displaySettings, windowSize
 			size = "native"
 		}
 		cmd.Env = append(cmd.Env, "REINCOMP_EXCLUSIVE_SIZE="+size)
+	}
+	if display.software {
+		cmd.Env = append(cmd.Env, softwareEnvironment(false)...)
 	}
 	if display.upscaler != "" {
 		// REINCOMP_FSR31 loads the upscaler plugin; REINCOMP_UPSCALER picks FSR 3.1, FSR 4 or DLSS in it.

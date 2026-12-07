@@ -9,6 +9,11 @@ from urllib.request import Request as ControlRequest, urlopen
 from fastapi import APIRouter, Form, Request
 
 WINDOW_MODES = {"windowed": "Windowed", "borderless": "Borderless fullscreen", "exclusive": "Exclusive fullscreen"}
+# Software draws with Mesa's llvmpipe on the CPU, for a GPU driver that crashes the game or leaves it
+# black. The launcher reads renderer= from display.conf (launcher/renderer.go).
+RENDERERS = {"gpu": "GPU", "software": "Software (slow, for troubleshooting)"}
+# Mesa's DLLs, which the Windows launcher places beside the player for a Software start.
+SOFTWARE_DLLS = ("opengl32.dll", "libgallium_wgl.dll")
 # Windows' class of display adapters: one subkey per adapter with a driver.
 DISPLAY_CLASS = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"
 
@@ -46,6 +51,11 @@ def offer_dlss(ids):
     return not ids or any("VEN_10DE" in i.upper() for i in ids)
 
 
+def offer_software(folder, linux):
+    """Linux has Mesa's llvmpipe in the system's OpenGL; Windows needs the copy in game/software."""
+    return linux or all((folder/"software"/name).is_file() for name in SOFTWARE_DLLS)
+
+
 def install(control, token):
     # desktop_runtime configures the Pod data directory before importing page modules.
     import android_display as display
@@ -65,6 +75,8 @@ def install(control, token):
         display.UPSCALE += [("fsr31", "AMD FSR 3.1"), ("fsr4", "AMD FSR 4")]
         if present("DlssBridge.dll", "nvngx_dlss.dll") and offer_dlss(gpu_ids()):
             display.UPSCALE.append(("dlss", "NVIDIA DLSS"))
+    linux = sys.platform == "linux"
+    renderers = RENDERERS if offer_software(Path(__file__).parent, linux) else {"gpu": RENDERERS["gpu"]}
     router = APIRouter()
 
     def settings():
@@ -80,6 +92,10 @@ def install(control, token):
                 stored[key.strip()] = value.strip()
         mode = stored.get("window_mode")
         result["window_mode"] = mode if mode in WINDOW_MODES else "windowed"
+        renderer = stored.get("renderer")
+        result["renderer"] = renderer if renderer in renderers else "gpu"
+        # The launcher chose Software after the game crashed while starting; the page's next save drops the reason.
+        result["renderer_reason"] = stored.get("renderer_reason", "") if result["renderer"] == "software" else ""
         for key, default, maximum in (("fsr_quality", 1, 4), ("fsr_sharpness", 20, 100)):
             try:
                 value = int(stored.get(key, default))
@@ -93,14 +109,14 @@ def install(control, token):
         return display.templates.TemplateResponse(request, "desktop-display.html", {
             "active": "display", "settings": settings(), "fps": display.FPS, "upscalers": display.UPSCALE,
             "window_modes": WINDOW_MODES.items(), "resolutions": display.RESOLUTIONS, "textures": display.TEXTURES, "idle": display.IDLE,
-            "effects": display.EFFECT, "message": message, "error": error, "linux": sys.platform == "linux"})
+            "effects": display.EFFECT, "message": message, "error": error, "linux": linux, "renderers": renderers.items()})
 
     @router.post("/display")
     def save(fps: str = Form(...), resolution: str = Form(...), textures: str = Form("full"),
              idle: str = Form("off"), shadows: str = Form("on"), reflections: str = Form("on"), bloom: str = Form("on"),
              upscale: str = Form("off"), fsr_quality: int | None = Form(None, ge=0, le=4),
              fsr_sharpness: int | None = Form(None, ge=0, le=100),
-             window_mode: str = Form(None)):
+             window_mode: str = Form(None), renderer: str = Form(None)):
         previous = settings()
         if fsr_quality is None:
             fsr_quality = previous["fsr_quality"]
@@ -108,8 +124,12 @@ def install(control, token):
             fsr_sharpness = previous["fsr_sharpness"]
         if window_mode is None:
             window_mode = previous["window_mode"]
+        if renderer is None:
+            renderer = previous["renderer"]
         if window_mode not in WINDOW_MODES:
             return display.redirect(error="Choose a valid window mode.")
+        if renderer not in renderers:
+            return display.redirect(error="Choose a valid renderer.")
         path = display.conf_path()
         stage = None
         try:
@@ -119,7 +139,7 @@ def install(control, token):
                                    shadows=shadows, reflections=reflections, bloom=bloom, upscale=upscale)
             with stage.open("a") as target:
                 target.write(f"fsr_quality={fsr_quality}\nfsr_sharpness={fsr_sharpness}\n")
-                target.write(f"window_mode={window_mode}\n")
+                target.write(f"window_mode={window_mode}\nrenderer={renderer}\n")
             os.replace(stage, path)
         except (ValueError, OSError) as exc:
             return display.redirect(error=str(exc))
@@ -137,6 +157,9 @@ def install(control, token):
                 return display.redirect(error=exc.read(512).decode(errors="replace").strip())
             except OSError:
                 return display.redirect(error="Display settings saved for the next launch. The player did not respond.")
+        if renderer != previous["renderer"]:
+            # The renderer is chosen as the player starts; a running game keeps its own.
+            return display.redirect(message="Saved. The renderer changes the next time the game starts.")
         return display.redirect(message=bunker_text.t("pods.runtime.saved", next=bunker_text.t("pods.runtime.deploy")))
 
     display.router = router

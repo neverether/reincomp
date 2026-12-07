@@ -428,6 +428,9 @@ func linuxCommand(game, root, data, view, home string, window bool, display disp
 	if window {
 		cmd.Env = append(cmd.Env, "REINCOMP_VIEW_SOCKET="+linuxViewSocket(data))
 	}
+	if display.software {
+		cmd.Env = append(cmd.Env, softwareEnvironment(true)...)
+	}
 	return cmd
 }
 

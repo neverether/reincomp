@@ -269,6 +269,53 @@ def build_player_entry(cxx, original, destination, work):
         shutil.copyfile(entry, destination)
 
 
+SOFTWARE_RENDERER = ('opengl32.dll', 'libgallium_wgl.dll')
+
+
+def software_renderer(folder, downloads, given=None, offline=False):
+    """Put Mesa's llvmpipe OpenGL (opengl32.dll and libgallium_wgl.dll) in FOLDER/game/software and
+    its licence in FOLDER/licenses. They come from the Mesa MSVC build that release.lock.json pins
+    (mesa_llvmpipe), or from GIVEN, a folder holding the two pinned DLLs. The launcher places them
+    beside the player only when Pod Programs > Display > Renderer is Software (launcher/renderer.go)."""
+    pin = json.loads((ROOT/'release.lock.json').read_text())['mesa_llvmpipe']
+    wanted = {Path(member).name: sha for member, sha in pin['files'].items()}
+    def pinned(source):
+        return source is not None and all((source/name).is_file() and digest(source/name) == sha
+                                          for name, sha in wanted.items())
+    game = folder/'game'/'software'
+    source = next((place for place in (game, given) if pinned(place)), None)
+    if source is None:
+        if offline:
+            raise ValueError('Software rendering needs the pinned '+', '.join(wanted)+' (--software-renderer)')
+        archive = downloads/pin['url'].rsplit('/', 1)[1]
+        if not archive.is_file() or digest(archive) != pin['sha256']:
+            print(f'== Downloading {archive.name}', flush=True)
+            downloads.mkdir(parents=True, exist_ok=True)
+            part = archive.with_name(archive.name+'.part')
+            from urllib.request import Request, urlopen
+            with urlopen(Request(pin['url'], headers={'User-Agent': 'reincomp-build'})) as response, part.open('wb') as out:
+                shutil.copyfileobj(response, out)
+            if digest(part) != pin['sha256']:
+                part.unlink()
+                raise ValueError(f'{archive.name} is not the Mesa build pinned in release.lock.json')
+            part.replace(archive)
+        # bsdtar (Windows 10's tar.exe, macOS's tar) reads 7-Zip archives.
+        unpacked = downloads/'mesa-llvmpipe'
+        shutil.rmtree(unpacked, ignore_errors=True)
+        unpacked.mkdir(parents=True)
+        run('tar', '-xf', archive, '-C', unpacked, *pin['files'])
+        source = unpacked/Path(next(iter(pin['files']))).parent
+        if not pinned(source):
+            raise ValueError('The Mesa archive does not hold the pinned '+', '.join(wanted))
+    if source != game:
+        game.mkdir(parents=True, exist_ok=True)
+        for name in wanted:
+            shutil.copy2(source/name, game/name)
+    (folder/'licenses').mkdir(parents=True, exist_ok=True)
+    shutil.copy2(ROOT/'third_party/mesa/LICENSE.txt', folder/'licenses/LICENSE.mesa.txt')
+    return game
+
+
 def prepare(a, folder, work, server, deps, pods, bunker, cxx):
     if digest(a.master) != MASTER_HASH:
         raise ValueError(f'Expected the original Global {MASTER} ({MASTER_HASH})')
@@ -290,6 +337,7 @@ def prepare(a, folder, work, server, deps, pods, bunker, cxx):
     shutil.copy2(ROOT/'third_party/fidelityfx-api/LICENSE-runtime.txt', folder/'licenses/LICENSE.fidelityfx-runtime.txt')
     if 'DlssBridge.dll' in a.upscaler_runtimes:
         shutil.copy2(ROOT/'third_party/dlss/LICENSE.txt', folder/'licenses/LICENSE.nvidia-dlss.txt')
+    software_renderer(folder, work/'downloads', getattr(a, 'software_renderer', None), getattr(a, 'no_download', False))
     shutil.copy2(ROOT/'THIRD-PARTY.md', folder/'licenses/THIRD-PARTY.md')
     shutil.copytree(pods,folder/'pods',dirs_exist_ok=True)
     python = folder/'pods/python/python.exe'

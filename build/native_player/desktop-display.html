@@ -21,7 +21,16 @@
   <div class="panel">
     {{ choice("window_mode", "Window mode", window_modes) }}
     {{ choice("resolution", "pods.display.resolution", resolutions) }}
+    {% if renderers|length > 1 %}
+    {{ choice("renderer", "Renderer", renderers) }}
+    <div id="software-note"{% if settings.renderer != "software" %} hidden{% endif %}>
+      {% if settings.renderer_reason == "start-crash" %}<p id="software-reason">Software was chosen because the game closed while it was starting on the GPU. Choose GPU again after updating your graphics driver.</p>{% endif %}
+      <p>Software rendering runs on the CPU: expect about 10–25 FPS at 540p on a desktop CPU, less on a laptop; higher resolutions cost much more. FSR and DLSS are unavailable.</p>
+      <p>It is for a graphics driver that crashes the game or shows a black screen. The renderer changes the next time the game starts.</p>
+    </div>
+    {% endif %}
     {% if upscalers|length > 1 %}
+    <div id="upscaler"{% if settings.renderer == "software" %} hidden{% endif %}>
     {{ choice("upscale", "pods.display.upscaling", upscalers) }}
     {% set modes = ["Native AA", "Quality", "Balanced", "Performance", "Ultra Performance"] %}
     <div id="fsr-controls"{% if settings.upscale == "off" %} hidden{% endif %}>
@@ -32,6 +41,7 @@
       <div class="setting" id="fsr-sharpening"><label for="fsr-sharpness">Sharpening</label>
         <input type="range" name="fsr_sharpness" id="fsr-sharpness" min="0" max="100" value="{{ settings.fsr_sharpness }}">
         <output for="fsr-sharpness">{{ settings.fsr_sharpness }}%</output></div>
+    </div>
     </div>
     <script>
       (() => {
@@ -51,6 +61,20 @@
           slider.addEventListener("input", sync);
           sync();
         }
+      })();
+    </script>
+    {% endif %}
+    {% if renderers|length > 1 %}
+    <script>
+      (() => {
+        const renderer = document.getElementById("renderer");
+        const show = () => {
+          const software = renderer.value === "software";
+          document.getElementById("software-note").hidden = !software;
+          const upscaler = document.getElementById("upscaler");
+          if (upscaler) upscaler.hidden = software;
+        };
+        renderer.addEventListener("change", show);
       })();
     </script>
     {% endif %}

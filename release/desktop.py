@@ -179,7 +179,7 @@ def build(version, tools, native=None, check_shards=0, resume=False):
     work = out/'work'
     from types import SimpleNamespace
     from generate_abi import generate
-    from native_release import MASTER_HASH, prepare_windows_pod_files
+    from native_release import MASTER_HASH, prepare_windows_pod_files, software_renderer
     from portable_host import build_go, build_native, dependencies, prepare_site, public_bunker, run
     from portable_inputs import digest, prepare
     from check_player import check_kit, check_windowed
@@ -197,6 +197,8 @@ def build(version, tools, native=None, check_shards=0, resume=False):
     bunker = public_bunker(work)
     release = work/'release'
     dependencies(windows, release)
+    # The previous kit's Mesa, or the pinned one when that kit has none or another.
+    software_renderer(release, work/'downloads')
     log('Go: Bunker server, archive helper, launcher')
     build_go(bunker, work, a.go, release/'game')
     check_windowed((work/'launcher.exe').read_bytes())

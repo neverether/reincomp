@@ -47,6 +47,9 @@ def prepare(args):
         for name in ('DlssBridge.dll','nvngx_dlss.dll'):
             if (args.release/'game'/name).is_file():
                 members['game/'+name] = args.release/'game'/name
+        # Mesa's llvmpipe for Pod Programs > Display > Renderer: Software.
+        for name in ('opengl32.dll','libgallium_wgl.dll'):
+            members['game/software/'+name] = args.release/'game/software'/name
         if args.adapter:
             members['game/GameAssembly.dll'] = args.adapter
         for directory in ('licenses','pods','game/angle'):
