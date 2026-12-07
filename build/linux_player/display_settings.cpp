@@ -3,7 +3,8 @@
 // The launcher writes them to the file named by REINCOMP_DISPLAY_FILE before
 // the game starts and again on every save of the Display page (by rename), as
 // key=value lines: width, height, mode (windowed, borderless, exclusive), fps
-// (a number or "game"), texture_skip, effects_off, idle. The window's first
+// (a number or "game"; above 30 the game's render interval is repaired, see
+// frame_rate.h), texture_skip, effects_off, idle. The window's first
 // size comes from Unity's own arguments; this applies the rest and any change
 // while the game runs. Effects and idle pacing are not applied here: on
 // Windows they come from Bunker's native modules, which this player lacks.
@@ -17,6 +18,8 @@
 #include <map>
 #include <string>
 #include <sys/stat.h>
+
+#include "frame_rate.h"
 
 namespace {
 using P = void *;
@@ -160,6 +163,7 @@ void applyLinuxDisplay() {
     if (current.valid && current.fps && target && setTarget) {
         if (vsync && setVsync && vsync()) setVsync(0);
         if (target()!=current.fps) setTarget(current.fps);
+        linux_frame_rate::apply(current.fps);
     }
     if (current.valid) applyFieldStep(current.fps);
 }
