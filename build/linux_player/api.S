@@ -2,6 +2,9 @@
 // Preserve SysV register contents at the boundary without reading absent C arguments.
 .text
 #define API(name, pc) .globl name ; .type name,@function ; name: ; mov $pc,%eax ; jmp .Linvoke ; .size name,.-name
+// GameAssembly exports its own il2cpp_gc_wbarrier_set_field (write_barrier.h);
+// the translated one stays reachable for threads the collector does not know yet.
+#define il2cpp_gc_wbarrier_set_field il2cpp_gc_wbarrier_set_field_translated
 #include "api.inc"
 .Linvoke:
     push %r9

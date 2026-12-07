@@ -1,5 +1,5 @@
 #!/bin/sh
-# The Linux player's controller and component-list tests, on Linux:
+# The Linux player's controller, component-list and bridge tests, on Linux:
 #   build/linux_player/tests/run.sh BUNKER
 # BUNKER is the pinned Bunker checkout (its controller_rules.c is part of the player).
 set -eu
@@ -12,3 +12,11 @@ g++ -std=c++17 -Wall -Wextra -I"$core" "$here/test_play_controller.cpp" "$out/ru
 "$out/test"
 g++ -std=c++17 -Wall -Wextra "$here/test_component_list.cpp" -o "$out/component_list"
 "$out/component_list"
+g++ -std=c++17 -Wall -Wextra -pthread "$here/test_write_barrier.cpp" -o "$out/write_barrier"
+"$out/write_barrier"
+g++ -std=c++17 -Wall -Wextra -pthread "$here/test_engine_slot.cpp" -o "$out/engine_slot"
+"$out/engine_slot"
+g++ -std=c++17 -Wall -Wextra "$here/test_metadata_leaves.cpp" -o "$out/metadata_leaves"
+"$out/metadata_leaves"
+g++ -std=c++17 -O2 -w -DADDRESS_SIZE_BITS=64 -I"$here/../../../third_party/remill-include" "$here/test_ui_vertex.cpp" -o "$out/ui_vertex"
+"$out/ui_vertex" && echo "PASS ui vertex: AddVert and AddQuad append as Unity UI does, falling back otherwise"

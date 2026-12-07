@@ -16,6 +16,9 @@
 #include "liveness.h"
 #include "asset_bundles.h"
 #include "component_list.h"
+#include "write_barrier.h"
+#include "engine_slot.h"
+#include "metadata_leaves.h"
 #include "desktop_input.h"
 #include "fastaes_native.h"
 #include "firebase_app.h"
@@ -38,6 +41,16 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
+// The Windows player's VertexHelper.AddVert and Image.AddQuad fast paths
+// (native_player/ui-vertex.h): on the main thread, once Unity UI has
+// initialised them, they append a vertex or a sliced sprite's quad to the
+// helper's lists directly. ui-vertex.h names the main thread as Windows does.
+namespace linux_ui {
+static std::atomic<uint64_t> mainThread{};
+static struct { operator uint64_t() const { return mainThread.load(std::memory_order_relaxed); } } owner;
+static uint64_t GetCurrentThreadId() { return uint64_t(gettid()); }
+#include "../native_player/ui-vertex.h"
+}
 std::function<void(State &)> bindUnityMethod(const char *, void *, unsigned assetPort,const std::filesystem::path &);
 void installLinuxOctoDownloads(const unsigned &portOffset);
 void installLinuxGamePages(BunkerViewLink &view,const unsigned &portOffset);
@@ -92,10 +105,12 @@ struct GuestThread {
             (config.inheritedMask && signals.Mask(token,2,&*config.inheritedMask,nullptr)))
             fail("could not register guest thread signals");
         roots=collector.attach(uintptr_t(stack)+guard,stackSize);
+        write_barrier::depth=&roots->depth;   // this thread is the collector's now
         std::lock_guard lock(registryLock);
         registry.emplace(pthread_self(),this);
     }
     ~GuestThread() {
+        if (write_barrier::depth==&roots->depth) write_barrier::depth=nullptr;
         collector.retire(roots);
         signals.DropThread(token);
         std::lock_guard lock(registryLock);
@@ -162,7 +177,7 @@ class Assembly {
     std::string dataDirectory;
     alignas(8) std::array<char, 3 * 152> standardStreams{};
     std::map<std::string, addr_t> imports;
-    struct EngineBinding { addr_t marker; void *native=nullptr; Callback call; };
+    struct EngineBinding { addr_t marker; void *native=nullptr; Callback call; EngineSlot<State> slot; };
     std::map<std::string,EngineBinding> engine;
     std::map<addr_t,EngineBinding *> byMarker;
     std::atomic<size_t> numBindings{0};
@@ -235,6 +250,7 @@ class Assembly {
             if (!slot.native) ++numBindings;
             if (!fn) --numBindings;
             slot.native=fn;
+            slot.slot.publish(slot.call);
         }
         return fn ? slot.marker : 0;
     }
@@ -284,14 +300,11 @@ public:
         };
         for (auto name:names) {
             auto &slot=engine[name];
-            slot.marker=bind([this,&slot,name](State &s){
-                Callback callback;
-                {
-                    std::lock_guard lock(engineLock);
-                    callback=slot.call;
-                }
+            // engine_slot.h: the binding published at registration, without a lock or copy.
+            slot.marker=bind([&slot,name](State &s){
+                auto *callback=slot.slot.get();
                 if (!callback) fail("unimplemented Unity internal call " + std::string(name));
-                callback(s);
+                (*callback)(s);
             });
             byMarker.emplace(slot.marker,&slot);
         }
@@ -323,6 +336,8 @@ public:
         });
         recomp::AddGuestOverride(0x84c33910,[](State &s){s.gpr.x0.qword=0;}); // GetExternalFilesDir
         recomp::AddGuestOverride(0x84c36d40,[](State &s){s.gpr.x0.qword=0;}); // IsExternalStorageWritable
+        recomp::AddGuestDirectEntry(linux_ui::ui_vertex::addVert,linux_ui::ui_vertex::append);
+        recomp::AddGuestDirectEntry(linux_ui::ui_vertex::addQuad,linux_ui::ui_vertex::appendQuad);
         recomp::PublishGuestOverrides();
         modules.SetProgramHeaderRunner([this](addr_t pc,addr_t info,uint64_t size,addr_t data){
             return int32_t(run(pc,{info,size,data}));
@@ -422,6 +437,18 @@ public:
         module.initializers.assign(initializers,initializers+initCount);
         modules.Add(std::move(module));
         if (!modules.Open("libil2cpp.so",RTLD_NOW)) fail("could not initialize original IL2CPP module");
+        // metadata_leaves.h: the exports that are one load (or ADD) and RET in the loaded image.
+        static constexpr uint32_t exports[] = {
+#define API(name, address) address,
+#include "api.inc"
+#undef API
+        };
+        for (auto pc:exports) {
+            metadata_leaves::Leaf leaf;
+            if (metadata_leaves::decode([](uint64_t address){ uint32_t word; recomp::ReadGuestMemory(&word,address,sizeof(word)); return word; },pc,leaf) &&
+                !leaves.add(leaf)) break;
+        }
+        std::fprintf(stderr,"Linux GameAssembly: %u IL2CPP metadata getters read directly\n",leaves.size());
         std::fprintf(stderr,"Linux GameAssembly: initialized %zu game constructors\n",initCount);
     }
     struct Invocation {
@@ -436,10 +463,12 @@ public:
     }
     uint64_t run(addr_t pc, const Args &args) {
         auto &thread=guestThread();
-        State state{};
+        // Unity calls into the game about a thousand times a frame (each script's
+        // Update among them): initialise the State once, from the caller's when
+        // there is one, rather than clearing it and then copying over it.
         auto previous = recomp::CurrentExecutionState();
-        if (previous) state = *previous;
-        else state.gpr.sp.qword = uintptr_t(thread.stack) + thread.guard + thread.stackSize;
+        State state = previous ? State(*previous) : State{};
+        if (!previous) state.gpr.sp.qword = uintptr_t(thread.stack) + thread.guard + thread.stackSize;
         state.sr.tpidr_el0.qword = uintptr_t(thread.tls.data());
         state.gpr.x30.qword = bunker::windows::GuestThreadReturnAddress();
         state.gpr.x0.qword=args[0]; state.gpr.x1.qword=args[1]; state.gpr.x2.qword=args[2];
@@ -448,27 +477,37 @@ public:
         runtime.Run(state,pc);
         return state.gpr.x0.qword;
     }
-    // The pinned Android il2cpp_gc_wbarrier_set_field is STR X2,[X1]; RET.
-    // Unity calls it for each reference it writes into a managed object or
-    // array, and a translated invocation costs many times the store. The
-    // calling thread is registered with the collector as for any other call,
-    // and the store keeps a guest store's reservation invalidation.
-    uint64_t store(const Args &args) {
-        Invocation invocation(guestThread().roots->depth);
-        recomp::WriteGuestMemory(args[1],&args[2],sizeof(addr_t));
-        return 0;
-    }
     ~Assembly() {
         if (firebase) firebase->CloseAfterManagedShutdown();
         threads.retireCurrent();
     }
+    metadata_leaves::Table leaves;
+    metadata_leaves::SubclassCache subclassChecks;
+    std::atomic<pthread_t> subclassOwner{};
+    static inline thread_local uint64_t checkedLeaves = 0;
     uint64_t call(uint32_t pc, Args args) {
         enum : uint32_t {
 #define API(name, address) name = address,
 #include "api.inc"
 #undef API
         };
-        if (pc == il2cpp_gc_wbarrier_set_field) return store(args);
+        if (auto *leaf=leaves.find(pc); leaf && args[0]) {
+            const auto value=metadata_leaves::read(*leaf,uintptr_t(args[0]));
+            const auto bit=uint64_t(1)<<leaf->index;
+            if (!(checkedLeaves & bit)) {
+                // Each thread's first read of each getter is checked against the original.
+                if (run(pc,args)!=value) fail("IL2CPP metadata getter differs from the original at "+std::to_string(pc));
+                checkedLeaves|=bit;
+            }
+            return value;
+        }
+        if (pc == il2cpp_class_is_subclass_of && pthread_equal(pthread_self(),subclassOwner.load(std::memory_order_relaxed)))
+            return subclassChecks.check(reinterpret_cast<const void *>(args[0]),reinterpret_cast<const void *>(args[1]),args[2]&0xff,
+                                        [&]{ return (run(pc,args)&0xff)!=0; });
+        if (pc == il2cpp_thread_detach || pc == il2cpp_shutdown) {
+            auto owner=pthread_self();
+            if (pthread_equal(owner,subclassOwner.load())) subclassOwner.store(pthread_t{});
+        }
         if (traceCalls && pc==il2cpp_runtime_invoke && args[0]) {
             bool first;
             {
@@ -510,6 +549,10 @@ public:
             std::fprintf(stderr,"Linux GameAssembly: entering original il2cpp_init with %zu Unity bindings\n",numBindings.load());
             auto result=run(pc,args);
             std::fprintf(stderr,"Linux GameAssembly: original il2cpp_init returned %#llx\n",(unsigned long long)result);
+            if (result & 0xff) {   // the domain's thread: the subclass cache's and ui-vertex.h's main thread
+                subclassChecks.clear(); subclassOwner.store(pthread_self());
+                linux_ui::mainThread.store(uint64_t(gettid()));
+            }
             return result;
         }
         return run(pc,args);
@@ -518,6 +561,24 @@ public:
 thread_local Assembly *Assembly::mapping = nullptr;
 }
 
+extern "C" uint64_t linux_il2cpp_invoke(uint32_t pc, const uint64_t *registers);
+// write_barrier.h: a registered thread stores directly, keeping a guest
+// store's reservation invalidation; another thread runs the translated export
+// once (api.S keeps it as il2cpp_gc_wbarrier_set_field_translated), which
+// registers the thread.
+extern "C" __attribute__((visibility("default"))) void il2cpp_gc_wbarrier_set_field(void *object, void **slot, void *value) {
+    write_barrier::set(object,slot,value,
+        [](void **target,void *reference){ recomp::WriteGuestMemory(reinterpret_cast<addr_t>(target),&reference,sizeof(reference)); },
+        [](void *owner,void **target,void *reference){
+            enum : uint32_t {
+#define API(name, address) name = address,
+#include "api.inc"
+#undef API
+            };
+            const uint64_t registers[6]={uintptr_t(owner),uintptr_t(target),uintptr_t(reference)};
+            linux_il2cpp_invoke(il2cpp_gc_wbarrier_set_field,registers);
+        });
+}
 extern "C" uint64_t linux_il2cpp_invoke(uint32_t pc, const uint64_t *registers) {
     static Assembly assembly;
     Args args{};
