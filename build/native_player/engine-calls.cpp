@@ -306,14 +306,13 @@ static void setAssetUrl(State &s,void *fn){
         s.gpr.x1.qword=reinterpret_cast<uintptr_t>(managedPath(url));
     }
     auto useFile=[&](const std::filesystem::path &path){
-        wchar_t converted[32768];DWORD count=32768;
-        if(FAILED(UrlCreateFromPathW(path.c_str(),converted,&count,0)))return;
-        std::wstring fileUrl(converted,count);
-        // Unity 2019's Windows file handler opens %20 as part of the filename.
-        // Restore spaces only after converting the native path to a file URL.
-        for(auto space=fileUrl.find(L"%20");space!=fileUrl.npos;space=fileUrl.find(L"%20",space+1)){
-            fileUrl.replace(space,3,1,L' ');
-        }
+        // Unity 2019's Windows file handler opens the URL's path as written: an
+        // escape such as %20 or %5B is taken as part of the file name. So the URL
+        // carries the path's own characters (a space, [ and ] are not escaped).
+        // UrlCreateFromPathW escaped them, and a folder named "Re[in]carnation"
+        // left the game waiting for its first file.
+        auto text=path.generic_wstring();
+        std::wstring fileUrl=text.compare(0,2,L"//")==0?L"file:"+text:L"file:///"+text;
         s.gpr.x1.qword=reinterpret_cast<uintptr_t>(managedPath(fileUrl));
     };
     auto jar=url.find(L"jar:file:");
