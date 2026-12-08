@@ -33,6 +33,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -80,6 +81,8 @@ func main() {
 	prepareOnly := flag.Bool("prepare", false, "prepare the game files, then stop")
 	fullscreen := flag.Bool("fullscreen", false, "start the native player in borderless fullscreen")
 	launcher := flag.Bool("launcher", false, "open Bunker before starting the game")
+	var hosting hostFlag
+	flag.Var(&hosting, "server", "serve the save to other devices on asset port 8080 (-server=PORT for another), without the game, until closed")
 	flag.Parse()
 	sound = !*silent
 	self, e := os.Executable()
@@ -87,9 +90,21 @@ func main() {
 		var installed installation
 		installed, e = playerInstallation(self)
 		if e == nil {
-			defer installed.close()
+			release := sync.OnceFunc(installed.close)
+			defer release()
 			if *exportSave != "" || *importSave != "" {
 				e = saves(installed.root, *exportSave, *importSave)
+			} else if hosting != "" && hosting != "false" {
+				if *assets == "" {
+					if e = recoverPendingImport(filepath.Join(installed.root, "data", "assets")); e == nil {
+						*assets = locateResources(installed.root, filepath.Dir(self))
+					}
+				}
+				if e == nil {
+					// A portable EXE's folder is held no longer, so the same EXE can play on this server.
+					release()
+					e = hostServer(installed.root, *assets, string(hosting))
+				}
 			} else {
 				e = run(installed.root, filepath.Dir(self), *assets, *fps, *render, *prepareOnly, *fullscreen, *launcher)
 			}
@@ -822,23 +837,8 @@ func servePods(root, pods, data, assets, token, url, state string, session *play
 	fail := func(text string) {
 		report(map[string]string{"error": text + " See pods.log in the data folder."})
 	}
-	// The master data as the player supplied it, which Pod Programs keeps to start changes from.
 	l := at(root)
-	master := filepath.Join(data, "original-master.bin.e")
-	if l.linux {
-		// The master data beside Play.sh is the patched one. Without the
-		// original, the Patcher asks for it.
-		if master = filepath.Join(root, "original-master.bin.e"); !regularFile(master) {
-			master = ""
-		}
-	} else {
-		if _, e := os.Stat(master); e != nil {
-			master = filepath.Join(root, masterName)
-		}
-		if _, e := os.Stat(master); e != nil {
-			master = filepath.Join(assets, "assets", "release", masterName)
-		}
-	}
+	master := originalMaster(root, data, assets)
 	if url == "" {
 		fail("The Bunker did not start: the server has no control endpoint.")
 		return func() {}
@@ -900,6 +900,26 @@ func servePods(root, pods, data, assets, token, url, state string, session *play
 		log.Close()
 		os.Remove(state)
 	}
+}
+
+// originalMaster is the master data as the player supplied it, which Pod Programs keeps to start changes from.
+func originalMaster(root, data, assets string) string {
+	master := filepath.Join(data, "original-master.bin.e")
+	if linuxPlayer {
+		// The master data beside Play.sh is the patched one. Without the
+		// original, the Patcher asks for it.
+		if master = filepath.Join(root, "original-master.bin.e"); !regularFile(master) {
+			master = ""
+		}
+	} else {
+		if _, e := os.Stat(master); e != nil {
+			master = filepath.Join(root, masterName)
+		}
+		if _, e := os.Stat(master); e != nil {
+			master = filepath.Join(assets, "assets", "release", masterName)
+		}
+	}
+	return master
 }
 
 // saves keeps or restores the player's save with the server's own commands

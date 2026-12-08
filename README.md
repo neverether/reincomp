@@ -121,11 +121,14 @@ account port 6865. Saved changes apply the next time Lunar Tear starts.
   the package. The Apple-silicon Mac build uses the same IPA.
 - **A server on another computer** — Enter its name or IP address as the
   **Server host** under **Server ports** (`serverHost` in `launcher.json`).
-  That computer runs Bunker's server for other devices, for example
-  `bunker-server -listen 0.0.0.0`, and Pod Programs beside it on port 8090 plus
-  the port offset. The launcher finds its ports: the asset port saved here, or
+  That computer runs Bunker's server for other devices and Pod Programs beside
+  it: on a reincomp installation, `"Nier Reincarnation.exe" -server` or
+  `./Play.sh --server` starts both with that installation's save and game
+  files, on the phones' asset port 8080 (`-server=PORT` or `--server PORT` for
+  another), lists the computer's names and addresses, and runs until its window
+  is closed or Ctrl+C. The launcher finds its ports: the asset port saved here, or
   else 8080 (the phones') or 38080, for that session; the saved port is kept.
-  Bunker's `docs/REMOTE.md` has both command lines.
+  Elsewhere, Bunker's `docs/REMOTE.md` has both command lines.
   This computer then starts no server and needs no game files: it passes the
   game, asset, account, Pod Programs and Archive ports on to that computer, so
   the save and Pod Programs are the server's. Display, Controller and the day changes are
