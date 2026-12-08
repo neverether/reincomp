@@ -20,7 +20,7 @@ extern "C" {
     X(runtime_class_init) X(field_static_get_value) X(field_static_set_value) X(gchandle_new_weakref) \
     X(gchandle_get_target) X(gchandle_free) X(class_get_parent) X(class_get_methods) X(method_get_name) \
     X(method_get_param_count) X(field_get_offset) X(array_new) X(method_get_object) X(method_get_from_reflection) \
-    X(string_chars) X(string_length) X(thread_attach) X(get_corlib)
+    X(string_chars) X(string_length) X(thread_attach) X(get_corlib) X(string_new)
 IL2CPP_NAMES(IL2CPP)
 #undef IL2CPP
 }
@@ -49,6 +49,11 @@ void *resolve(const char *name) {
         if (!std::strcmp(e.name,name)) return reinterpret_cast<void *>(e.entry);
     return nullptr;
 }
+}
+
+// The same API for the Bunker modules outside this file (bunker_events.cpp's roulette).
+void *linuxBunkerResolve(const char *name) { return resolve(name); }
+namespace {
 void state(play_controller::CoreState *out) {
     PadState s{};
     bunker_pad_state(&s);

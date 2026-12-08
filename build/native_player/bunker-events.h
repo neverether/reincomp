@@ -1,5 +1,11 @@
 // Global 3.7.1 story and menu hooks. The roulette and Guerrilla hooks follow
 // Bunker's display_patch.c and guerrilla_unlock.c.
+// Shared by both players. The includer supplies what differs: threads->Run
+// (a call into the game), modules->Symbol(handle, name) (an IL2CPP export),
+// owner and GetCurrentThreadId (Unity's main thread), GetTickCount64 (a
+// millisecond clock) and field_metadata::read; the Linux player's layer is
+// build/linux_player/bunker_events.cpp, and off Windows also
+// showBunkerRoulette(object, method).
 #include "unity-object.h"
 
 namespace bunker_events {
@@ -231,10 +237,15 @@ static Memory *actorCollider(State &s,addr_t pc,Memory *memory){
     return sub_830ce360(s,pc,memory);
 }
 
-static Memory *showRoulette(State &s,addr_t pc,Memory *memory){
+#ifdef _WIN32
+static bool showBunkerRoulette(void *object,void *method){
     using Show=bool(*)(void *,void *);
     static auto show=reinterpret_cast<Show>(GetProcAddress(GetModuleHandleW(L"GameAssembly.dll"),"BunkerShowRoulette"));
-    if(!show || !show(reinterpret_cast<void *>(s.gpr.x0.qword),reinterpret_cast<void *>(s.gpr.x1.qword)))
+    return show && show(object,method);
+}
+#endif
+static Memory *showRoulette(State &s,addr_t pc,Memory *memory){
+    if(!showBunkerRoulette(reinterpret_cast<void *>(s.gpr.x0.qword),reinterpret_cast<void *>(s.gpr.x1.qword)))
         return sub_83291fb4(s,pc,memory);
     s.gpr.pc.qword=s.gpr.x30.qword;
     return memory;
@@ -273,8 +284,8 @@ struct WeakObject {
         return id?threads->Run(target,{id}):0;
     }
 };
-struct Crossing {WeakObject zone,collider; ULONGLONG time=0;};
-struct Fallback {WeakObject conductor; ULONGLONG since=0;};
+struct Crossing {WeakObject zone,collider; uint64_t time=0;};
+struct Fallback {WeakObject conductor; uint64_t since=0;};
 static Crossing crossings[32];
 static Fallback fallbacks[8];
 static size_t nextCrossing=0,activeFallbacks=0;
@@ -340,24 +351,33 @@ static void updateStay(State &s){
         }
     }
 }
+// The adaptations, each an entry that runs in place of the method or a probe
+// run before it. Both players install this list.
+struct Adaptation {addr_t address; const char *name; recomp::Entry entry; void (*probe)(State &);};
+static constexpr Adaptation adaptations[]={
+    {0x8281dbe0,"resumePicturebookForceIdle",resumePicturebookForceIdle,nullptr},
+    {0x827c6f24,"resumeWaitTap",resumeWaitTap,nullptr},
+    {0x827c5cb8,"resumeVerticalTabEntry",resumeVerticalTabEntry,nullptr},
+    {0x827c5d48,"resumeWorldMapNotificationHide",resumeWorldMapNotificationHide,nullptr},
+    {0x827c5d6c,"resumeWorldMapNotificationShow",resumeWorldMapNotificationShow,nullptr},
+    {0x82b229ec,"selectOrganizationListContent",selectOrganizationListContent,nullptr},
+    {0x8281ef90,"resumeRandomAnimationTrigger",resumeRandomAnimationTrigger,nullptr},
+    {0x8281efb4,"resumeRandomAnimationWait",resumeRandomAnimationWait,nullptr},
+    {0x82788d88,"resumeHudAnimation",resumeHudAnimation,nullptr},
+    {0x82821fcc,"resumeBattleEventSequence",resumeBattleEventSequence,nullptr},
+    {0x830ce360,"actorCollider",actorCollider,nullptr},
+    {0x8532e408,"setMarkerAnimatorBool",setMarkerAnimatorBool,nullptr},
+    {0x835bc388,"finishWaypointMovement",finishWaypointMovement,nullptr},
+    {0x83291fb4,"showRoulette",showRoulette,nullptr},
+    {0x82b01eb0,"showTimetable",showTimetable,nullptr},
+    {0x8363082c,"entered",nullptr,entered},
+    {0x83a0ecf8,"changingState",nullptr,changingState},
+    {0x83a05c64,"updateStay",nullptr,updateStay},
+};
 static void install(){
-    recomp::AddGuestDirectEntry(0x8281dbe0,resumePicturebookForceIdle);
-    recomp::AddGuestDirectEntry(0x827c6f24,resumeWaitTap);
-    recomp::AddGuestDirectEntry(0x827c5cb8,resumeVerticalTabEntry);
-    recomp::AddGuestDirectEntry(0x827c5d48,resumeWorldMapNotificationHide);
-    recomp::AddGuestDirectEntry(0x827c5d6c,resumeWorldMapNotificationShow);
-    recomp::AddGuestDirectEntry(0x82b229ec,selectOrganizationListContent);
-    recomp::AddGuestDirectEntry(0x8281ef90,resumeRandomAnimationTrigger);
-    recomp::AddGuestDirectEntry(0x8281efb4,resumeRandomAnimationWait);
-    recomp::AddGuestDirectEntry(0x82788d88,resumeHudAnimation);
-    recomp::AddGuestDirectEntry(0x82821fcc,resumeBattleEventSequence);
-    recomp::AddGuestDirectEntry(0x830ce360,actorCollider);
-    recomp::AddGuestDirectEntry(0x8532e408,setMarkerAnimatorBool);
-    recomp::AddGuestDirectEntry(0x835bc388,finishWaypointMovement);
-    recomp::AddGuestDirectEntry(0x83291fb4,showRoulette);
-    recomp::AddGuestDirectEntry(0x82b01eb0,showTimetable);
-    recomp::AddGuestProbe(0x8363082c,entered);
-    recomp::AddGuestProbe(0x83a0ecf8,changingState);
-    recomp::AddGuestProbe(0x83a05c64,updateStay);
+    for(const auto &a:adaptations){
+        if(a.entry)recomp::AddGuestDirectEntry(a.address,a.entry);
+        else recomp::AddGuestProbe(a.address,a.probe);
+    }
 }
 }

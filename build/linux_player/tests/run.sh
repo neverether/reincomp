@@ -22,6 +22,9 @@ g++ -std=c++17 -O2 -w -DADDRESS_SIZE_BITS=64 -I"$here/../../../third_party/remil
 "$out/ui_vertex" && echo "PASS ui vertex: AddVert and AddQuad append as Unity UI does, falling back otherwise"
 g++ -std=c++17 -O2 -w -DADDRESS_SIZE_BITS=64 -I"$here/../../../third_party/remill-include" "$here/test_frame_rate.cpp" -o "$out/frame_rate"
 "$out/frame_rate"
+g++ -std=c++17 -O2 -w -DADDRESS_SIZE_BITS=64 -I"$here/../../../third_party/remill-include" -I"$here/../../../runtime" -I"$core" \
+    "$here/test_bunker_events.cpp" "$here/../bunker_events.cpp" -o "$out/bunker_events"
+"$out/bunker_events" 2>/dev/null
 # Bunker's game-code fixes in the library the lift reads (needs the Global libil2cpp.so).
 if [ -n "${REINCOMP_TEST_IL2CPP:-}" ]; then
     REINCOMP_TEST_BUNKER=$1 python3 "$here/test_bunker_library_patches.py"

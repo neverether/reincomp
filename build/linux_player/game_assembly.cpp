@@ -25,6 +25,7 @@
 #include "server_profile.h"
 #include "grpc_native_service.h"
 #include "native_gc.h"
+#include "bunker_events.h"
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -145,6 +146,7 @@ class Assembly {
     bunker::windows::SignalHost signals;
     bunker::windows::Semaphores semaphores{signals};
     bunker::windows::ModuleRegistry modules{[this](addr_t pc){ run(pc,{}); }};
+    addr_t il2cppHandle=0; // the original IL2CPP library, for its exports by name
     linux_gc::Jumps jumps{[] {
         addr_t base; size_t size;
         auto id=pthread_self();
@@ -342,6 +344,9 @@ public:
         recomp::AddGuestOverride(0x84c36d40,[](State &s){s.gpr.x0.qword=0;}); // IsExternalStorageWritable
         recomp::AddGuestDirectEntry(linux_ui::ui_vertex::addVert,linux_ui::ui_vertex::append);
         recomp::AddGuestDirectEntry(linux_ui::ui_vertex::addQuad,linux_ui::ui_vertex::appendQuad);
+        // The Windows player's story and menu adaptations (native_player/bunker-events.h).
+        linux_events::install([this](addr_t pc,const std::vector<addr_t> &args){return runCallback(pc,args);},
+                              [this](const char *name){return modules.Symbol(il2cppHandle,name);},linux_ui::mainThread);
         recomp::PublishGuestOverrides();
         modules.SetProgramHeaderRunner([this](addr_t pc,addr_t info,uint64_t size,addr_t data){
             return int32_t(run(pc,{info,size,data}));
@@ -440,7 +445,7 @@ public:
         auto initializers = reinterpret_cast<const addr_t *>(image.base + initOffset);
         module.initializers.assign(initializers,initializers+initCount);
         modules.Add(std::move(module));
-        if (!modules.Open("libil2cpp.so",RTLD_NOW)) fail("could not initialize original IL2CPP module");
+        if (!(il2cppHandle=modules.Open("libil2cpp.so",RTLD_NOW))) fail("could not initialize original IL2CPP module");
         // metadata_leaves.h: the exports that are one load (or ADD) and RET in the loaded image.
         static constexpr uint32_t exports[] = {
 #define API(name, address) address,
