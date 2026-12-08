@@ -377,3 +377,50 @@ func TestLinuxServerOnThisComputer(t *testing.T) {
 		t.Fatalf("export-save: HTTP %d %q", resp.StatusCode, body)
 	}
 }
+
+func TestServerTitle(t *testing.T) {
+	asked, values, done := make(chan struct{}), make(chan string), make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case asked <- struct{}{}:
+			select {
+			case v := <-values:
+				w.Write([]byte(`{"platform":"windows","title":` + v + `}`))
+			case <-done:
+			}
+		case <-done:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	defer close(done)
+	marker := filepath.Join(t.TempDir(), "server", "title.now")
+	stop := make(chan struct{})
+	defer close(stop)
+	go watchTitle("127.0.0.1", server.Listener.Addr().(*net.TCPAddr).Port, marker, time.Millisecond, stop)
+	// A value has been acted on once the next one is asked for.
+	steps := []struct {
+		value  string
+		marked bool
+	}{
+		{"1765000000000", false}, // the first value read is only noted
+		{"1765000000000", false}, // the same value
+		{"1765000000002", true},  // a change in Pod Programs: back to the title screen
+		{"0", false},             // the server restarted
+		{"1765000000001", true},
+		{"x", false}, // a read that does not parse changes nothing
+		{"1765000000001", false},
+	}
+	for i, step := range append(steps, steps[0]) {
+		<-asked
+		if i > 0 {
+			_, err := os.Stat(marker)
+			if (err == nil) != steps[i-1].marked {
+				t.Fatalf("after %s: marker %v", steps[i-1].value, err)
+			}
+			os.Remove(marker)
+		}
+		values <- step.value
+	}
+	<-asked // the last one is acted on before the folder goes
+}

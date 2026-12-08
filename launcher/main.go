@@ -484,6 +484,12 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 		if err := syncServerSettings(data, host, assetPort, l.linux); err != nil {
 			fmt.Fprintf(log, "Display and Controller from the Bunker server: %v. The last ones are used.\n", err)
 		}
+		// A server on this computer started with -server writes the marker itself, in this save folder.
+		if !here && !l.linux {
+			stop := make(chan struct{})
+			defer close(stop)
+			go watchTitle(host, assetPort, filepath.Join(l.serverData(), "title.now"), 2*time.Second, stop)
+		}
 	}
 
 	var octoLibrary string

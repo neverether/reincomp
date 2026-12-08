@@ -131,7 +131,8 @@ account port 6865. Saved changes apply the next time Lunar Tear starts.
   Elsewhere, Bunker's `docs/REMOTE.md` has both command lines.
   This computer then starts no server and needs no game files: it passes the
   game, asset, account, Pod Programs and Archive ports on to that computer, so
-  the save and Pod Programs are the server's. Display, Controller and the day changes are
+  the save and Pod Programs are the server's; on Windows a change there sends
+  the game back to its title screen within seconds. Display, Controller and the day changes are
   fetched before each Play and kept apart from this computer's own; on Linux
   the day changes do nothing. Save import and export are done on the server.
   The traffic is plain HTTP and gRPC, so use it on your own network or VPN.

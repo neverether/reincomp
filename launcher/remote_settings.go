@@ -5,7 +5,8 @@ package main
 //
 //	GET /bunker/settings/<windows|linux>
 //	200 {"platform": "<windows|linux>", "display": "<display.conf>" or null,
-//	     "controller": "<controller.conf>" or null, "clientDays": <count>}
+//	     "controller": "<controller.conf>" or null, "clientDays": <count>,
+//	     "title": <0, or when the server last sent the game to its title screen>}
 //
 // They are kept in data/remote/pods, so this computer's own stay as they are.
 
@@ -70,6 +71,7 @@ type serverSettings struct {
 	Platform            string
 	Display, Controller *string
 	ClientDays          int64
+	Title               int64
 }
 
 // fetchServerSettings asks the server at host for this platform's settings.
@@ -113,6 +115,28 @@ func findServer(host string, saved int, linux bool) (int, bool) {
 		}
 	}
 	return 0, false
+}
+
+// watchTitle sends the Windows player back to its title screen after a change
+// in the server's Pod Programs, as Lunar Tear does on this computer: it reads
+// "title" in the server's settings every interval, and a value other than 0
+// and the last one read (the first is only noted) writes the marker the player
+// looks for. It stops when stop is closed.
+func watchTitle(host string, assetPort int, marker string, interval time.Duration, stop <-chan struct{}) {
+	last, seen := int64(0), false
+	for {
+		if settings, err := fetchServerSettings(host, assetPort, "windows"); err == nil {
+			if seen && settings.Title != last && settings.Title != 0 && os.MkdirAll(filepath.Dir(marker), 0o700) == nil {
+				os.WriteFile(marker, nil, 0o600)
+			}
+			last, seen = settings.Title, true
+		}
+		select {
+		case <-stop:
+			return
+		case <-time.After(interval):
+		}
+	}
 }
 
 // replaceFile writes TEXT to PATH through a temporary file, or removes PATH when TEXT is nil.
