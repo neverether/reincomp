@@ -25,6 +25,7 @@
 #include "server_profile.h"
 #include "grpc_native_service.h"
 #include "native_gc.h"
+#include "standard_streams.h"
 #include "bunker_events.h"
 #include <algorithm>
 #include <array>
@@ -210,6 +211,22 @@ class Assembly {
     }
     addr_t resolve(const std::string &name) {
         if (name == "__sF") return uintptr_t(standardStreams.data());
+        // stdout and stderr (standard_streams.h): libc++abi's abort_message writes
+        // its "terminating ..." line with vfprintf and fputc before it aborts.
+        if (name == "fputc" || name == "putc" || name == "fwrite" || name == "fflush") {
+            auto [slot,added]=imports.try_emplace(name);
+            if (added) {
+                const standard_streams::Calls calls{uintptr_t(standardStreams.data()),[](int err){linux_files::guestErrno=err;}};
+                if (name == "fwrite")
+                    slot->second=bind(recomp::MakeBridge<uint64_t(const void *,uint64_t,uint64_t,addr_t)>(
+                        [calls](const void *data,uint64_t size,uint64_t count,addr_t stream){return uint64_t(calls.fwrite(data,size,count,stream));}));
+                else if (name == "fflush")
+                    slot->second=bind(recomp::MakeBridge<int32_t(addr_t)>([calls](addr_t stream){return int32_t(calls.fflush(stream));}));
+                else
+                    slot->second=bind(recomp::MakeBridge<int32_t(int32_t,addr_t)>([calls](int32_t c,addr_t stream){return int32_t(calls.fputc(c,stream));}));
+            }
+            return slot->second;
+        }
         if (name == "pthread_kill") {
             auto [slot,added]=imports.try_emplace(name);
             if (added) slot->second=bind(recomp::MakeBridge<int(pthread_t,int)>([this](auto target,int signal){
@@ -354,6 +371,11 @@ public:
         modules.Install(runtime);
         libc.SetErrorSink([](int err){linux_files::guestErrno=err;});
         logging.SetErrorSink([](int err){linux_files::guestErrno=err;});
+        // fprintf and vfprintf to __sF's stdout and stderr.
+        logging.SetStream([base=uintptr_t(standardStreams.data())](addr_t stream,std::string_view text)->uint64_t {
+            const int fd=standard_streams::descriptor(base,stream);
+            return fd<0 ? 0 : standard_streams::write(fd,text);
+        });
         signals.SetErrorSink([](int err){linux_files::guestErrno=err;});
         semaphores.SetErrorSink([](int err){linux_files::guestErrno=err;});
         auto current=[] {return GuestThread::tokenFor(pthread_self());};
