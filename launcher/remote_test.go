@@ -91,7 +91,10 @@ func TestLinuxRemotePlay(t *testing.T) {
 		}
 	}))
 	write(t, filepath.Join(l.data, "pods", "display.conf"), "fps=30\n", 0644)
-	t.Setenv("REINCOMP_BUNKER_PORT_OFFSET", strconv.Itoa(offset))
+	// The saved port is not the server's: it is found on a well-known one, for this session.
+	t.Setenv("REINCOMP_BUNKER_PORT_OFFSET", strconv.Itoa(offset+1))
+	wellKnownAssetPorts = []int{baseAssetPort + offset}
+	t.Cleanup(func() { wellKnownAssetPorts = nil })
 	write(t, filepath.Join(l.data, "launcher.json"), `{"serverHost":"127.0.0.2"}`, 0600)
 	write(t, filepath.Join(root, masterName), "master", 0644)
 	write(t, filepath.Join(l.pods, "app", "desktop_runtime.py"), "", 0644)
@@ -100,7 +103,7 @@ func TestLinuxRemotePlay(t *testing.T) {
 	write(t, l.window, "#!/bin/sh\nprintf 'window\\t77\\n'\ncat >/dev/null\n", 0755)
 	t.Setenv("DISPLAY", ":77")
 	write(t, filepath.Join(l.data, "player-"+filepath.Base(runtimeDir), "Reincarnation.x86_64"),
-		"#!/bin/sh\necho \"$REINCOMP_CONTROLLER_CONF\" > \"$REINCOMP_INSTALL_ROOT/player-conf\"\ncp \"$REINCOMP_VIEW_STATE\" \"$REINCOMP_INSTALL_ROOT/view-seen\"\n", 0755)
+		"#!/bin/sh\necho \"$REINCOMP_BUNKER_PORT_OFFSET\" > \"$REINCOMP_INSTALL_ROOT/player-offset\"\necho \"$REINCOMP_CONTROLLER_CONF\" > \"$REINCOMP_INSTALL_ROOT/player-conf\"\ncp \"$REINCOMP_VIEW_STATE\" \"$REINCOMP_INSTALL_ROOT/view-seen\"\n", 0755)
 	t.Chdir(root)
 	if err := runLinux(root, linuxOptions{noLauncher: true}); err != nil {
 		t.Fatal(err)
@@ -119,6 +122,9 @@ func TestLinuxRemotePlay(t *testing.T) {
 	var seen map[string]string
 	if json.Unmarshal([]byte(read("view-seen")), &seen) != nil || seen["url"] != "http://127.0.0.1:"+strconv.Itoa(8090+offset) || seen["token"] == "" {
 		t.Fatalf("bunker-view.json = %s", read("view-seen"))
+	}
+	if got := read("player-offset"); got != strconv.Itoa(offset) {
+		t.Fatalf("the player's port offset = %q", got)
 	}
 	// The server's Display and Controller are kept apart from this computer's.
 	remote := filepath.Join(l.data, "remote", "pods")
@@ -255,5 +261,42 @@ func TestServerClientDays(t *testing.T) {
 		if (err != nil) != tc.fails || (marked == nil) != tc.marked || string(got) != tc.display {
 			t.Fatalf("%s %s: error %v, reset %v, display %q", tc.host, tc.answer, err, marked == nil, got)
 		}
+	}
+}
+
+// settingsServer answers the settings route as a Bunker server for other devices does, on l.
+func settingsServer(l net.Listener) {
+	go http.Serve(l, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if platform, ok := strings.CutPrefix(r.URL.Path, "/bunker/settings/"); ok {
+			w.Write([]byte(`{"platform":"` + platform + `"}`))
+		} else {
+			http.NotFound(w, r)
+		}
+	}))
+}
+
+func TestFindServer(t *testing.T) {
+	saved := listenRemote(t)
+	settingsServer(saved)
+	port := saved.Addr().(*net.TCPAddr).Port
+	if got, ok := findServer("127.0.0.2", port, false); !ok || got != port {
+		t.Fatalf("saved port: %d %v", got, ok)
+	}
+	// A server without the settings route is not one for other devices.
+	other := listenRemote(t)
+	go http.Serve(other, http.NotFoundHandler())
+	closed := listenRemote(t)
+	closedPort := closed.Addr().(*net.TCPAddr).Port
+	closed.Close()
+	if got, ok := findServer("127.0.0.2", other.Addr().(*net.TCPAddr).Port, true); ok {
+		t.Fatalf("a server without the route: %d", got)
+	}
+	// The Windows default is found when the saved port has none.
+	windows := listenRemote(t)
+	settingsServer(windows)
+	wellKnownAssetPorts = []int{closedPort, windows.Addr().(*net.TCPAddr).Port}
+	t.Cleanup(func() { wellKnownAssetPorts = nil })
+	if got, ok := findServer("127.0.0.2", closedPort, false); !ok || got != wellKnownAssetPorts[1] {
+		t.Fatalf("well-known port: %d %v", got, ok)
 	}
 }

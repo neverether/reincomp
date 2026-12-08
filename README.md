@@ -120,10 +120,11 @@ account port 6865. Saved changes apply the next time Lunar Tear starts.
   that value. Changing ports on an installed mobile copy requires rebuilding
   the package. The Apple-silicon Mac build uses the same IPA.
 - **A server on another computer** — Enter its name or IP address as the
-  **Server host** under **Server ports** (`serverHost` in `launcher.json`), with
-  the asset port it uses. That computer runs Bunker's server for other devices
-  with the same port offset, for example `bunker-server -listen 0.0.0.0`, and
-  Pod Programs beside it on port 8090 plus the offset.
+  **Server host** under **Server ports** (`serverHost` in `launcher.json`).
+  That computer runs Bunker's server for other devices, for example
+  `bunker-server -listen 0.0.0.0`, and Pod Programs beside it on port 8090 plus
+  the port offset. The launcher finds its ports: the asset port saved here, or
+  else 8080 (the phones') or 38080, for that session; the saved port is kept.
   Bunker's `docs/REMOTE.md` has both command lines.
   This computer then starts no server and needs no game files: it passes the
   game, asset, account, Pod Programs and Archive ports on to that computer, so

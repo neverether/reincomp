@@ -36,25 +36,9 @@ func syncServerSettings(data, host string, assetPort int, linux bool) error {
 	if linux {
 		platform = "linux"
 	}
-	client := http.Client{Timeout: 5 * time.Second}
-	resp, err := client.Get("http://" + net.JoinHostPort(host, strconv.Itoa(assetPort)) + "/bunker/settings/" + platform)
+	settings, err := fetchServerSettings(host, assetPort, platform)
 	if err != nil {
 		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("the server answered %s", resp.Status)
-	}
-	var settings struct {
-		Platform            string
-		Display, Controller *string
-		ClientDays          int64
-	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&settings); err != nil {
-		return err
-	}
-	if settings.Platform != platform {
-		return fmt.Errorf("the server answered for %q", settings.Platform)
 	}
 	pods := filepath.Join(remoteData(data), "pods")
 	if err := os.MkdirAll(pods, 0o700); err != nil {
@@ -80,6 +64,55 @@ func syncServerSettings(data, host string, assetPort int, linux bool) error {
 		}
 	}
 	return replaceFile(seen, &days)
+}
+
+type serverSettings struct {
+	Platform            string
+	Display, Controller *string
+	ClientDays          int64
+}
+
+// fetchServerSettings asks the server at host for this platform's settings.
+// Only a Bunker server for other devices (bunker-server -listen) has them.
+func fetchServerSettings(host string, assetPort int, platform string) (serverSettings, error) {
+	var settings serverSettings
+	client := http.Client{Timeout: 5 * time.Second}
+	resp, err := client.Get("http://" + net.JoinHostPort(host, strconv.Itoa(assetPort)) + "/bunker/settings/" + platform)
+	if err != nil {
+		return settings, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return settings, fmt.Errorf("the server answered %s", resp.Status)
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&settings); err != nil {
+		return settings, err
+	}
+	if settings.Platform != platform {
+		return settings, fmt.Errorf("the server answered for %q", settings.Platform)
+	}
+	return settings, nil
+}
+
+// The asset ports a Bunker server for other devices is looked for on besides the
+// saved one: the phones' (8080) and the Windows launcher's (38080).
+var wellKnownAssetPorts = []int{baseAssetPort, defaultWindowsAssetPort}
+
+// findServer returns the asset port of a Bunker server for other devices at host.
+func findServer(host string, saved int, linux bool) (int, bool) {
+	platform := "windows"
+	if linux {
+		platform = "linux"
+	}
+	for i, port := range append([]int{saved}, wellKnownAssetPorts...) {
+		if i > 0 && port == saved {
+			continue
+		}
+		if _, err := fetchServerSettings(host, port, platform); err == nil {
+			return port, true
+		}
+	}
+	return 0, false
 }
 
 // replaceFile writes TEXT to PATH through a temporary file, or removes PATH when TEXT is nil.

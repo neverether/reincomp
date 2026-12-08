@@ -18,6 +18,7 @@ import (
 // The other tests describe the Windows folder on any host.
 func TestMain(m *testing.M) {
 	linuxPlayer = false
+	wellKnownAssetPorts = nil // a Bunker server running here is not the tests'
 	os.Exit(m.Run())
 }
 

@@ -296,6 +296,12 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 		}
 		assetPort = baseAssetPort + offset
 	}
+	if host != "" {
+		// Its ports are the ones it answers on, for this session.
+		if port, ok := findServer(host, assetPort, l.linux); ok {
+			assetPort = port
+		}
+	}
 	portOffset := strconv.Itoa(assetPort - baseAssetPort)
 	log, e := os.Create(filepath.Join(data, "server.log"))
 	if e != nil {
