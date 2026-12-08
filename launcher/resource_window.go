@@ -566,9 +566,18 @@ func startLauncher(root, server, assets, master, dump string, ready, inGameOnly 
 					http.Error(out, "Close and reopen the launcher to change files while Lunar Tear is stopped.", 409)
 					return
 				}
-				if host := readLauncherPreferences(l.data).ServerHost; host != "" && (action == "import-save" || action == "export-save") {
-					http.Error(out, "The save is on the Bunker server at "+host+".", 409)
-					return
+				if action == "import-save" || action == "export-save" {
+					p := readLauncherPreferences(l.data)
+					host := p.ServerHost
+					if host == "" {
+						if _, ok := findServer("127.0.0.1", p.AssetPort, l.linux); ok {
+							host = "127.0.0.1" // a Bunker server for other devices on this computer
+						}
+					}
+					if host != "" {
+						http.Error(out, "The save is on the Bunker server at "+host+".", 409)
+						return
+					}
 				}
 				if action == "export-save" && !regularFile(save) {
 					http.Error(out, "There is no save to export yet.", 409)

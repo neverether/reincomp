@@ -16,6 +16,7 @@ package main
 import (
 	"archive/zip"
 	"bufio"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -266,6 +267,26 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 	if desktop { // as the asset port, for the desktop players
 		host = readLauncherPreferences(data).ServerHost
 	}
+	assetPort := defaultWindowsAssetPort
+	if desktop {
+		assetPort = readLauncherPreferences(data).AssetPort
+	}
+	if override, ok := os.LookupEnv("REINCOMP_BUNKER_PORT_OFFSET"); ok && l.linux {
+		offset, err := strconv.Atoi(override)
+		if err != nil || !validAssetPort(baseAssetPort+offset) {
+			return errors.New("Invalid Bunker port offset")
+		}
+		assetPort = baseAssetPort + offset
+	}
+	// Its ports are the ones it answers on, for this session. Without a host, a Bunker
+	// server for other devices already running on this computer is played on.
+	if desktop {
+		probe := cmp.Or(host, "127.0.0.1")
+		if port, ok := findServer(probe, assetPort, l.linux); ok {
+			host, assetPort = probe, port
+		}
+	}
+	here := host == "127.0.0.1" // no forwarder: its ports are this computer's
 	if host == "" {
 		if err := installBundledNotices(root, assets); err != nil {
 			return err
@@ -285,23 +306,6 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 	}
 
 	fmt.Println("Starting the server...")
-	assetPort := defaultWindowsAssetPort
-	if desktop {
-		assetPort = readLauncherPreferences(data).AssetPort
-	}
-	if override, ok := os.LookupEnv("REINCOMP_BUNKER_PORT_OFFSET"); ok && l.linux {
-		offset, err := strconv.Atoi(override)
-		if err != nil || !validAssetPort(baseAssetPort+offset) {
-			return errors.New("Invalid Bunker port offset")
-		}
-		assetPort = baseAssetPort + offset
-	}
-	if host != "" {
-		// Its ports are the ones it answers on, for this session.
-		if port, ok := findServer(host, assetPort, l.linux); ok {
-			assetPort = port
-		}
-	}
 	portOffset := strconv.Itoa(assetPort - baseAssetPort)
 	log, e := os.Create(filepath.Join(data, "server.log"))
 	if e != nil {
@@ -324,12 +328,14 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 			return err
 		}
 		// The players reach it on this computer's ports, as they would this computer's server.
-		stop, err := forwardPorts(host, remotePorts(assetPort))
-		if err != nil {
-			fmt.Fprintln(log, err)
-			return err
+		if !here {
+			stop, err := forwardPorts(host, remotePorts(assetPort))
+			if err != nil {
+				fmt.Fprintln(log, err)
+				return err
+			}
+			defer stop()
 		}
-		defer stop()
 		if setup != nil {
 			setup.mu.Lock()
 			setup.checkHost, setup.checkPort = host, assetPort

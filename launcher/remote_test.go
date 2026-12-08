@@ -300,3 +300,80 @@ func TestFindServer(t *testing.T) {
 		t.Fatalf("well-known port: %d %v", got, ok)
 	}
 }
+
+func TestLinuxServerOnThisComputer(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell stand-ins")
+	}
+	root, runtimeDir := linuxInstall(t)
+	l := at(root)
+	// A Bunker server for other devices, already running here at an asset port and its game port.
+	var asset net.Listener
+	for range 20 {
+		a, err := net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if game, err := net.Listen("tcp4", "127.0.0.1:"+strconv.Itoa(a.Addr().(*net.TCPAddr).Port-77)); err == nil {
+			t.Cleanup(func() { game.Close() })
+			asset = a
+			break
+		}
+		a.Close()
+	}
+	if asset == nil {
+		t.Skip("no free game port")
+	}
+	t.Cleanup(func() { asset.Close() })
+	settingsServer(asset)
+	offset := asset.Addr().(*net.TCPAddr).Port - baseAssetPort
+	t.Setenv("REINCOMP_BUNKER_PORT_OFFSET", strconv.Itoa(offset))
+	library(t, l.assets)
+	write(t, filepath.Join(l.assets, "assets", "release", masterName), "master", 0644)
+	write(t, filepath.Join(root, masterName), "master", 0644)
+	write(t, filepath.Join(root, "notices.zip"), "notice pack", 0644)
+	write(t, filepath.Join(l.pods, "app", "desktop_runtime.py"), "", 0644)
+	write(t, l.server, "#!/bin/sh\ntouch '"+root+"/server-started'\n", 0755)
+	write(t, l.python, "#!/bin/sh\ntouch '"+root+"/pods-started'\n", 0755)
+	write(t, l.window, "#!/bin/sh\nprintf 'window\\t77\\n'\ncat >/dev/null\n", 0755)
+	t.Setenv("DISPLAY", ":77")
+	write(t, filepath.Join(l.data, "player-"+filepath.Base(runtimeDir), "Reincarnation.x86_64"),
+		"#!/bin/sh\ncp \"$REINCOMP_VIEW_STATE\" \"$REINCOMP_INSTALL_ROOT/view-seen\"\n", 0755)
+	t.Chdir(root)
+	if err := runLinux(root, linuxOptions{noLauncher: true}); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"server-started", "pods-started"} {
+		if _, err := os.Stat(filepath.Join(root, name)); err == nil {
+			t.Fatalf("%s on this computer", name)
+		}
+	}
+	if log, _ := os.ReadFile(filepath.Join(l.data, "server.log")); !strings.Contains(string(log), "server at 127.0.0.1") {
+		t.Fatalf("server.log = %q", log)
+	}
+	var seen map[string]string
+	if b, _ := os.ReadFile(filepath.Join(root, "view-seen")); json.Unmarshal(b, &seen) != nil || seen["url"] != "http://127.0.0.1:"+strconv.Itoa(8090+offset) {
+		t.Fatalf("bunker-view.json = %s", b)
+	}
+	// Its save is not this launcher's to import or export.
+	write(t, filepath.Join(l.data, "launcher.json"), `{"theme":"dark","assetPort":`+strconv.Itoa(asset.Addr().(*net.TCPAddr).Port)+`}`, 0600)
+	menu, err := startLauncher(root, "", root, filepath.Join(root, masterName), "", true, true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(menu.close)
+	menu.mu.Lock()
+	menu.deployed, menu.services = false, false
+	menu.mu.Unlock()
+	req, _ := http.NewRequest(http.MethodPost, menu.homeURL+"export-save", nil)
+	req.Header.Set("Origin", "http://"+req.URL.Host)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusConflict || !strings.Contains(string(body), "127.0.0.1") {
+		t.Fatalf("export-save: HTTP %d %q", resp.StatusCode, body)
+	}
+}

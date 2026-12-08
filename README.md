@@ -133,6 +133,9 @@ account port 6865. Saved changes apply the next time Lunar Tear starts.
   the day changes do nothing. Save import and export are done on the server.
   The traffic is plain HTTP and gRPC, so use it on your own network or VPN.
   Clear the host, or **Restore defaults**, to play on this computer again.
+  Without a host, a Bunker server for other devices that already runs on this
+  computer is played on in the same way, with no ports passed on; when there
+  is none, the launcher starts its own server as before.
 
 ## Controls
 
