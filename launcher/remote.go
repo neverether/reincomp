@@ -25,6 +25,12 @@ func checkServerHost(value string) (string, error) {
 	return host, nil
 }
 
+// serverHostError is a failure to reach the saved server host. The launcher
+// window opens with it, so the host can be changed or cleared.
+type serverHostError struct{ error }
+
+func (e serverHostError) Unwrap() error { return e.error }
+
 // checkServerPorts makes sure the server takes connections on its game and asset ports.
 func checkServerPorts(host string, assetPort int) error {
 	for _, port := range []int{assetPort - baseAssetPort + 8003, assetPort} {

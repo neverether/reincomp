@@ -141,6 +141,82 @@ func TestLinuxRemotePlay(t *testing.T) {
 	}
 }
 
+func TestUnreachableServerOpensTheLauncher(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell stand-ins")
+	}
+	root := t.TempDir()
+	l := at(root)
+	gone := listenRemote(t)
+	gone.Close()
+	write(t, filepath.Join(l.data, "launcher.json"), `{"serverHost":"127.0.0.2","assetPort":`+strconv.Itoa(gone.Addr().(*net.TCPAddr).Port)+`}`, 0600)
+	write(t, l.packagedMaster, "master", 0644)
+	write(t, filepath.Join(l.pods, "app", "desktop_runtime.py"), "", 0644)
+	write(t, l.python, "#!/bin/sh\necho '<title>Bunker</title>'\n", 0755)
+	// The window names its page, and closes with the launcher or when the player closes it.
+	write(t, l.window, `#!/bin/sh
+printf 'window\t77\n'
+echo "$2" >> '`+root+`/homes'
+cat <&0 >/dev/null &
+while [ ! -f '`+root+`/closed' ] && kill -0 $! 2>/dev/null; do sleep 0.05; done
+kill $! 2>/dev/null
+`, 0755)
+	done := make(chan error, 1)
+	go func() {
+		done <- playSessions(root, l.data, l.assets, "", l.server, filepath.Join(l.data, "bunker-view.json"), "", "", "", "", true, false, nil)
+	}()
+	// The window opens with the error, first for the direct start, then for Deploy in it.
+	opened := func(n int) string {
+		t.Helper()
+		for range 200 {
+			select {
+			case err := <-done:
+				t.Fatalf("the launcher ended: %v", err)
+			default:
+			}
+			b, _ := os.ReadFile(filepath.Join(root, "homes"))
+			if homes := strings.Fields(string(b)); len(homes) == n {
+				home := homes[n-1]
+				resp, err := http.Get(home + "state")
+				if err != nil {
+					t.Fatal(err)
+				}
+				var state struct {
+					Message                  string
+					Ready, Deployed, Running bool
+				}
+				json.NewDecoder(resp.Body).Decode(&state)
+				resp.Body.Close()
+				if state.Message != "" {
+					if !strings.Contains(state.Message, "does not answer") || !state.Ready || state.Deployed || state.Running {
+						t.Fatalf("window %d: %+v", n, state)
+					}
+					return home
+				}
+			}
+			sleepBriefly()
+		}
+		t.Fatalf("window %d did not open with the error", n)
+		return ""
+	}
+	home := opened(1)
+	req, _ := http.NewRequest(http.MethodPost, home+"deploy", nil)
+	req.Header.Set("Origin", "http://"+req.URL.Host)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("Deploy: HTTP %d", resp.StatusCode)
+	}
+	opened(2)
+	write(t, filepath.Join(root, "closed"), "", 0644)
+	if err := <-done; err != nil {
+		t.Fatalf("closing the window: %v", err)
+	}
+}
+
 func TestServerPortsCheck(t *testing.T) {
 	asset, offset := remoteServer(t)
 	if err := checkServerPorts("127.0.0.2", baseAssetPort+offset); err != nil {

@@ -255,6 +255,20 @@ func playSessions(root, data, assets, game, server, view, native, apk, fps, rend
 			}
 			continue
 		}
+		// A saved server host that cannot be reached can be changed or cleared in the
+		// launcher window. Linux plays without it unless it was open.
+		if errors.As(err, new(serverHostError)) && (setup != nil || !linuxPlayer) {
+			if setup != nil {
+				setup.close()
+			}
+			if setup, e = startLauncher(root, server, assets, "", "", true, false, nil); e != nil {
+				return err
+			}
+			setup.mu.Lock()
+			setup.status = err.Error()
+			setup.mu.Unlock()
+			continue
+		}
 		if !errors.Is(err, errStoppedFromLauncher) {
 			return err
 		}
@@ -340,6 +354,9 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 		fmt.Fprintf(log, "Playing on the Bunker server at %s (port offset %s).\n", host, portOffset)
 		if err := checkServerPorts(host, assetPort); err != nil {
 			fmt.Fprintln(log, err)
+			if !here { // the saved server host
+				return serverHostError{err}
+			}
 			return err
 		}
 		// The players reach it on this computer's ports, as they would this computer's server.
@@ -347,7 +364,7 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 			stop, err := forwardPorts(host, remotePorts(assetPort))
 			if err != nil {
 				fmt.Fprintln(log, err)
-				return err
+				return serverHostError{err}
 			}
 			defer stop()
 		}
