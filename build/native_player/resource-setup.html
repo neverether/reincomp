@@ -62,6 +62,9 @@
 <input id="asset-port" type="number" min="8080" max="65535" step="1" required aria-describedby="port-range">
 <small id="port-range">8080–65535</small>
 <p><output id="port-preview" for="asset-port" aria-live="polite"></output></p>
+<label for="server-host">Server host</label>
+<input id="server-host" type="text" maxlength="253" spellcheck="false" autocomplete="off" placeholder="This computer" aria-describedby="host-hint">
+<small id="host-hint">A Bunker server on another computer, by name or IP address. Empty plays on this computer.</small>
 <p>Changes apply the next time Lunar Tear starts.</p>
 <p id="port-error" role="alert" class="note" hidden></p>
 <button class="solid" type="submit">Save</button>
@@ -164,6 +167,7 @@ el('server-ports').onclick=async()=>{
     await prefs();
     closeOptions();
     portInput.value=settings.assetPort;
+    el('server-host').value=settings.serverHost||'';
     el('port-error').hidden=true;
     previewPorts();
     el('ports-dialog').showModal();
@@ -171,14 +175,17 @@ el('server-ports').onclick=async()=>{
   }catch(e){closeOptions();detail(e.message)}
 };
 portInput.oninput=previewPorts;
-el('default-ports').onclick=()=>{portInput.value={{ 8080 if linux else 38080 }};previewPorts()};
+el('default-ports').onclick=()=>{portInput.value={{ 8080 if linux else 38080 }};el('server-host').value='';previewPorts()};
 el('ports-form').onsubmit=async e=>{
   e.preventDefault();
   const button=e.currentTarget.querySelector('[type=submit]');
   button.disabled=true;
   try{
-    await prefs({assetPort:portInput.valueAsNumber});
+    const host=settings.serverHost||'';
+    await prefs({assetPort:portInput.valueAsNumber,serverHost:el('server-host').value});
     el('ports-dialog').close();
+    // The game that is running stays on the server it started with.
+    if(activeSession&&(settings.serverHost||'')!==host)detail('Close the game and start it again to play on '+(settings.serverHost||'this computer')+'.');
   }catch(error){el('port-error').textContent=error.message;el('port-error').hidden=false}
   finally{button.disabled=false}
 };

@@ -5,6 +5,7 @@
 // original code.
 #include "../native_player/desktop-pad.h"
 #include "play_controller.h"
+#include "title_frame.h"
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
@@ -100,4 +101,5 @@ void linuxPadFrame(bool covered) {
     (void)prepared;
     bunker_pad_frame(nullptr,covered);
     voiceFrame();
+    linuxTitleFrame(resolve,say);
 }

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>reincomp builder</title>
+<style>
+  :root { color-scheme: light dark; --line: #8886; }
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 44rem; margin: 2rem auto; padding: 0 1rem; }
+  h1 { font-size: 1.4rem; margin-bottom: 0; }
+  #release { margin-top: 0; opacity: .7; }
+  fieldset { border: 1px solid var(--line); border-radius: 6px; margin: 1rem 0; padding: .6rem 1rem; }
+  label { display: block; margin: .5rem 0; }
+  fieldset label { display: inline-block; margin-right: 1.5rem; }
+  button { font: inherit; padding: .4rem 1.4rem; }
+  pre { border: 1px solid var(--line); border-radius: 6px; padding: .8rem; min-height: 4rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<h1>reincomp builder</h1>
+<p id="release">Loading…</p>
+<p>Builds the game from your own files on this computer. Nothing is uploaded or downloaded: this page is served by
+the builder program you started, and the build runs in this browser.</p>
+<fieldset>
+  <legend>Build for</legend>
+  <label><input type="radio" name="platform" value="windows"> Windows</label>
+  <label><input type="radio" name="platform" value="linux"> Linux</label>
+</fieldset>
+<label>Original Global 3.7.1 ARM64 APK <input type="file" id="game" accept=".apk"></label>
+<label>Original master data, <code>20240404193219.bin.e</code> <input type="file" id="master" accept=".e"></label>
+<p><button id="build" disabled>Build</button></p>
+<pre id="log" aria-live="polite"></pre>
+<script type="module" src="builder.js"></script>
+</body>
+</html>

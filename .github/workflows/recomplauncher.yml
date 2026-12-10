@@ -49,6 +49,14 @@ jobs:
         run: |
           python3 build/recomplauncher/package.py windows --cache cache --out dist
           python3 build/recomplauncher/package.py linux --cache cache --out dist
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25.8"
+          cache: false
+      - name: Build the offline builder
+        run: |
+          (cd build/offline_builder && go vet . && go test .)
+          python3 build/offline_builder/package.py --cache cache --out dist
       - name: Attach packages to the release
         run: |
           for file in dist/*.zip dist/*.tar.gz; do
