@@ -570,7 +570,7 @@ func startLauncher(root, server, assets, master, dump string, ready, inGameOnly 
 					p := readLauncherPreferences(l.data)
 					host := p.ServerHost
 					if host == "" {
-						if _, ok := hostedHere(l.data); ok {
+						if _, _, ok := hostedHere(l.data); ok {
 							host = "127.0.0.1" // a Bunker server for other devices on this computer
 						}
 					}

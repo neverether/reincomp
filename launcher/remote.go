@@ -129,20 +129,27 @@ func startForwarder(l layout, server, host string, assetPort int, log io.Writer)
 // hostedFile is where -server notes its asset port while it runs, in data.
 func hostedFile(data string) string { return filepath.Join(data, "host", "server.json") }
 
-// hostedHere is the asset port of a Bunker server for other devices that this
-// installation runs now (-server). Nothing is asked of the network unless it
-// left its note; a note it could not remove is removed.
-func hostedHere(data string) (int, bool) {
-	var note struct{ AssetPort int }
+// hostedHere is where a Bunker server for other devices that this installation
+// runs now (-server) answers: 127.0.0.1, or the one address it was opened on,
+// and its asset port. Nothing is asked of the network unless it left its
+// note; a note it could not remove is removed.
+func hostedHere(data string) (host string, assetPort int, ok bool) {
+	var note struct {
+		Address   string
+		AssetPort int
+	}
 	b, err := os.ReadFile(hostedFile(data))
 	if err != nil || json.Unmarshal(b, &note) != nil || !validAssetPort(note.AssetPort) {
-		return 0, false
+		return "", 0, false
 	}
-	connection, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(note.AssetPort)), time.Second)
+	if note.Address == "" || note.Address == "0.0.0.0" {
+		note.Address = "127.0.0.1"
+	}
+	connection, err := net.DialTimeout("tcp", net.JoinHostPort(note.Address, strconv.Itoa(note.AssetPort)), time.Second)
 	if err != nil {
 		os.Remove(hostedFile(data))
-		return 0, false
+		return "", 0, false
 	}
 	connection.Close()
-	return note.AssetPort, true
+	return note.Address, note.AssetPort, true
 }

@@ -292,7 +292,7 @@ func TestPlayOn(t *testing.T) {
 // -server leaves a note of its asset port, which the launcher reads instead of asking the network.
 func TestHostedHere(t *testing.T) {
 	data := t.TempDir()
-	if _, ok := hostedHere(data); ok {
+	if _, _, ok := hostedHere(data); ok {
 		t.Fatal("a server without a note")
 	}
 	l, err := net.Listen("tcp4", "127.0.0.1:0")
@@ -304,12 +304,17 @@ func TestHostedHere(t *testing.T) {
 		t.Skip("no asset port")
 	}
 	write(t, hostedFile(data), `{"assetPort":`+strconv.Itoa(port)+`}`, 0644)
-	if got, ok := hostedHere(data); !ok || got != port {
-		t.Fatalf("port %d, %v", got, ok)
+	if at, got, ok := hostedHere(data); !ok || got != port || at != "127.0.0.1" {
+		t.Fatalf("%s port %d, %v", at, got, ok)
+	}
+	// Opened on one address only (-server=ADDRESS): it is played on there.
+	write(t, hostedFile(data), `{"address":"127.0.0.1","assetPort":`+strconv.Itoa(port)+`}`, 0644)
+	if at, _, ok := hostedHere(data); !ok || at != "127.0.0.1" {
+		t.Fatalf("%s, %v", at, ok)
 	}
 	// A note left by a server that could not remove it.
 	l.Close()
-	if _, ok := hostedHere(data); ok {
+	if _, _, ok := hostedHere(data); ok {
 		t.Fatal("a server that is gone")
 	}
 	if _, err := os.Stat(hostedFile(data)); err == nil {

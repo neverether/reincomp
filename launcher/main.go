@@ -309,12 +309,12 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 		assetPort = baseAssetPort + offset
 	}
 	// Without a host, a Bunker server for other devices running from this installation is played on.
+	hosted := false
 	if desktop && host == "" {
-		if port, ok := hostedHere(data); ok {
-			host, assetPort = "127.0.0.1", port
+		if at, port, ok := hostedHere(data); ok {
+			host, assetPort, hosted = at, port, true
 		}
 	}
-	here := host == "127.0.0.1" // no forwarder: its ports are this computer's
 	if host == "" {
 		if err := installBundledNotices(root, assets); err != nil {
 			return err
@@ -355,10 +355,11 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 		port, stop, err := playOn(l, server, host, assetPort, log)
 		if err != nil {
 			fmt.Fprintln(log, err)
-			if !here { // the saved server host
-				return serverHostError{err}
+			if hosted { // something else answers at -server's note: the next start is this computer's own
+				os.Remove(hostedFile(data))
+				return err
 			}
-			return err
+			return serverHostError{err} // the saved server host
 		}
 		defer stop()
 		assetPort, portOffset = port, strconv.Itoa(port-baseAssetPort)
@@ -493,6 +494,14 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 	settings := data
 	if host != "" {
 		settings = remoteData(data) // written by Bunker's forwarder (playOn)
+		if setup != nil {
+			// Once more, for what was changed in the server's Pod Programs before Deploy: through the forwarder.
+			if again, err := startForwarder(l, server, "127.0.0.1", assetPort, log); err == nil {
+				again()
+			} else {
+				fmt.Fprintf(log, "Display and Controller from the Bunker server: %v. The last ones are used.\n", err)
+			}
+		}
 	}
 
 	var octoLibrary string

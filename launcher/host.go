@@ -46,6 +46,9 @@ func hostAddress(value string) (listen string, assetPort int, err error) {
 	default:
 		port = value
 	}
+	if listen == "" {
+		listen = "0.0.0.0"
+	}
 	assetPort = baseAssetPort
 	if port != "" {
 		assetPort, err = strconv.Atoi(port)
@@ -168,7 +171,7 @@ func hostServer(root, assets, value string, names []string) error {
 
 	// The launcher on this computer plays on it without asking the network (hostedHere).
 	note := hostedFile(l.data)
-	if err := os.WriteFile(note, []byte(fmt.Sprintf("{\"assetPort\":%d}\n", assetPort)), 0o644); err != nil {
+	if err := os.WriteFile(note, []byte(fmt.Sprintf("{\"address\":%q,\"assetPort\":%d}\n", listen, assetPort)), 0o644); err != nil {
 		return err
 	}
 	defer os.Remove(note)

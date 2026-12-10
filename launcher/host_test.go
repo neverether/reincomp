@@ -73,7 +73,7 @@ touch '`+root+`/pods-stopped'
 	if !strings.Contains(shown, "every network") || !strings.Contains(shown, "asset port 9080") || !strings.Contains(shown, "port 9090") {
 		t.Fatalf("shown: %q", shown)
 	}
-	if _, err := os.Stat(hostedFile(l.data)); noted != "{\"assetPort\":9080}\n" || err == nil {
+	if _, err := os.Stat(hostedFile(l.data)); noted != "{\"address\":\"0.0.0.0\",\"assetPort\":9080}\n" || err == nil {
 		t.Fatalf("the note while running: %q; after: %v", noted, err)
 	}
 	for _, name := range []string{"server-stopped", "pods-stopped"} {
@@ -117,7 +117,7 @@ touch '`+root+`/pods-stopped'
 
 func TestHostAddress(t *testing.T) {
 	for value, want := range map[string]string{"": "0.0.0.0 8080", "true": "0.0.0.0 8080", "38080": "0.0.0.0 38080",
-		"192.168.1.5": "192.168.1.5 8080", "100.64.0.7:38080": "100.64.0.7 38080"} {
+		"192.168.1.5": "192.168.1.5 8080", ":9080": "0.0.0.0 9080", "100.64.0.7:38080": "100.64.0.7 38080"} {
 		if listen, port, err := hostAddress(value); err != nil || listen+" "+strconv.Itoa(port) != want {
 			t.Errorf("%q: %s %d, %v", value, listen, port, err)
 		}
