@@ -3,6 +3,7 @@ import argparse
 import gzip
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -87,7 +88,14 @@ def package(args):
         entrypoints = lib / "site-packages/bin"
         if entrypoints.is_dir():
             shutil.rmtree(entrypoints)
-        subprocess.run([prefix / "bin/python3", "-IB", "-c", "import UnityPy, texture2ddecoder, lz4.block"], check=True)
+        # No Python of the runtime runs the system's `file` (issue 21): the import below fails if one does.
+        shutil.copyfile(HERE / "sitecustomize.py", lib / "site-packages/sitecustomize.py")
+        no_file = work / "no-file"
+        no_file.mkdir()
+        (no_file / "file").write_text("#!/bin/sh\nkill -s SYS $PPID\nexit 1\n")
+        (no_file / "file").chmod(0o755)
+        subprocess.run([prefix / "bin/python3", "-IB", "-c", "import UnityPy, texture2ddecoder, lz4.block"], check=True,
+                       env={**os.environ, "PATH": f"{no_file}{os.pathsep}{os.environ.get('PATH', '')}"})
         subprocess.run([prefix / "bin/python3", "-IB", HERE.parent / "native_player/prepare-common-strings.py",
                         scripts / "unity-common-strings.json"], check=True)
         # The launcher, Pod Programs with its packages, and the Archive helper.
