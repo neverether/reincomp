@@ -30,6 +30,24 @@ to verify keyboard movement in a field or storybook scene.
 
 To build from source instead, see [BUILDING.md](BUILDING.md).
 
+### Build offline, without the web builder's site
+
+Each [reincomp release](https://github.com/veritr1x/reincomp/releases/latest) has
+`reincomp-builder-<version>.zip`: the web builder's own build code and precompiled
+runtime for Windows and Linux, with a small program that serves them on your
+computer only. Extract it, open `reincomp-builder.exe` (Windows) or run
+`./reincomp-builder` (Linux), and choose your APK and master data in the page that
+opens in your browser. The EXE, or the Linux TAR with its runtime already inside, is
+saved in the `output` folder. It needs a web browser and no compiler, and makes no
+network request. Without a window, with Edge, Chrome or Chromium installed:
+
+```
+reincomp-builder --apk <game.apk> --master 20240404193219.bin.e [--platform windows|linux] [--out <folder>]
+```
+
+The program checks every file in its folder against the release it was made for.
+The Android and iOS builds stay on the web builder.
+
 ### Play with RecompLauncher
 
 1. Download `reincomp-<version>-windows-x64.zip` or `reincomp-<version>-linux-x64.tar.gz`
