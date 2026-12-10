@@ -5,35 +5,69 @@ above the dated sections it holds.
 
 ## 0.6.6 (2026-12-10)
 
-- Windows and Linux include Bunker 1.16.4 (with 1.16.3 and 1.16.2). BATTLE MODS has a fourth row, Story Battles, off at first; with it on, No death, One hit and Zero cooldown work in quests and story battles as they do in the Arena (Bunker issue 26). A controller's Start no longer opens an empty menu over a 2D story (a weapon story's picture book), where the game has no menu. Pod Programs > Content with Choose opens the medal exchanges of the chosen summons only; with 14 of 463 chosen the shop listed nearly every summon's shard exchange. None of the three has been tried in a running game yet.
-- Offline builder (issue 24): each release gains `reincomp-builder-<version>.zip`, which builds the Windows EXE or the Linux download without the web builder's site and without a network. It holds what the site serves for Windows and Linux (the browser kit, the precompiled Windows runtime, the notice pack) and the Linux runtime, with a small program for Windows and Linux that checks every file against the release, serves them on 127.0.0.1 only and lets a browser on the same computer do the build; `--apk` and `--master` build without a window in Edge, Chrome or Chromium. The Linux TAR it makes carries the runtime beside `Play.sh`, so the first start downloads nothing. Tested with the 0.6.5 files: the EXE is byte for byte the released one, and the Linux download installed its runtime with the network refused. The Android and iOS builds stay on the web builder.
-- Linux: changing the language in Pod Programs, or any other change made there while the game runs, sends the game back to its title screen at once, as on Windows (issue 22). The Linux player lacked the part that watches for the change, so the game went back only at its next call to the server and the old language seemed to stay until a restart. In the 0.6.6 runtime the game showed "Returning to title screen" within seconds of the change, with no call to the server in between.
-- Linux: the title screen is drawn after the game returns to it (issue 23: a black screen with the title music playing, taking no taps, until the game was restarted). On its way back the game loads a transition scene, starts its services again and then unloads that scene; the last step of that start jumps straight into a phone SDK the desktop players leave out, and on Linux the jump ran the SDK's own code, which failed and ended the return before the unload, so the title loaded behind the transition scene's black camera. The jump is now answered as the absent SDK, as on Windows. Reproduced on the 0.6.5 runtime (two scenes left loaded, `dark_restart` over the title); with the jump answered that way in a debugger the same runtime drew the title and signed in again. In the 0.6.6 runtime the title was drawn after the return, took the tap and the game signed in again.
-- Linux: starting from Steam no longer leaves a crash report for `file` each time (issue 21). Python's `platform.architecture()` ran `file` on the runtime's interpreter whenever the bundle converter started, Steam's overlay library is preloaded into it, and its exit handler broke `file`'s sandbox. The runtime's Python now answers without running it, and the runtime build fails if anything does.
+Includes Bunker 1.16.4.
+
+### New
+
+- **Battle mods in story battles.** BATTLE MODS has a new Story Battles row, off by default. With it on, No death, One hit and Zero cooldown also work in quests and story battles (Bunker issue 26).
+- **Offline builder** (issue 24). `reincomp-builder-<version>.zip` builds the Windows EXE or the Linux download from a folder on your computer, without the web builder's site and without a network. The README says how to use it.
+
+### Fixed
+
+- **Summons:** Pod Programs > Content with Choose opens the medal exchanges of the chosen summons only, instead of nearly all of them.
+- **Controller:** Start no longer opens an empty menu during a 2D weapon story.
+- **Linux:** a change in Pod Programs, such as the language, sends the game back to its title screen at once, as on Windows (issue 22).
+- **Linux:** the title screen is no longer black after the game returns to it (issue 23).
+- **Linux:** starting from Steam no longer leaves a crash report for `file` each time (issue 21).
 
 ## 0.6.5 (2026-12-08)
 
-- Windows and Linux include Bunker 1.16.1 (with 1.16.0 and 1.15.4): Pod Programs > Language offers Italiano, Bunker's first shipped translation, for the game's text and Pod Programs; a starting game no longer shows a "Refresh" dialog reading "unknown" after a change in Pod Programs. Bunker's Japanese IPA, iOS movie and phone launcher changes do not change the desktop players.
-- Linux: above 30 FPS every update is drawn, as on Windows (issue 18, 25 FPS on a Steam Deck at 144). With Pod Programs > Display at 60 or 144 the game ran two or four updates for each frame it drew, so it showed about 30 frames a second at any setting while paying for every update. The Linux player now keeps the game's render interval at one, as the Windows player does; 30 FPS and the game's own rate are unchanged.
-- Linux: the player costs less CPU. The game code is translated again with direct calls between its functions and cheaper access to its per-thread state, and the bridge to Unity takes shorter paths for the calls menus and lists make most.
-- Linux: when the game hits a fatal C++ error, its message ("terminating with ... exception of type ...") now reaches the player log before the game closes. The game writes it to stderr with fputc, which the Linux player lacked, so it stopped with "unimplemented Android import fputc" and the message was lost; fwrite and fflush to stdout and stderr are added with it.
-- Linux: the Windows player's story and menu adaptations now apply on Linux too. The Special Gift Roulette's video plays its reward as on Windows, the Guerrilla timetable shows its Force Unlock button state, a story that crosses its collision zone during the balloon fade between two states still triggers, and the game no longer runs a queued step on an object its scene already unloaded (the picture book, the tap prompt, the vertical tabs, world map notifications, random and HUD animations, a battle's start sequence, map markers, waypoint movement, the organisation list and actor colliders). Both players install them from the same code.
-- Linux: Bunker's game-code fixes now apply on Linux as on Windows; fixes the crash after a summon confirmation. The confirmation's warning text could outgrow the game's text buffer, which grew by doubling without checking the text fitted, and overwrite the objects beside it; Unity later crashed freeing unused assets. The Linux lift now applies the same checked patches as the Windows build (the text buffer grows to fit, remaining days capped at 999, the world map's gimmick capacity, the widescreen story camera, the Hidden Stories season list starting at the top), and the build stops if any original instruction differs.
-- Windows: the game starts from a folder whose name has square brackets, such as "NieR Re[in]carnation". The window opened and stayed on its first screen, because the game's own files were looked for under an escaped name (%5B and %5D). Not yet run on Windows.
-- Windows: Escape leaves an Anecdote's sheet and the game's other web pages again (issue 23). A page took the keyboard when it opened or was clicked, so Escape, the game's Back, never reached the game until the window lost and regained focus. Escape in a page now hands the keyboard back to the game, which takes it as Back. The sheet's own back arrow is unchanged: as in the original page, it opens Notices, and it does nothing while a reward window or the card's animation is showing.
-- Linux: the Bunker pane and the game's own pages are now in the game's window, as on Windows, instead of a window of their own kept over it. They move, hide and stack with the game whatever the window manager (and should under XWayland and gamescope, where a second window over the game is not shown); the pane and a page take the keyboard when they show or are clicked, so a page's text boxes can be typed into; Escape in a page hands the keyboard back to the game as its Back, and a click on the game beside a page hands it back too.
-- Windows and Linux: Pod Programs > Display has Renderer: GPU or Software (slow, for troubleshooting). Software draws the game with Mesa's llvmpipe on the CPU, for a graphics driver that crashes the game or leaves it black: about 10–25 FPS at 540p on a desktop CPU (25–29 FPS on a Ryzen 7 7800X3D in a field, 10 FPS at 1080p), less on a laptop, and FSR and DLSS are unavailable. It keeps the chosen resolution and frame rate. If the game crashes on the GPU before it starts drawing, the next start uses Software, and the message and the Display page say so and how to go back. `game.log` names the renderer of each start. The Windows release grows by about 23 MB (62 MB installed) for Mesa 26.3.1's two DLLs.
-- Known issue on Linux: with Renderer: Software, the game can close when the world map is left quickly after switching chapters. It has not been seen with the GPU renderer.
-- Known issue on Linux: closing the game while it waits for a new player's name does not end it; the save is kept. Closing during play is not affected.
+Includes Bunker 1.16.1.
+
+### New
+
+- **Italiano.** Pod Programs > Language offers Bunker's first built-in translation, for the game's text and Pod Programs.
+- **Software renderer.** Pod Programs > Display has Renderer: GPU or Software. Software draws on the CPU, for a graphics driver that crashes the game or leaves it black. It is slow, and FSR and DLSS are unavailable with it. If the game crashes on the GPU before it draws, the next start uses Software and says so.
+- **Linux:** the Bunker pane and the game's own pages are inside the game's window, as on Windows.
+
+### Faster
+
+- **Linux:** every frame is drawn above 30 FPS (issue 18, 25 FPS on a Steam Deck). At 60 or 144 the game used to show about 30 frames a second.
+- **Linux:** the player uses less CPU.
+
+### Fixed
+
+- A starting game no longer shows a "Refresh" dialog reading "unknown" after a change in Pod Programs.
+- **Windows:** the game starts from a folder with square brackets in its name, such as "NieR Re[in]carnation".
+- **Windows:** Escape leaves an Anecdote's sheet and the game's other web pages again.
+- **Linux:** the crash after a summon confirmation is fixed. Bunker's game-code fixes now apply on Linux as on Windows.
+- **Linux:** the Windows player's story and menu fixes now apply on Linux too, such as the Special Gift Roulette's video and the Guerrilla timetable's Force Unlock button.
+- **Linux:** a fatal error's message reaches the player log before the game closes.
+
+### Known issues
+
+- **Linux:** with Renderer: Software, the game can close when the world map is left quickly after switching chapters.
+- **Linux:** closing the game while it waits for a new player's name does not end it. The save is kept.
 
 ## 0.6.4 (2026-12-05)
 
-- Windows and Linux include Bunker 1.15.3: Pod Programs' Content decides every summon on the Summons screen (463 with All, not just the 155 home banners) and names each one apart; event login bonuses give the stamps of the days a faster Original calendar skips; Deck Builder's All maxed deck writes as it is shown, with the same win rate and Force on the card and in the write summary.
-- Windows: sharper AMD FSR and NVIDIA DLSS. Both were given the camera jitter with the wrong sign, so each frame's detail landed in the wrong place: the picture was soft, and at Performance and Ultra Performance it smeared like watercolour and broke edges and lettering into blocks. On an RTX 4090 at 1920x1080 the fine detail's match with native rendering went from 0.08 to 0.83 for DLSS Quality and from 0.14 to 0.75 for FSR 3.1 Quality, with no ghosting while the camera moves.
-- Windows: DLSS uses NVIDIA's transformer model (preset K) at every quality, DLAA included, and the Display page's Sharpening applies to DLSS as it does to FSR (20% by default, 0 for none).
-- Linux: menus and the Summons screen no longer slow to a slideshow after 4-star summons. Unity cleared the whole unused capacity of the lists it reuses one call at a time, and after a 4-star costume reveal one list stayed large and was refilled every frame: about 183,000 slow calls a frame until the game restarted. The Linux player now fills large lists as the Windows player does. On the test machine the Summons screen stays at 44-51 ms a frame through 14 ten-draws, where 0.6.3 went from 67 to 177 ms after three.
-- Build: release builds compile DlssBridge.dll when MSVC is on the PATH, and stop when the bridge changed since the previous release and cannot be compiled.
-- Known issue on Linux: closing the game while it waits for a new player's name does not end it; the save is kept. Closing during play is not affected.
+Includes Bunker 1.15.3.
+
+### New
+
+- **Summons:** Pod Programs > Content decides every summon on the Summons screen (463, not just the 155 home banners) and gives each its own name.
+- **Windows:** DLSS uses NVIDIA's transformer model at every quality, DLAA included. The Display page's Sharpening applies to DLSS as it does to FSR.
+
+### Fixed
+
+- **Windows:** AMD FSR and NVIDIA DLSS are sharper. The picture was soft, and smeared at Performance and Ultra Performance.
+- **Linux:** menus and the Summons screen no longer slow to a slideshow after 4-star summons.
+- Event login bonuses give the stamps of the days a faster Original calendar skips.
+- Deck Builder's All maxed deck is written as it is shown.
+
+### Known issues
+
+- **Linux:** closing the game while it waits for a new player's name does not end it. The save is kept.
 
 ## 0.6.3 (2026-12-05)
 
