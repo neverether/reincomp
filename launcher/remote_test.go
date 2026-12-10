@@ -432,7 +432,8 @@ func TestLinuxServerOnThisComputer(t *testing.T) {
 		t.Fatalf("bunker-view.json = %s", b)
 	}
 	// Its save is not this launcher's to import or export.
-	write(t, filepath.Join(l.data, "launcher.json"), `{"theme":"dark","assetPort":`+strconv.Itoa(asset.Addr().(*net.TCPAddr).Port)+`}`, 0600)
+	write(t, filepath.Join(l.data, "launcher.json"), `{"theme":"dark"}`, 0600)
+	write(t, filepath.Join(l.data, "server-ports.json"), `{"assetPort":`+strconv.Itoa(asset.Addr().(*net.TCPAddr).Port)+`}`, 0600) // the Linux launcher's saved port
 	menu, err := startLauncher(root, "", root, filepath.Join(root, masterName), "", true, true, nil)
 	if err != nil {
 		t.Fatal(err)
