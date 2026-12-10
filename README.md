@@ -127,9 +127,10 @@ account port 6865. Saved changes apply the next time Lunar Tear starts.
   this computer. Nothing is encrypted, so use your own network or a VPN.
 - **Serve other devices** — Run `"Nier Reincarnation.exe" -server` or
   `./Play.sh --server`. It serves this installation's save and game files on
-  asset port 8080 (`-server=PORT` or `--server PORT` for another) without
-  starting the game, shows this computer's name and address, and runs until
-  it is closed. Starting the game on the same computer without the `-server`
+  every network this computer is on, at asset port 8080, without starting the
+  game, shows this computer's name and address, and runs until it is closed.
+  `-server=ADDRESS:PORT` (`--server ADDRESS:PORT`) opens it on one of this
+  computer's addresses or another port; either part can be left out. Starting the game on the same computer without the `-server`
   flag will connect to the running server. Bunker's `docs/REMOTE.md` covers
   the phones and tablets.
 

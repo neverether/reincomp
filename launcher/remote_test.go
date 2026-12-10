@@ -2,14 +2,13 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -84,12 +83,7 @@ func TestLinuxRemotePlay(t *testing.T) {
 	}
 	root, runtimeDir := linuxInstall(t)
 	l := at(root)
-	asset, offset := remoteServer(t)
-	go http.Serve(asset, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/bunker/settings/linux" {
-			w.Write([]byte(`{"platform":"linux","display":"fps=60\n","controller":"swap=on\n"}`))
-		}
-	}))
+	offset := 30000
 	write(t, filepath.Join(l.data, "pods", "display.conf"), "fps=30\n", 0644)
 	// The saved port is not the server's: it is found on a well-known one, for this session.
 	t.Setenv("REINCOMP_BUNKER_PORT_OFFSET", strconv.Itoa(offset+1))
@@ -98,7 +92,7 @@ func TestLinuxRemotePlay(t *testing.T) {
 	write(t, filepath.Join(l.data, "launcher.json"), `{"serverHost":"127.0.0.2"}`, 0600)
 	write(t, filepath.Join(root, masterName), "master", 0644)
 	write(t, filepath.Join(l.pods, "app", "desktop_runtime.py"), "", 0644)
-	write(t, l.server, "#!/bin/sh\ntouch '"+root+"/server-started'\n", 0755)
+	write(t, l.server, forwarder(root, offset), 0755)
 	write(t, l.python, "#!/bin/sh\necho '<title>Bunker</title>'\n", 0755)
 	write(t, l.window, "#!/bin/sh\nprintf 'window\\t77\\n'\ncat >/dev/null\n", 0755)
 	t.Setenv("DISPLAY", ":77")
@@ -117,6 +111,9 @@ func TestLinuxRemotePlay(t *testing.T) {
 	}
 	if log, _ := os.ReadFile(filepath.Join(l.data, "server.log")); !strings.Contains(string(log), "127.0.0.2") {
 		t.Fatalf("server.log = %q", log)
+	}
+	if _, err := os.Stat(filepath.Join(root, "forwarder-stopped")); err != nil {
+		t.Fatal("Bunker's forwarder was left running")
 	}
 	// Pod Programs are the server's, forwarded from 8090 plus the port offset here.
 	var seen map[string]string
@@ -147,9 +144,8 @@ func TestUnreachableServerOpensTheLauncher(t *testing.T) {
 	}
 	root := t.TempDir()
 	l := at(root)
-	gone := listenRemote(t)
-	gone.Close()
-	write(t, filepath.Join(l.data, "launcher.json"), `{"serverHost":"127.0.0.2","assetPort":`+strconv.Itoa(gone.Addr().(*net.TCPAddr).Port)+`}`, 0600)
+	write(t, filepath.Join(l.data, "launcher.json"), `{"serverHost":"127.0.0.2","assetPort":9080}`, 0600)
+	write(t, l.server, forwarder(root, -1), 0755)
 	write(t, l.packagedMaster, "master", 0644)
 	write(t, filepath.Join(l.pods, "app", "desktop_runtime.py"), "", 0644)
 	write(t, l.python, "#!/bin/sh\necho '<title>Bunker</title>'\n", 0755)
@@ -217,6 +213,110 @@ kill $! 2>/dev/null
 	}
 }
 
+// forwarder is a stand-in for bunker-server: with -forward it answers as
+// Bunker's forwarder does for a server at port offset OFFSET (it writes the
+// server's Display and Controller in -settings, says so and stays until its
+// input closes) and ends with a reason for any other; without, it leaves
+// server-started in root.
+func forwarder(root string, offset int) string {
+	return `#!/bin/sh
+printf '%s\n' "$*" >> '` + root + `/server-args'
+while [ $# -gt 0 ]; do
+	case "$1" in -forward) host=$2;; -port-offset) offset=$2;; -settings) settings=$2;; esac
+	shift
+done
+[ -n "$host" ] || { touch '` + root + `/server-started'; exit; }
+[ "$offset" = ` + strconv.Itoa(offset) + ` ] || { echo "bunker-server: the computer's server did not answer: refused" >&2; exit 1; }
+mkdir -p "$settings"
+printf 'fps=60\n' > "$settings/display.conf"
+printf 'swap=on\n' > "$settings/controller.conf"
+echo "{\"forward\":\"$host\"}"
+cat > /dev/null
+touch '` + root + `/forwarder-stopped'
+`
+}
+
+// Bunker's forwarder is started for the server's asset port, the saved one or
+// a well-known one, and its reason is shown when the server does not answer.
+func TestPlayOn(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell stand-ins")
+	}
+	root := t.TempDir()
+	l := at(root)
+	write(t, l.server, forwarder(root, 30000), 0755)
+	wellKnownAssetPorts = []int{baseAssetPort, baseAssetPort + 30000}
+	t.Cleanup(func() { wellKnownAssetPorts = nil })
+	var log strings.Builder
+	port, stop, err := playOn(l, l.server, "studio", baseAssetPort+7, &log)
+	if err != nil || port != baseAssetPort+30000 {
+		t.Fatalf("port %d: %v", port, err)
+	}
+	args, _ := os.ReadFile(filepath.Join(root, "server-args"))
+	want := "-forward studio -port-offset 30000 -data " + l.serverData() + " -settings " + filepath.Join(l.data, "remote", "pods") + " -stdin\n"
+	if tried := strings.SplitAfter(string(args), "\n"); len(tried) != 4 || tried[2] != want {
+		t.Fatalf("started with %q, want %q last", args, want)
+	}
+	stop()
+	if _, err := os.Stat(filepath.Join(root, "forwarder-stopped")); err != nil {
+		t.Fatal("the forwarder was left running")
+	}
+	// No server at any of the ports: the last reason, and what to do.
+	wellKnownAssetPorts = nil
+	if _, _, err := playOn(l, l.server, "studio", baseAssetPort, &log); err == nil ||
+		!strings.Contains(err.Error(), "studio does not answer at asset port 8080") || !strings.Contains(err.Error(), "did not answer: refused") {
+		t.Fatalf("no server: %v", err)
+	}
+	if !strings.Contains(log.String(), "did not answer: refused") {
+		t.Fatalf("log: %q", log.String())
+	}
+	// A server on this computer is asked at its own port only.
+	wellKnownAssetPorts = []int{baseAssetPort + 30000}
+	if _, _, err := playOn(l, l.server, "127.0.0.1", baseAssetPort, &log); err == nil {
+		t.Fatal("another port was tried for this computer's server")
+	}
+	// A Bunker without -forward, and one that says nothing.
+	write(t, l.server, "#!/bin/sh\necho 'flag provided but not defined: -forward' >&2\nexit 2\n", 0755)
+	if _, _, err := playOn(l, l.server, "studio", baseAssetPort, &log); !errors.Is(err, errNoForwarder) {
+		t.Fatalf("old Bunker: %v", err)
+	}
+	forwarderWait = 100 * time.Millisecond
+	t.Cleanup(func() { forwarderWait = 15 * time.Second })
+	write(t, l.server, "#!/bin/sh\nexec sleep 30\n", 0755)
+	began := time.Now()
+	if _, _, err := playOn(l, l.server, "studio", baseAssetPort, &log); err == nil || !strings.Contains(err.Error(), "no answer in time") || time.Since(began) > 10*time.Second {
+		t.Fatalf("silent forwarder: %v after %v", err, time.Since(began))
+	}
+}
+
+// -server leaves a note of its asset port, which the launcher reads instead of asking the network.
+func TestHostedHere(t *testing.T) {
+	data := t.TempDir()
+	if _, ok := hostedHere(data); ok {
+		t.Fatal("a server without a note")
+	}
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := l.Addr().(*net.TCPAddr).Port
+	if !validAssetPort(port) {
+		t.Skip("no asset port")
+	}
+	write(t, hostedFile(data), `{"assetPort":`+strconv.Itoa(port)+`}`, 0644)
+	if got, ok := hostedHere(data); !ok || got != port {
+		t.Fatalf("port %d, %v", got, ok)
+	}
+	// A note left by a server that could not remove it.
+	l.Close()
+	if _, ok := hostedHere(data); ok {
+		t.Fatal("a server that is gone")
+	}
+	if _, err := os.Stat(hostedFile(data)); err == nil {
+		t.Fatal("its note was kept")
+	}
+}
+
 func TestServerPortsCheck(t *testing.T) {
 	asset, offset := remoteServer(t)
 	if err := checkServerPorts("127.0.0.2", baseAssetPort+offset); err != nil {
@@ -263,120 +363,6 @@ func TestServerCheck(t *testing.T) {
 	}
 }
 
-func TestForwardPorts(t *testing.T) {
-	if got := remotePorts(38080); !slices.Equal(got, []int{38003, 38080, 33000, 38090, 38091}) {
-		t.Fatalf("remotePorts(38080) = %v", got)
-	}
-	echo, refused := listenRemote(t), listenRemote(t)
-	go func() {
-		for c, err := echo.Accept(); err == nil; c, err = echo.Accept() {
-			go func() { io.Copy(c, c); c.Close() }()
-		}
-	}()
-	refused.Close()
-	ports := []int{echo.Addr().(*net.TCPAddr).Port, refused.Addr().(*net.TCPAddr).Port}
-	stop, err := forwardPorts("127.0.0.2", ports)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := make([]byte, 5)
-	c, _ := net.DialTimeout("tcp4", "127.0.0.1:"+strconv.Itoa(ports[0]), time.Second)
-	if _, err := c.Write([]byte("hello")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := io.ReadFull(c, got); err != nil || string(got) != "hello" {
-		t.Fatalf("echo: %q %v", got, err)
-	}
-	c.Close()
-	// Nothing at the server's port: the connection here is closed.
-	c, _ = net.DialTimeout("tcp4", "127.0.0.1:"+strconv.Itoa(ports[1]), time.Second)
-	c.SetDeadline(time.Now().Add(5 * time.Second))
-	if n, err := c.Read(got); err != io.EOF {
-		t.Fatalf("refused: %d %v", n, err)
-	}
-	stop()
-	for _, port := range ports {
-		l, err := net.Listen("tcp4", "127.0.0.1:"+strconv.Itoa(port))
-		if err != nil {
-			t.Fatalf("port %d after stop: %v", port, err)
-		}
-		l.Close()
-	}
-}
-
-func TestServerClientDays(t *testing.T) {
-	data := t.TempDir()
-	answer := ""
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/bunker/settings/windows" {
-			w.Write([]byte(answer))
-		}
-	}))
-	defer server.Close()
-	port := server.Listener.Addr().(*net.TCPAddr).Port
-	marker := filepath.Join(data, "server", "client-days.reset")
-	display := filepath.Join(remoteData(data), "pods", "display.conf")
-	for _, tc := range []struct {
-		host, answer  string
-		fails, marked bool
-		display       string
-	}{
-		// The day starts again the first time on a server, then once per clearing it counts, and on another server.
-		{"127.0.0.1", `{"platform":"windows","display":"fps=60\n","clientDays":4}`, false, true, "fps=60\n"},
-		{"127.0.0.1", `{"platform":"windows","display":"fps=60\n","clientDays":4}`, false, false, "fps=60\n"},
-		{"127.0.0.1", `{"platform":"windows","display":null,"clientDays":5}`, false, true, ""},
-		{"localhost", `{"platform":"windows","display":"fps=30\n","clientDays":5}`, false, true, "fps=30\n"},
-		{"localhost", `{"platform":"windows","display":"fps=30\n","clientDays":5}`, false, false, "fps=30\n"},
-		{"localhost", `{"platform":"linux","display":"fps=90\n","clientDays":9}`, true, false, "fps=30\n"},
-	} {
-		answer = tc.answer
-		os.Remove(marker)
-		err := syncServerSettings(data, tc.host, port, false)
-		got, _ := os.ReadFile(display)
-		_, marked := os.Stat(marker)
-		if (err != nil) != tc.fails || (marked == nil) != tc.marked || string(got) != tc.display {
-			t.Fatalf("%s %s: error %v, reset %v, display %q", tc.host, tc.answer, err, marked == nil, got)
-		}
-	}
-}
-
-// settingsServer answers the settings route as a Bunker server for other devices does, on l.
-func settingsServer(l net.Listener) {
-	go http.Serve(l, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if platform, ok := strings.CutPrefix(r.URL.Path, "/bunker/settings/"); ok {
-			w.Write([]byte(`{"platform":"` + platform + `"}`))
-		} else {
-			http.NotFound(w, r)
-		}
-	}))
-}
-
-func TestFindServer(t *testing.T) {
-	saved := listenRemote(t)
-	settingsServer(saved)
-	port := saved.Addr().(*net.TCPAddr).Port
-	if got, ok := findServer("127.0.0.2", port, false); !ok || got != port {
-		t.Fatalf("saved port: %d %v", got, ok)
-	}
-	// A server without the settings route is not one for other devices.
-	other := listenRemote(t)
-	go http.Serve(other, http.NotFoundHandler())
-	closed := listenRemote(t)
-	closedPort := closed.Addr().(*net.TCPAddr).Port
-	closed.Close()
-	if got, ok := findServer("127.0.0.2", other.Addr().(*net.TCPAddr).Port, true); ok {
-		t.Fatalf("a server without the route: %d", got)
-	}
-	// The Windows default is found when the saved port has none.
-	windows := listenRemote(t)
-	settingsServer(windows)
-	wellKnownAssetPorts = []int{closedPort, windows.Addr().(*net.TCPAddr).Port}
-	t.Cleanup(func() { wellKnownAssetPorts = nil })
-	if got, ok := findServer("127.0.0.2", closedPort, false); !ok || got != wellKnownAssetPorts[1] {
-		t.Fatalf("well-known port: %d %v", got, ok)
-	}
-}
-
 func TestLinuxServerOnThisComputer(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("shell stand-ins")
@@ -401,15 +387,14 @@ func TestLinuxServerOnThisComputer(t *testing.T) {
 		t.Skip("no free game port")
 	}
 	t.Cleanup(func() { asset.Close() })
-	settingsServer(asset)
 	offset := asset.Addr().(*net.TCPAddr).Port - baseAssetPort
-	t.Setenv("REINCOMP_BUNKER_PORT_OFFSET", strconv.Itoa(offset))
+	write(t, hostedFile(l.data), `{"assetPort":`+strconv.Itoa(asset.Addr().(*net.TCPAddr).Port)+`}`, 0644) // -server's note
 	library(t, l.assets)
 	write(t, filepath.Join(l.assets, "assets", "release", masterName), "master", 0644)
 	write(t, filepath.Join(root, masterName), "master", 0644)
 	write(t, filepath.Join(root, "notices.zip"), "notice pack", 0644)
 	write(t, filepath.Join(l.pods, "app", "desktop_runtime.py"), "", 0644)
-	write(t, l.server, "#!/bin/sh\ntouch '"+root+"/server-started'\n", 0755)
+	write(t, l.server, forwarder(root, offset), 0755)
 	write(t, l.python, "#!/bin/sh\ntouch '"+root+"/pods-started'\n", 0755)
 	write(t, l.window, "#!/bin/sh\nprintf 'window\\t77\\n'\ncat >/dev/null\n", 0755)
 	t.Setenv("DISPLAY", ":77")
@@ -433,7 +418,6 @@ func TestLinuxServerOnThisComputer(t *testing.T) {
 	}
 	// Its save is not this launcher's to import or export.
 	write(t, filepath.Join(l.data, "launcher.json"), `{"theme":"dark"}`, 0600)
-	write(t, filepath.Join(l.data, "server-ports.json"), `{"assetPort":`+strconv.Itoa(asset.Addr().(*net.TCPAddr).Port)+`}`, 0600) // the Linux launcher's saved port
 	menu, err := startLauncher(root, "", root, filepath.Join(root, masterName), "", true, true, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -452,68 +436,5 @@ func TestLinuxServerOnThisComputer(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusConflict || !strings.Contains(string(body), "127.0.0.1") {
 		t.Fatalf("export-save: HTTP %d %q", resp.StatusCode, body)
-	}
-}
-
-func TestServerTitle(t *testing.T) {
-	asked, values, done := make(chan struct{}), make(chan string), make(chan struct{})
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		select {
-		case asked <- struct{}{}:
-			select {
-			case v := <-values:
-				w.Write([]byte(`{"platform":"windows","title":` + v + `}`))
-			case <-done:
-			}
-		case <-done:
-			http.NotFound(w, r)
-		}
-	}))
-	defer server.Close()
-	defer close(done)
-	marker := filepath.Join(t.TempDir(), "server", "title.now")
-	stop := make(chan struct{})
-	defer close(stop)
-	go watchTitle("127.0.0.1", server.Listener.Addr().(*net.TCPAddr).Port, marker, time.Millisecond, stop)
-	// A value has been acted on once the next one is asked for.
-	steps := []struct {
-		value  string
-		marked bool
-	}{
-		{"1765000000000", false}, // the first value read is only noted
-		{"1765000000000", false}, // the same value
-		{"1765000000002", true},  // a change in Pod Programs: back to the title screen
-		{"0", false},             // the server restarted
-		{"1765000000001", true},
-		{"x", false}, // a read that does not parse changes nothing
-		{"1765000000001", false},
-	}
-	for i, step := range append(steps, steps[0]) {
-		<-asked
-		if i > 0 {
-			_, err := os.Stat(marker)
-			if (err == nil) != steps[i-1].marked {
-				t.Fatalf("after %s: marker %v", steps[i-1].value, err)
-			}
-			os.Remove(marker)
-		}
-		values <- step.value
-	}
-	<-asked // the last one is acted on before the folder goes
-}
-
-// Looking for a server on this computer does not hold Play up when a port there does not answer.
-func TestServerOnThisComputerIsAskedBriefly(t *testing.T) {
-	silent, err := net.Listen("tcp4", "127.0.0.1:0") // accepts, and never answers
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer silent.Close()
-	started := time.Now()
-	if _, ok := findServer("127.0.0.1", silent.Addr().(*net.TCPAddr).Port, false); ok {
-		t.Fatal("a server was found")
-	}
-	if took := time.Since(started); took > 3*time.Second {
-		t.Fatalf("asked for %v", took)
 	}
 }

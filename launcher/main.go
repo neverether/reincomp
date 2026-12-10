@@ -16,7 +16,6 @@ package main
 import (
 	"archive/zip"
 	"bufio"
-	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -82,7 +81,9 @@ func main() {
 	fullscreen := flag.Bool("fullscreen", false, "start the native player in borderless fullscreen")
 	launcher := flag.Bool("launcher", false, "open Bunker before starting the game")
 	var hosting hostFlag
-	flag.Var(&hosting, "server", "serve the save to other devices on asset port 8080 (-server=PORT for another), without the game, until closed")
+	flag.Var(&hosting, "server", "serve the save to other devices on every network at asset port 8080 (-server=ADDRESS, -server=PORT or -server=ADDRESS:PORT for others), without the game, until closed")
+	var names hostNames
+	flag.Var(&names, "server-name", "with -server: another name this computer is reached by, for Pod Programs opened in a browser (repeatable)")
 	flag.Parse()
 	sound = !*silent
 	self, e := os.Executable()
@@ -103,7 +104,7 @@ func main() {
 				if e == nil {
 					// A portable EXE's folder is held no longer, so the same EXE can play on this server.
 					release()
-					e = hostServer(installed.root, *assets, string(hosting))
+					e = hostServer(installed.root, *assets, string(hosting), names)
 				}
 			} else {
 				e = run(installed.root, filepath.Dir(self), *assets, *fps, *render, *prepareOnly, *fullscreen, *launcher)
@@ -307,12 +308,10 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 		}
 		assetPort = baseAssetPort + offset
 	}
-	// Its ports are the ones it answers on, for this session. Without a host, a Bunker
-	// server for other devices already running on this computer is played on.
-	if desktop {
-		probe := cmp.Or(host, "127.0.0.1")
-		if port, ok := findServer(probe, assetPort, l.linux); ok {
-			host, assetPort = probe, port
+	// Without a host, a Bunker server for other devices running from this installation is played on.
+	if desktop && host == "" {
+		if port, ok := hostedHere(data); ok {
+			host, assetPort = "127.0.0.1", port
 		}
 	}
 	here := host == "127.0.0.1" // no forwarder: its ports are this computer's
@@ -351,23 +350,19 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 	}
 	control := make(chan string, 1)
 	if host != "" {
-		fmt.Fprintf(log, "Playing on the Bunker server at %s (port offset %s).\n", host, portOffset)
-		if err := checkServerPorts(host, assetPort); err != nil {
+		// The players reach it on this computer's ports, as they would this computer's server:
+		// Bunker's forwarder takes them, for this session at the asset port the server answers on.
+		port, stop, err := playOn(l, server, host, assetPort, log)
+		if err != nil {
 			fmt.Fprintln(log, err)
 			if !here { // the saved server host
 				return serverHostError{err}
 			}
 			return err
 		}
-		// The players reach it on this computer's ports, as they would this computer's server.
-		if !here {
-			stop, err := forwardPorts(host, remotePorts(assetPort))
-			if err != nil {
-				fmt.Fprintln(log, err)
-				return serverHostError{err}
-			}
-			defer stop()
-		}
+		defer stop()
+		assetPort, portOffset = port, strconv.Itoa(port-baseAssetPort)
+		fmt.Fprintf(log, "Playing on the Bunker server at %s (port offset %s).\n", host, portOffset)
 		if setup != nil {
 			setup.mu.Lock()
 			setup.checkHost, setup.checkPort = host, assetPort
@@ -497,16 +492,7 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 	// The Display and Controller of a server on another computer are kept apart from this computer's.
 	settings := data
 	if host != "" {
-		settings = remoteData(data)
-		if err := syncServerSettings(data, host, assetPort, l.linux); err != nil {
-			fmt.Fprintf(log, "Display and Controller from the Bunker server: %v. The last ones are used.\n", err)
-		}
-		// A server on this computer started with -server writes the marker itself, in this save folder.
-		if !here && !l.linux {
-			stop := make(chan struct{})
-			defer close(stop)
-			go watchTitle(host, assetPort, filepath.Join(l.serverData(), "title.now"), 2*time.Second, stop)
-		}
+		settings = remoteData(data) // written by Bunker's forwarder (playOn)
 	}
 
 	var octoLibrary string

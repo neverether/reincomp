@@ -20,10 +20,59 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
-// hostFlag is -server, or -server=PORT for another asset port than 8080.
+// hostFlag is -server, or -server=ADDRESS, -server=PORT or -server=ADDRESS:PORT
+// for one address of this computer or another asset port than 8080.
 type hostFlag string
+
+// hostNames is -server-name, once for each name.
+type hostNames []string
+
+func (n *hostNames) String() string     { return strings.Join(*n, ",") }
+func (n *hostNames) Set(v string) error { *n = append(*n, v); return nil }
+
+// hostAddress reads -server's value: where the server listens (every network
+// unless an address is given) and its asset port.
+func hostAddress(value string) (listen string, assetPort int, err error) {
+	listen, port := "0.0.0.0", ""
+	switch {
+	case value == "" || value == "true":
+	case strings.Contains(value, ":"):
+		listen, port, _ = strings.Cut(value, ":")
+	case strings.Contains(value, "."):
+		listen = value
+	default:
+		port = value
+	}
+	assetPort = baseAssetPort
+	if port != "" {
+		assetPort, err = strconv.Atoi(port)
+	}
+	if err != nil || !validAssetPort(assetPort) || net.ParseIP(listen).To4() == nil {
+		return "", 0, fmt.Errorf("Give the server one of this computer's IPv4 addresses, an asset port from 8080 to 65535, both as ADDRESS:PORT, or nothing for every network at 8080.")
+	}
+	return listen, assetPort, nil
+}
+
+// startWait is how long Bunker's programs may take to say they started, as for Play.
+var startWait = 3 * time.Minute
+
+// firstLine is the next line a started program says, "" when it says none in startWait.
+func firstLine(lines *bufio.Reader) string {
+	said := make(chan string, 1)
+	go func() {
+		line, _ := lines.ReadString('\n')
+		said <- line
+	}()
+	select {
+	case line := <-said:
+		return line
+	case <-time.After(startWait):
+		return ""
+	}
+}
 
 func (f *hostFlag) String() string     { return string(*f) }
 func (f *hostFlag) Set(v string) error { *f = hostFlag(v); return nil }
@@ -36,16 +85,13 @@ var waitHosting = func(text string) <-chan struct{} {
 	return nil
 }
 
-// hostServer serves ASSETS and this installation's save to other devices on
-// asset port VALUE (8080 when empty or "true") until closed.
-func hostServer(root, assets, value string) error {
-	assetPort := baseAssetPort
-	if value != "" && value != "true" {
-		port, err := strconv.Atoi(value)
-		if err != nil || !validAssetPort(port) {
-			return fmt.Errorf("Give the server an asset port from 8080 to 65535, or none for 8080.")
-		}
-		assetPort = port
+// hostServer serves ASSETS and this installation's save to other devices at
+// VALUE (hostAddress) until closed. Pod Programs opened in a browser answer
+// at this computer's addresses, its own name and NAMES.
+func hostServer(root, assets, value string, names []string) error {
+	listen, assetPort, err := hostAddress(value)
+	if err != nil {
+		return err
 	}
 	offset := strconv.Itoa(assetPort - baseAssetPort)
 	l := at(root)
@@ -70,7 +116,7 @@ func hostServer(root, assets, value string) error {
 		return err
 	}
 	defer log.Close()
-	serve := exec.Command(l.server, "-data", l.serverData(), "-assets", assets, "-listen", "0.0.0.0",
+	serve := exec.Command(l.server, "-data", l.serverData(), "-assets", assets, "-listen", listen,
 		"-port-offset", offset, "-control", "127.0.0.1:0", "-stdin")
 	serve.Env = append(os.Environ(), token)
 	serve.Stderr = log
@@ -80,16 +126,23 @@ func hostServer(root, assets, value string) error {
 	}
 	defer stopServer()
 	lines := bufio.NewReader(out)
-	if line, _ := lines.ReadString('\n'); !strings.Contains(line, "\"game\"") {
-		return fmt.Errorf("The server did not start. See %s.", log.Name())
-	}
 	var answer struct{ Control string }
-	line, _ := lines.ReadString('\n') // the second line names the control endpoint
-	json.Unmarshal([]byte(line), &answer)
+	if !strings.Contains(firstLine(lines), "\"game\"") {
+		err = fmt.Errorf("The server did not start. See %s.", log.Name())
+	} else if json.Unmarshal([]byte(firstLine(lines)), &answer); answer.Control == "" { // the second line
+		err = fmt.Errorf("The server did not name its control endpoint. See %s.", log.Name())
+	}
+	if err != nil {
+		serve.Process.Kill() // it may not be reading its input yet
+		return err
+	}
 	go io.Copy(io.Discard, lines)
 
 	args := []string{"--data", l.serverData(), "--assets", assets, "--tools", filepath.Join(l.data, "pods"),
-		"--control", answer.Control, "--listen", "0.0.0.0", "--port-offset", offset}
+		"--control", answer.Control, "--listen", listen, "--port-offset", offset}
+	for _, name := range names {
+		args = append(args, "--name", name)
+	}
 	if master := originalMaster(root, l.data, assets); master != "" {
 		args = append(args, "--original-master", master)
 	}
@@ -107,13 +160,21 @@ func hostServer(root, assets, value string) error {
 		return fmt.Errorf("Pod Programs did not start: %v", err)
 	}
 	defer stopPods()
-	if line, _ := bufio.NewReader(out).ReadString('\n'); !strings.Contains(line, "\"url\"") {
+	if !strings.Contains(firstLine(bufio.NewReader(out)), "\"url\"") {
+		pods.Process.Kill()
 		return fmt.Errorf("Pod Programs did not start. See %s.", podsLog.Name())
 	}
 	go io.Copy(io.Discard, out)
 
+	// The launcher on this computer plays on it without asking the network (hostedHere).
+	note := hostedFile(l.data)
+	if err := os.WriteFile(note, []byte(fmt.Sprintf("{\"assetPort\":%d}\n", assetPort)), 0o644); err != nil {
+		return err
+	}
+	defer os.Remove(note)
+
 	select {
-	case <-waitHosting(hostingText(assetPort)):
+	case <-waitHosting(hostingText(listen, assetPort)):
 		return nil
 	case <-serverExited:
 		return fmt.Errorf("The server stopped. See %s.", log.Name())
@@ -141,9 +202,14 @@ func startHeld(cmd *exec.Cmd) (out io.Reader, exited <-chan struct{}, stop func(
 }
 
 // hostingText says what the other devices enter to play on this computer.
-func hostingText(assetPort int) string {
+func hostingText(listen string, assetPort int) string {
 	offset := assetPort - baseAssetPort
-	text := fmt.Sprintf("Bunker's server is open to other devices, at asset port %d (port offset %d).\n"+
+	if listen != "0.0.0.0" {
+		return fmt.Sprintf("Bunker's server is open to other devices at %s only, at asset port %d (port offset %d).\n"+
+			"Enter %s as their server. Pod Programs are at port %d of it. The launcher on this computer plays on it by itself.",
+			listen, assetPort, offset, listen, 8090+offset)
+	}
+	text := fmt.Sprintf("Bunker's server is open to other devices on every network this computer is on, at asset port %d (port offset %d).\n"+
 		"Enter this computer's name or address as their server:\n", assetPort, offset)
 	if name, err := os.Hostname(); err == nil {
 		text += "  " + name + "\n"

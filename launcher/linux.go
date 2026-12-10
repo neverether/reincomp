@@ -25,11 +25,13 @@ type linuxOptions struct {
 	prepareOnly, launcher, noLauncher bool
 	ports                             *string // nil unless --server-ports was given
 	server                            *string // nil unless --server was given
+	serverNames                       []string
 	unity                             []string
 }
 
 const linuxUsage = `usage: Play.sh [--dump ARCHIVE | --assets FOLDER] [--prepare-only] [--launcher | --no-launcher]
-               [--server-ports [PORT|default]] [--server [PORT]] [-- UNITY ARGUMENTS]
+               [--server-ports [PORT|default]] [--server [ADDRESS][:PORT]] [--server-name NAME]
+               [-- UNITY ARGUMENTS]
 
   --dump ARCHIVE     import a resource dump (.7z or .zip)
   --assets FOLDER    use an existing imported resource directory
@@ -37,8 +39,10 @@ const linuxUsage = `usage: Play.sh [--dump ARCHIVE | --assets FOLDER] [--prepare
   --launcher         open the graphical Bunker launcher
   --no-launcher      start the game directly
   --server-ports     show or save the local asset port and exit
-  --server           serve the save to other devices on asset port 8080 (or PORT),
-                     without the game, until Ctrl+C`
+  --server           serve the save to other devices on every network (or ADDRESS)
+                     at asset port 8080 (or PORT), without the game, until Ctrl+C
+  --server-name      with --server: another name this computer is reached by, for
+                     Pod Programs opened in a browser (repeatable)`
 
 var errUsage = errors.New(linuxUsage)
 
@@ -77,6 +81,14 @@ func parseLinuxArgs(args []string) (linuxOptions, error) {
 				value = args[i]
 			}
 			o.server = &value
+		case "--server-name":
+			if !inline {
+				if i++; i == len(args) {
+					return o, fmt.Errorf("%s needs a name", name)
+				}
+				value = args[i]
+			}
+			o.serverNames = append(o.serverNames, value)
 		case "-h", "--help":
 			return o, errUsage
 		case "--":
@@ -197,7 +209,7 @@ func runLinux(root string, options linuxOptions) error {
 		if err != nil {
 			return err
 		}
-		return hostServer(root, assets, *options.server)
+		return hostServer(root, assets, *options.server, options.serverNames)
 	}
 	desktop := os.Getenv("DISPLAY") != "" || os.Getenv("WAYLAND_DISPLAY") != ""
 	direct := options.noLauncher || options.dump != "" || options.assets != "" || len(options.unity) > 0
