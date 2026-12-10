@@ -762,7 +762,13 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 		}
 	}
 	if e != nil {
-		stopped := gameStopped(e, processExitCode, gameLog.Name())
+		// The Windows player sends its own output to runtime.log beside it,
+		// so game.log holds only the launcher's lines.
+		stoppedLog := gameLog.Name()
+		if runtimeLog := filepath.Join(dir, "runtime.log"); desktop && !l.linux && regularFile(runtimeLog) {
+			stoppedLog = runtimeLog
+		}
+		stopped := gameStopped(e, processExitCode, stoppedLog)
 		// The renderer on a Bunker server host is the server's to change.
 		if (desktop || l.linux) && host == "" && !errors.Is(e, errReturnToLauncher) {
 			if note, ok := softwareAfterStartCrash(data, started, e, gameLog); ok {

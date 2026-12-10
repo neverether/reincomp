@@ -9,10 +9,10 @@ __declspec(dllexport) DWORD AmdPowerXpressRequestHighPerformance = 1;
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR commandLine, int show) {
     constexpr DWORD search = LOAD_LIBRARY_SEARCH_APPLICATION_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32;
-    // Unity startup on Proton can occupy the translated IL2CPP image's range.
-    // Load the guest runtime first so it can reserve both fixed-address images.
-    if (GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version") &&
-        !LoadLibraryExW(L"GuestRuntime.dll", nullptr, search)) {
+    // Unity startup can occupy the translated IL2CPP image's range, on Proton
+    // and on Windows (the game then stops with exit status 130). Load the guest
+    // runtime first so it can reserve both fixed-address images.
+    if (!LoadLibraryExW(L"GuestRuntime.dll", nullptr, search)) {
         std::fprintf(stderr, "Could not load GuestRuntime.dll (Windows error %lu)\n", GetLastError());
         return 1;
     }
