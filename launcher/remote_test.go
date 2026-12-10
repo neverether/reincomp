@@ -500,3 +500,19 @@ func TestServerTitle(t *testing.T) {
 	}
 	<-asked // the last one is acted on before the folder goes
 }
+
+// Looking for a server on this computer does not hold Play up when a port there does not answer.
+func TestServerOnThisComputerIsAskedBriefly(t *testing.T) {
+	silent, err := net.Listen("tcp4", "127.0.0.1:0") // accepts, and never answers
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer silent.Close()
+	started := time.Now()
+	if _, ok := findServer("127.0.0.1", silent.Addr().(*net.TCPAddr).Port, false); ok {
+		t.Fatal("a server was found")
+	}
+	if took := time.Since(started); took > 3*time.Second {
+		t.Fatalf("asked for %v", took)
+	}
+}

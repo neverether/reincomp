@@ -79,6 +79,10 @@ type serverSettings struct {
 func fetchServerSettings(host string, assetPort int, platform string) (serverSettings, error) {
 	var settings serverSettings
 	client := http.Client{Timeout: 5 * time.Second}
+	if host == "127.0.0.1" {
+		// A server on this computer answers at once; Windows takes its time to refuse a closed port.
+		client.Timeout = time.Second
+	}
 	resp, err := client.Get("http://" + net.JoinHostPort(host, strconv.Itoa(assetPort)) + "/bunker/settings/" + platform)
 	if err != nil {
 		return settings, err
