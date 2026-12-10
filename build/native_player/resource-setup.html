@@ -181,8 +181,11 @@ el('ports-form').onsubmit=async e=>{
   const button=e.currentTarget.querySelector('[type=submit]');
   button.disabled=true;
   try{
+    const host=settings.serverHost||'';
     await prefs({assetPort:portInput.valueAsNumber,serverHost:el('server-host').value});
     el('ports-dialog').close();
+    // The game that is running stays on the server it started with.
+    if(activeSession&&(settings.serverHost||'')!==host)detail('Close the game and start it again to play on '+(settings.serverHost||'this computer')+'.');
   }catch(error){el('port-error').textContent=error.message;el('port-error').hidden=false}
   finally{button.disabled=false}
 };
