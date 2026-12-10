@@ -119,27 +119,19 @@ account port 6865. Saved changes apply the next time Lunar Tear starts.
   port minus 8080 (3865 for asset port 11945). The generated APK or IPA uses
   that value. Changing ports on an installed mobile copy requires rebuilding
   the package. The Apple-silicon Mac build uses the same IPA.
-- **A server on another computer** — Enter its name or IP address as the
-  **Server host** under **Server ports** (`serverHost` in `launcher.json`).
-  That computer runs Bunker's server for other devices and Pod Programs beside
-  it: on a reincomp installation, `"Nier Reincarnation.exe" -server` or
-  `./Play.sh --server` starts both with that installation's save and game
-  files, on the phones' asset port 8080 (`-server=PORT` or `--server PORT` for
-  another), shows the computer's name and address, and runs until its window
-  is closed or Ctrl+C. The launcher finds its ports: the asset port saved here, or
-  else 8080 (the phones') or 38080, for that session; the saved port is kept.
-  Elsewhere, Bunker's `docs/REMOTE.md` has both command lines.
-  This computer then starts no server and needs no game files: it passes the
-  game, asset, account, Pod Programs and Archive ports on to that computer, so
-  the save and Pod Programs are the server's; on Windows a change there sends
-  the game back to its title screen within seconds. Display, Controller and the day changes are
-  fetched before each Play and kept apart from this computer's own; on Linux
-  the day changes do nothing. Save import and export are done on the server.
-  The traffic is plain HTTP and gRPC, so use it on your own network or VPN.
-  Clear the host, or **Restore defaults**, to play on this computer again.
-  Without a host, a Bunker server for other devices that already runs on this
-  computer is played on in the same way, with no ports passed on; when there
-  is none, the launcher starts its own server as before.
+- **Play on another computer's server** — Open **Bunker → ⋮ → Server ports**,
+  enter that computer's name or IP address as the **Server host** and select
+  **Save**. The launcher then starts no server and needs no game files. If the
+  server cannot be reached, the launcher opens with the reason. After a change
+  during play, close the game and start it again. Clear the host to play on
+  this computer. Nothing is encrypted, so use your own network or a VPN.
+- **Serve other devices** — Run `"Nier Reincarnation.exe" -server` or
+  `./Play.sh --server`. It serves this installation's save and game files on
+  asset port 8080 (`-server=PORT` or `--server PORT` for another) without
+  starting the game, shows this computer's name and address, and runs until
+  it is closed. Starting the game on the same computer without the `-server`
+  flag will connect to the running server. Bunker's `docs/REMOTE.md` covers
+  the phones and tablets.
 
 ## Controls
 
