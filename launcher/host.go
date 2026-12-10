@@ -144,15 +144,14 @@ func startHeld(cmd *exec.Cmd) (out io.Reader, exited <-chan struct{}, stop func(
 func hostingText(assetPort int) string {
 	offset := assetPort - baseAssetPort
 	text := fmt.Sprintf("Bunker's server is open to other devices, at asset port %d (port offset %d).\n"+
-		"Enter one of this computer's names or addresses as their server:\n", assetPort, offset)
+		"Enter this computer's name or address as their server:\n", assetPort, offset)
 	if name, err := os.Hostname(); err == nil {
 		text += "  " + name + "\n"
 	}
-	addresses, _ := net.InterfaceAddrs()
-	for _, address := range addresses {
-		if ip, ok := address.(*net.IPNet); ok && ip.IP.To4() != nil && !ip.IP.IsLoopback() {
-			text += "  " + ip.IP.String() + "\n"
-		}
+	// The address this computer reaches its network from. Nothing is sent.
+	if route, err := net.Dial("udp4", "192.0.2.1:9"); err == nil {
+		text += "  " + route.LocalAddr().(*net.UDPAddr).IP.String() + "\n"
+		route.Close()
 	}
 	return text + fmt.Sprintf("Pod Programs are at port %d of the same address. The launcher on this computer plays on it by itself.", 8090+offset)
 }

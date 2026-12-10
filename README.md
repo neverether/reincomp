@@ -125,7 +125,7 @@ account port 6865. Saved changes apply the next time Lunar Tear starts.
   it: on a reincomp installation, `"Nier Reincarnation.exe" -server` or
   `./Play.sh --server` starts both with that installation's save and game
   files, on the phones' asset port 8080 (`-server=PORT` or `--server PORT` for
-  another), lists the computer's names and addresses, and runs until its window
+  another), shows the computer's name and address, and runs until its window
   is closed or Ctrl+C. The launcher finds its ports: the asset port saved here, or
   else 8080 (the phones') or 38080, for that session; the saved port is kept.
   Elsewhere, Bunker's `docs/REMOTE.md` has both command lines.
