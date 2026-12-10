@@ -67,8 +67,9 @@ var forwarderWait = 15 * time.Second
 // Display and Controller for this platform in data/remote/pods, starts the
 // day again as that server counts, and sends the player back to its title
 // screen after a change in the server's Pod Programs. A server on this
-// computer (127.0.0.1) is only read from. The server's asset port is the
-// saved one or a well-known one, and is returned; stop ends the forwarder.
+// computer (127.0.0.1) is only read from, and the forwarder ends at once.
+// The server's asset port is the saved one or a well-known one, and is
+// returned; stop ends the forwarder.
 func playOn(l layout, server, host string, saved int, log io.Writer) (assetPort int, stop func(), err error) {
 	ports := []int{saved}
 	for _, port := range wellKnownAssetPorts {
@@ -78,6 +79,10 @@ func playOn(l layout, server, host string, saved int, log io.Writer) (assetPort 
 	}
 	for _, port := range ports {
 		if stop, err = startForwarder(l, server, host, port, log); err == nil {
+			if host == "127.0.0.1" { // nothing to pass on: it has fetched the settings, and is not kept
+				stop()
+				stop = func() {}
+			}
 			return port, stop, nil
 		}
 		if errors.Is(err, errNoForwarder) {

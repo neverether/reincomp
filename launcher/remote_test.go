@@ -275,6 +275,14 @@ func TestPlayOn(t *testing.T) {
 	if _, _, err := playOn(l, l.server, "127.0.0.1", baseAssetPort, &log); err == nil {
 		t.Fatal("another port was tried for this computer's server")
 	}
+	// It needs no forwarder: Bunker's has fetched the settings and is gone when playOn returns.
+	os.Remove(filepath.Join(root, "forwarder-stopped"))
+	if _, _, err := playOn(l, l.server, "127.0.0.1", baseAssetPort+30000, &log); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "forwarder-stopped")); err != nil {
+		t.Fatal("the forwarder was kept for this computer's server")
+	}
 	// A Bunker without -forward, and one that says nothing.
 	write(t, l.server, "#!/bin/sh\necho 'flag provided but not defined: -forward' >&2\nexit 2\n", 0755)
 	if _, _, err := playOn(l, l.server, "studio", baseAssetPort, &log); !errors.Is(err, errNoForwarder) {
