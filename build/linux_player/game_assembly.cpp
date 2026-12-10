@@ -611,6 +611,18 @@ extern "C" __attribute__((visibility("default"))) void il2cpp_gc_wbarrier_set_fi
         });
 }
 extern "C" uint64_t linux_il2cpp_invoke(uint32_t pc, const uint64_t *registers) {
+    enum : uint32_t {
+#define API(name, address) name = address,
+#include "api.inc"
+#undef API
+    };
+    // A Unity binding can raise while it serves a translated managed call. A
+    // nested run would put a host return marker between the throw and the
+    // game's catch, and the player would stop with "terminating with uncaught
+    // exception of type Il2CppExceptionWrapper". Unwind the native binding,
+    // then raise in its guest caller, as the Windows player does.
+    if (pc == il2cpp_raise_exception && recomp::CurrentExecutionState())
+        recomp::TailCallFromHostImport(pc, registers[0]);
     static Assembly assembly;
     Args args{};
     std::copy_n(registers,args.size(),args.begin());
