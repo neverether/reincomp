@@ -139,11 +139,16 @@ void Interop::selectDevice() {
     device.ppEnabledExtensionNames = extensions.data(); device.enabledExtensionCount = uint32_t(extensions.size());
     vkCheck(vkCreateDevice(gpu_, &device, nullptr, &device_), "create Vulkan interop device");
     vkGetDeviceQueue(device_, family_, 0, &queue_);
+    // Each step from here to the upscaler's creation writes a line when it is done: a crash inside the GPU driver
+    // leaves nothing else, and the last line then says which step it was.
+    status("Vulkan device created with %u extensions", unsigned(extensions.size()));
 }
 
 void Interop::share(unsigned slot, uint32_t w, uint32_t h, VkFormat format, GLenum glFormat) {
     VkExternalMemoryImageCreateInfo external{VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO};
     external.handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_BIT;
+    static const char *const names[] = {"color", "depth", "motion", "output"};
+    const char *const name = slot < 4 ? names[slot] : "frame";
     auto& image = images_[slot];
     image.description = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, &external};
     auto& d = image.description;
@@ -174,11 +179,13 @@ void Interop::share(unsigned slot, uint32_t w, uint32_t h, VkFormat format, GLen
     VkMemoryGetWin32HandleInfoKHR hi{VK_STRUCTURE_TYPE_MEMORY_GET_WIN32_HANDLE_INFO_KHR, nullptr, memory_[slot], VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_BIT};
     HANDLE handle = nullptr;
     vkCheck(get(device_, &hi, &handle), "export frame texture");
+    status("Shared %s texture %ux%u: created in Vulkan and exported", name, w, h);
     gl().createMemory(1, &glMemory_[slot]);
     GLint yes = GL_TRUE;
     gl().memoryParam(glMemory_[slot], GL_DEDICATED_MEMORY_OBJECT_EXT, &yes);
     gl().importMemory(glMemory_[slot], required.size, GL_HANDLE_TYPE_OPAQUE_WIN32_EXT, handle);
     glCheck("glImportMemoryWin32HandleEXT");
+    status("Shared %s texture: memory imported into OpenGL", name);
     gl().createTextures(GL_TEXTURE_2D, 1, &textures_[slot]);
     gl().storage(textures_[slot], 1, glFormat, w, h, glMemory_[slot], 0);
     CloseHandle(handle);
@@ -186,6 +193,7 @@ void Interop::share(unsigned slot, uint32_t w, uint32_t h, VkFormat format, GLen
     gl().textureParam(textures_[slot], GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     gl().textureParam(textures_[slot], GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glCheck("import frame texture");
+    status("Shared %s texture: ready in OpenGL", name);
 }
 
 void Interop::open(Choice choice, uint32_t w, uint32_t h, uint32_t outW, uint32_t outH, bool reversed) {
@@ -200,6 +208,7 @@ void Interop::open(Choice choice, uint32_t w, uint32_t h, uint32_t outW, uint32_
     for(auto& f:submitted_)vkCheck(vkCreateFence(device_, &fence, nullptr, &f), "create FSR fence");
     cmd_=commands_[slot_];
     vkCheck(vkResetFences(device_,1,&submitted_[slot_]),"initialize FSR fence");
+    status("Vulkan command buffers and fences created");
     VkExportSemaphoreCreateInfo external{VK_STRUCTURE_TYPE_EXPORT_SEMAPHORE_CREATE_INFO, nullptr, VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_WIN32_BIT};
     VkSemaphoreCreateInfo sem{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO, &external};
     const auto get = reinterpret_cast<PFN_vkGetSemaphoreWin32HandleKHR>(vkGetDeviceProcAddr(device_, "vkGetSemaphoreWin32HandleKHR"));
@@ -209,10 +218,12 @@ void Interop::open(Choice choice, uint32_t w, uint32_t h, uint32_t outW, uint32_
         VkSemaphoreGetWin32HandleInfoKHR hi{VK_STRUCTURE_TYPE_SEMAPHORE_GET_WIN32_HANDLE_INFO_KHR, nullptr, signals_[i], VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_WIN32_BIT};
         HANDLE handle = nullptr;
         vkCheck(get(device_, &hi, &handle), "export shared semaphore");
+        status("Shared semaphore %u: created in Vulkan and exported", i);
         gl().importSignal(glSignals_[i], GL_HANDLE_TYPE_OPAQUE_WIN32_EXT, handle);
         CloseHandle(handle);
     }
     glCheck("import shared semaphores");
+    status("Shared semaphores imported into OpenGL");
     share(Color,w,h,VK_FORMAT_R16G16B16A16_SFLOAT,GL_RGBA16F);
     share(Depth,w,h,VK_FORMAT_R32_SFLOAT,GL_R32F);
     share(Motion,w,h,VK_FORMAT_R16G16_SFLOAT,GL_RG16F);
@@ -224,6 +235,7 @@ void Interop::open(Choice choice, uint32_t w, uint32_t h, uint32_t outW, uint32_
                    w, h, outW, outH, reversed);
     barriers(false,true);
     submit(true);
+    status("First Vulkan commands submitted and handed to OpenGL");
     initialized_ = true;
 }
 

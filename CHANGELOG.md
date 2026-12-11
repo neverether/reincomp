@@ -11,6 +11,10 @@ above the dated sections it holds.
 - **Controls while flying:** W A S D move, E and Q rise and sink, hold the right mouse button to look, Shift is fast, the wheel changes the speed. On a controller: left stick moves, right stick looks, the triggers sink and rise, A is fast.
 - Needs a Bunker release that has the free camera; `bunker.lock.json` still names 1.16.4.
 
+### Changed
+
+- **Windows:** when an upscaler crashes the game at its start, the logs say more. `fsr31.log` has a line after each step of its setup, and `runtime.log` names the DLL the crash was in. A Radeon RX 6500M crashed with FSR 3 before AMD's FidelityFX was reached, and the logs could not say where.
+
 ## 0.7.0 (2026-12-10)
 
 Includes Bunker 1.16.4.

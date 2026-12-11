@@ -392,6 +392,18 @@ LONG WINAPI Crash(EXCEPTION_POINTERS *exception){
       exception->ExceptionRecord->ExceptionCode,exception->ExceptionRecord->ExceptionAddress,stage,constructor_index,std::size(kInitializers));
   std::fprintf(stderr,"Unity bootstrap: native crash thread=%lu module=%p\n",
       GetCurrentThreadId(),static_cast<void*>(GetModuleHandleW(nullptr)));
+  // Which DLL the faulting instruction is in, and where in it: a crash inside a GPU driver or another vendor's
+  // library names itself. The address alone says nothing in a log from someone else's computer.
+  {
+    HMODULE owner=nullptr;
+    char name[MAX_PATH]="";
+    if(GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+           static_cast<LPCWSTR>(exception->ExceptionRecord->ExceptionAddress),&owner)&&owner&&GetModuleFileNameA(owner,name,sizeof name)){
+      const char *file=std::strrchr(name,'\\');
+      std::fprintf(stderr,"Unity bootstrap: native crash in %s+%#llx\n",file?file+1:name,
+          static_cast<unsigned long long>(static_cast<const char*>(exception->ExceptionRecord->ExceptionAddress)-reinterpret_cast<const char*>(owner)));
+    }else std::fprintf(stderr,"Unity bootstrap: native crash address is in no loaded module\n");
+  }
   const auto &record=*exception->ExceptionRecord;
   if((record.ExceptionCode==EXCEPTION_ACCESS_VIOLATION||record.ExceptionCode==EXCEPTION_IN_PAGE_ERROR)&&record.NumberParameters>=2)
     std::fprintf(stderr,"Unity bootstrap: native memory fault operation=%llu address=%#llx (0=read,1=write,8=execute)\n",
