@@ -159,7 +159,7 @@ def patch_bunker_library(image, bunker, work):
     return bytes(patched)
 
 
-def build(image_path, unity, tools, out, heads, jobs, scratch=None, bunker=None, trace=False):
+def build(image_path, unity, tools, out, heads, jobs, scratch=None, bunker=None, trace=False, shards=None):
     if jobs < 1:
         raise ValueError("--jobs must be positive")
     image = image_path.read_bytes()
@@ -224,6 +224,7 @@ def build(image_path, unity, tools, out, heads, jobs, scratch=None, bunker=None,
                         "--target", "x86_64-linux-gnu", "--out", traces, "--image-cache", (scratch or out) / "images",
                         "--patches", merged,
                         *(["--scratch",scratch] if scratch else []),
+                        *(["--shards", shards / "lifted"] if shards else []),
                         *options], check=True)
         manifest = json.loads((traces / "result.json").read_bytes())
         return [traces / name for name in manifest["objects"]], set(manifest.get("unlinked", []))
@@ -292,7 +293,7 @@ def build(image_path, unity, tools, out, heads, jobs, scratch=None, bunker=None,
         builder = ROOT / "recompiler/tools/build_spring_group.py"
         version = hashlib.sha256(builder.read_bytes() + springs.read_bytes() + lifted_image.stem.encode() +
                                  (tools / "poll-instrument").read_bytes()).hexdigest()[:16]
-        spring = out / ("spring-" + version)
+        spring = (shards or out) / ("spring-" + version)
         if not (spring / "spring.rsp").exists():
             subprocess.run([sys.executable, builder, "--image", lifted_image, "--image-sha256", lifted_image.stem,
                             "--heads", heads, "--lifter", tools / "remill-lift", "--semantics", tools,
@@ -331,6 +332,8 @@ if __name__ == "__main__":
     parser.add_argument("--heads", type=Path, help="original guest entry addresses to compile (default: VM bootstrap)")
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument("--scratch", type=Path, help="store temporary LLVM IR and the shared input image on a fast local filesystem")
+    parser.add_argument("--shards", type=Path, help="keep the compiled game code here for every build on this machine; "
+                        "a build in a new --out folder then compiles only what changed")
     parser.add_argument("--bunker", type=Path, required=True, help="the pinned Bunker checkout, for its controller code")
     parser.add_argument("--pad-trace", action="store_true", help="a verification build: the controller code logs to bunker-pad.log")
     args = parser.parse_args()
@@ -342,4 +345,5 @@ if __name__ == "__main__":
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             parser.exit(1, f"Another Linux assembly build is using {out}\n")
-        build(args.lib, args.unity, args.toolchain.resolve(), out, args.heads, args.jobs, args.scratch, args.bunker, args.pad_trace)
+        build(args.lib, args.unity, args.toolchain.resolve(), out, args.heads, args.jobs, args.scratch, args.bunker, args.pad_trace,
+              args.shards.resolve() if args.shards else None)

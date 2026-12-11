@@ -171,6 +171,13 @@ python3 build/linux_player/stage.py --install "$install" --unity "$unity" \
 )
 ```
 
+`--shards DIR` keeps the compiled game code in DIR, for every build on the
+machine: a build in a new `--out` folder (the next release, say) then compiles only
+what changed, and prints how many shards it took from DIR. Without it, only a rerun
+in the same `--out` folder reuses them. A shard is reused when the tools, options,
+patched library, entry lists and its own entries are the same, so a change to the
+game-code patches compiles everything again.
+
 The title screen accepts a mouse tap. To check the Linux server separately, run
 its self-test against a private save.
 

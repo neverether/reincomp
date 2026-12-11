@@ -13,7 +13,7 @@ round and reported. Finished shards are kept: run again to resume.
 Output: OUT/shard-NNNNN.o and OUT/result.json (the objects in link order and
 any heads added).
 """
-import argparse, concurrent.futures, hashlib, json, os, re, shlex, shutil, subprocess, sys
+import argparse, concurrent.futures, hashlib, json, os, re, shlex, shutil, subprocess, sys, threading
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -38,6 +38,8 @@ def main():
     ap.add_argument('--patches', type=Path, help='game/patches.json: code bytes to change before lifting')
     ap.add_argument('--image-cache', type=Path, help='share immutable, SHA-256-named lifter input images between output directories')
     ap.add_argument('--scratch', type=Path, help='fast local storage for temporary LLVM IR and trace lists')
+    ap.add_argument('--shards', type=Path, help='keep finished shards here for other output folders: a shard is reused '
+                    'when the tools, options, image, heads and its own entries are the same')
     ap.add_argument('--out', type=Path, required=True)
     ap.add_argument('--shard-size', type=int, default=128)
     ap.add_argument('--jobs', type=int, default=8)
@@ -131,11 +133,41 @@ def build(a,scratch):
         recipe = hashlib.sha256((recipe + file_digest(a.trace_boundaries)).encode()).hexdigest()
     manifest = a.out / 'result.json'
     manifest.unlink(missing_ok=True)
+    counts = {'kept': 0, 'shared': 0, 'compiled': 0}
+    counting = threading.Lock()
+    def tally(kind):
+        with counting:
+            counts[kind] += 1
+
+    def place(source, target):
+        # A finished file under its final name, never a part of one: a hard link
+        # where the folders share a volume, else a copy.
+        pending = target.with_name(f'{target.name}.{os.getpid()}.{threading.get_ident()}.tmp')
+        pending.unlink(missing_ok=True)
+        try:
+            os.link(source, pending)
+        except OSError:
+            shutil.copyfile(source, pending)
+        pending.replace(target)
+
+    def shared(index, entries, trace_heads):
+        # The shared folder's name for a shard: everything its object is made from.
+        if not a.shards:
+            return None
+        key = hashlib.sha256(json.dumps([recipe, index, entries, trace_heads]).encode()).hexdigest()
+        return a.shards / key[:2] / key
+
+    def publish(store, obj, done):
+        if store and not store.with_suffix('.done').exists():
+            store.parent.mkdir(parents=True, exist_ok=True)
+            place(obj, store.with_suffix('.o'))
+            place(done, store.with_suffix('.done'))
 
     def lift(job):
-        index, entries, heads_file = job
+        index, entries, heads_file, trace_heads = job
         prefix = a.out / f'shard-{index:05d}'
         obj, done = prefix.with_suffix('.o'), prefix.with_suffix('.done')
+        store = shared(index, entries, trace_heads)
         if done.exists():
             if obj.exists():
                 try:
@@ -143,8 +175,20 @@ def build(a,scratch):
                 except json.JSONDecodeError:
                     cached = {}  # Older releases wrote the marker in place.
                 if cached.get('recipe') == recipe:
+                    publish(store, obj, done)
+                    tally('kept')
                     return index, cached
             done.unlink()
+        if store and store.with_suffix('.done').exists() and store.with_suffix('.o').exists():
+            try:
+                cached = json.loads(store.with_suffix('.done').read_text())
+            except json.JSONDecodeError:
+                cached = {}
+            if cached.get('recipe') == recipe:
+                place(store.with_suffix('.o'), obj)
+                place(store.with_suffix('.done'), done)
+                tally('shared')
+                return index, cached
         work = scratch / prefix.name
         ef, ll, pl = work.with_suffix('.entries'), work.with_suffix('.ll'), work.with_suffix('.poll.ll')
         ef.write_text(''.join(f'{x:#x}\n' for x in entries))
@@ -176,6 +220,8 @@ def build(a,scratch):
         marker = prefix.with_suffix('.done.tmp')
         marker.write_text(json.dumps(summary))
         marker.replace(done)
+        publish(store, obj, done)
+        tally('compiled')
         return index, summary
 
     known, lifted, objects, added, index, rounds = set(heads), set(), [], [], 0, 0
@@ -189,8 +235,9 @@ def build(a,scratch):
             heads_file = scratch / f'heads-round{rounds}.txt'
             heads_file.write_text(''.join(f'{x:#x}\n' for x in sorted(known | boundaries)))
         jobs = []
+        trace_heads = file_digest(heads_file) if a.shards else None
         for i in range(0, len(pending), a.shard_size):
-            jobs.append((index, pending[i:i + a.shard_size], heads_file))
+            jobs.append((index, pending[i:i + a.shard_size], heads_file, trace_heads))
             index += 1
         wanted = set()
         with concurrent.futures.ThreadPoolExecutor(a.jobs) as pool:
@@ -222,6 +269,8 @@ def build(a,scratch):
     if a.entry_only:
         summary['unlinked'] = len(result['unlinked'])
     print(json.dumps(summary))
+    if a.shards:
+        print(f"Shards: {counts['kept']} already here, {counts['shared']} from {a.shards}, {counts['compiled']} compiled", flush=True)
 
 
 if __name__ == '__main__':
