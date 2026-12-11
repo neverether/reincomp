@@ -98,6 +98,7 @@ static bool readRecordedPad(HWND,XINPUT_GAMEPAD &state,POINT &swipe,bool &click)
 #define XInputGetState mockState
 #define PostMessageW postInputMessage
 #define readPlayStation readRecordedPad
+#include "../free-cam-controls.h"
 #include "../desktop-input.h"
 #undef readPlayStation
 #undef GetForegroundWindow

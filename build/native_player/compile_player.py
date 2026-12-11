@@ -91,7 +91,7 @@ def compile_adapter(work, dest, cxx, flags, original, bunker, abi):
     mobile = bunker/'android/app/src/main/cpp'
     modules = []
     for name in ('title_now','badge_pace','arena_season','big_hunt_season','render_pace','flying_mom',
-                 'roulette_ads','bunker_button_layout','controller_rules','controller_actions'):
+                 'roulette_ads','bunker_button_layout','controller_rules','controller_actions','free_cam','free_cam_pose','free_cam_ui'):
         obj = work/(name+'.o')
         run(cxx,'-x','c','-std=gnu11','-O2','-c',mobile/(name+'.c'),'-o',obj)
         modules.append(obj)

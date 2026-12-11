@@ -1,11 +1,12 @@
-// Bunker's controller code (controller_actions.c, controller_rules.c) and a new
-// player's voice language step (voice_language.c) in the Linux player. The phones hook EventSystem.Update; here the player's input
+// Bunker's controller code (controller_actions.c, controller_rules.c), a new
+// player's voice language step (voice_language.c) and the free camera (free_cam.c) in the Linux player. The phones hook EventSystem.Update; here the player's input
 // calls it once a frame on Unity's main thread (desktop_input.h). The IL2CPP
 // entries it asks for are this library's own exports (api.S), which run the
 // original code.
 #include "../native_player/desktop-pad.h"
 #include "play_controller.h"
 #include "title_frame.h"
+#include <atomic>
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
@@ -13,6 +14,7 @@
 #include <string>
 extern "C" {
 #include "controller_actions.h"
+#include "free_cam.h"
 #include "voice_language.h"
 #define IL2CPP(name) void il2cpp_##name();
 #define IL2CPP_NAMES(X) X(domain_get) X(domain_get_assemblies) X(assembly_get_image) X(class_from_name) \
@@ -21,7 +23,8 @@ extern "C" {
     X(runtime_class_init) X(field_static_get_value) X(field_static_set_value) X(gchandle_new_weakref) \
     X(gchandle_get_target) X(gchandle_free) X(class_get_parent) X(class_get_methods) X(method_get_name) \
     X(method_get_param_count) X(field_get_offset) X(array_new) X(method_get_object) X(method_get_from_reflection) \
-    X(string_chars) X(string_length) X(thread_attach) X(get_corlib) X(string_new)
+    X(string_chars) X(string_length) X(thread_attach) X(get_corlib) X(string_new) X(method_get_param) \
+    X(type_get_name) X(free)
 IL2CPP_NAMES(IL2CPP)
 #undef IL2CPP
 }
@@ -95,6 +98,33 @@ void voiceFrame() {
 }
 }
 
+// The free camera (Bunker's free_cam.c). The phones hook CinemachineBrain.LateUpdate; here the player sees that
+// call at il2cpp_runtime_invoke (game_assembly.cpp) and runs the camera's step after it. The setting lies
+// beside the saves, where Pod Programs > Mods writes it.
+namespace {
+std::atomic<void *> freeCamLateUpdate{};
+void freeCamFrame() {
+    static bool tried=false;
+    if (tried) return;
+    tried=true;
+    const char *data=std::getenv("REINCOMP_PLAYER_DATA");
+    if (!data || !*data) return;
+    const std::string path=std::string(data)+"/save/free_cam.conf";
+    const bool ready=free_cam_init(resolve,say,path.c_str(),0)==0 && free_cam_prepare()==0;
+    if (ready) freeCamLateUpdate.store(free_cam_late_method(),std::memory_order_release);
+    say(ready ? "Bunker free camera: ready" : "Bunker free camera: could not resolve the camera's driver");
+}
+}
+void *linuxFreeCamLateUpdate() { return freeCamLateUpdate.load(std::memory_order_acquire); }
+void linuxFreeCamLate(void *brain) { free_cam_late(brain); }
+void linuxFreeCamToggle() { free_cam_toggle(); }
+int linuxFreeCamActive() { return free_cam_active(); }
+// free-cam-controls.h's values, in FreeCamInput's order.
+void linuxFreeCamInput(const float *values) {
+    const FreeCamInput input{{values[0],values[1],values[2]},{values[3],values[4]},values[5],values[6],values[7]!=0};
+    free_cam_input(&input);
+}
+
 // Unity's main thread, once a frame after the input was read.
 void linuxPadFrame(bool covered) {
     static const bool prepared=(bunker_pad_prepare(resolve),true);
@@ -102,4 +132,5 @@ void linuxPadFrame(bool covered) {
     bunker_pad_frame(nullptr,covered);
     voiceFrame();
     linuxTitleFrame(resolve,say);
+    freeCamFrame();
 }

@@ -102,6 +102,8 @@ def main():
         app = original(token, origin)
         # This player has the controller's direct buttons and their keys: Pod Programs shows its Controller page.
         app.state.desktop_controller = 'windows'
+        # This player flies the camera (Bunker's free_cam.c, desktop-input.h): Pod Programs > Mods offers the switch.
+        app.state.free_camera = True
         @app.get('/bunker/archive')
         @app.get('/bunker/archive/{path:path}')
         async def open_archive(request: Request, path: str = ''):

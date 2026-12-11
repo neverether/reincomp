@@ -1,5 +1,6 @@
 #pragma once
 #include "../native_player/desktop-touch.h"
+#include "../native_player/free-cam-controls.h"
 #include "bunker_view_link.h"
 #include "keyboard_touch.h"
 #include "play_controller.h"
@@ -45,6 +46,7 @@ class LinuxDesktopInput {
     int padButton=-1,padChecked=0,screenSent=0;
     bool padBack=false,lastBack=false,walkTurn=false;
     int ring[3]{-1,-1,0};
+    free_cam_controls::Controls camera;
     const bool trace=std::getenv("REINCOMP_TRACE_DESKTOP_INPUT")!=nullptr;
 
     static double seconds() {
@@ -107,6 +109,41 @@ class LinuxDesktopInput {
         }
     }
 
+    // The free camera (Bunker's free_cam.c), when Pod Programs > Mods allows it. True while the camera is flown:
+    // the keys, the wheel and the controller fly it then and are not the game's (free-cam-controls.h says
+    // which). The left mouse button still presses the game's buttons.
+    bool fly(bool game,linux_pad::State &pad,Point mouse,bool look,float *wheel,float dt) {
+        if (!freeCam.toggle || !freeCam.active || !freeCam.input) return false;
+        const auto pressed=[&](int code){ return game && key(code); };  // Unity's KeyCode
+        free_cam_controls::Keys keys;
+        keys.toggle=pressed(287);  // F6
+        keys.left=pressed('a'); keys.right=pressed('d'); keys.forward=pressed('w'); keys.back=pressed('s');
+        keys.up=pressed('e') || pressed(' '); keys.down=pressed('q') || pressed(306) || pressed(305);
+        keys.fast=pressed(304) || pressed(303); keys.zoom=pressed(308) || pressed(307);
+        free_cam_controls::Pad stick;
+        if (pad.connected) {
+            const auto up=[](short y){ return y==-32768 ? short(32767) : short(-y); };
+            const float dead=play.settings().dead;
+            const auto move=bunker::desktop_touch::thumb(pad.lx,up(pad.ly),7849*dead);
+            const auto aim=bunker::desktop_touch::thumb(pad.rx,up(pad.ry),8689*dead);
+            stick.connected=true;
+            stick.sticks=pad.held[linux_pad::L3] && pad.held[linux_pad::R3];
+            stick.fast=pad.held[linux_pad::A];
+            stick.lx=move.x; stick.ly=move.y; stick.rx=aim.x; stick.ry=aim.y;
+            stick.lt=pad.lt; stick.rt=pad.rt;
+        }
+        if (camera.toggled(game,keys,stick)) freeCam.toggle();
+        if (!freeCam.active()) { camera.rest(); return false; }
+        float values[free_cam_controls::Values];
+        camera.read(game,keys,stick,{mouse.x,mouse.y,look,wheel[1]},dt,values);
+        // The Bunker's button was read before this.
+        pad={};
+        pad.connected=stick.connected;
+        wheel[0]=wheel[1]=0;
+        freeCam.input(values);
+        return true;
+    }
+
     void sample() {
         if (!frame || !count || !width || !height || !delta || !position || !held || !down || !up || !key) return;
         int current=frame();
@@ -123,13 +160,14 @@ class LinuxDesktopInput {
         const float dt=delta();
         int w=width(),h=height();
         const double now=seconds();
-        const auto pad=joystick.read(now);
+        auto pad=joystick.read(now);
         // The pane and the game's pages are in the game's window: while they have the keyboard the game is still in use.
         const bool focused=!focus || focus() || (view && view->hasKeys());
         bunker(w,h,pad.connected && focused && pad.held[linux_pad::Bunker]);
         if (onFrame) onFrame();
         // A pane over the game takes the pointer and the keys the game would read.
         bool inactive=!focused || covered;
+        const bool flying=fly(!inactive,pad,at,held(1)!=0,wheel,dt);
 
         play_controller::Frame f;
         f.now=now; f.frame=current; f.dt=dt; f.w=w; f.h=h; f.focused=focused;
@@ -137,7 +175,7 @@ class LinuxDesktopInput {
         f.covered=covered || (pageCovers && pageCovers(w,h));
         f.mouse=at; f.wheel=wheel[1];
         f.mouseUsed=pressed || button || released || wheel[0] || wheel[1];
-        f.key=[this](int code){ return key(code) || (keyDown && keyDown(code)); };
+        f.key=[this,flying](int code){ return !flying && (key(code) || (keyDown && keyDown(code))); };
         f.pageEscape=view && view->takeEscape();
         const auto out=play.frame(f,pad);
         lastBack=padBack; padBack=out.back;
@@ -151,8 +189,9 @@ class LinuxDesktopInput {
             log("controller phase=%d position=%.1f,%.1f surface=%d,%d",int(padPointer.touch.phase),out.at.x,out.at.y,w,h);
 
         bunker::windows::keyboard_touch::Stick stick;
-        stick.Set('W',key('w') || key(273) || out.up); stick.Set('S',key('s') || key(274) || out.down);
-        stick.Set('A',key('a') || key(276) || out.left); stick.Set('D',key('d') || key(275) || out.right);
+        const auto walk=[&](int letter,int arrow){ return !flying && (key(letter) || key(arrow)); };
+        stick.Set('W',walk('w',273) || out.up); stick.Set('S',walk('s',274) || out.down);
+        stick.Set('A',walk('a',276) || out.left); stick.Set('D',walk('d',275) || out.right);
         auto target=stick.Target(w,h);
         Point origin{target.origin_x,h-target.origin_y};
         const float radius=std::fmin(w,h)*.15f;
@@ -206,6 +245,8 @@ public:
     std::function<void()> onFrame;  // After the window has been polled, once a frame.
     // Once a frame after the input: the core's frame (controller_actions.c), told whether play is covered.
     std::function<void(bool)> onPadFrame;
+    // The free camera's switch, whether it is flown, and this frame's input for it (play_core.cpp).
+    struct FreeCam { void (*toggle)()=nullptr; int (*active)()=nullptr; void (*input)(const float *)=nullptr; } freeCam;
     // Whether one of the game's own pages lies over the middle of a W x H screen.
     std::function<bool(int,int)> pageCovers;
     linux_pad::Joystick joystick;

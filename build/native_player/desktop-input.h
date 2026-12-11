@@ -156,6 +156,61 @@ struct Shortcut {
         return pressed;
     }
 };
+// The free camera (Bunker's free_cam.c, in GameAssembly.dll), when Pod Programs > Mods allows it. While it is on
+// the keys, the right mouse button, the wheel and the controller fly the camera and are not the game's
+// (free-cam-controls.h says which). The left mouse button still presses the game's buttons.
+struct FreeCam {
+    void (*toggle)()=nullptr;
+    int (*active)()=nullptr;
+    void (*input)(const float *)=nullptr;
+    bool resolved=false;
+    free_cam_controls::Controls controls;
+    void resolve(){
+        if(resolved)return;
+        resolved=true;
+        const auto dll=GetModuleHandleW(L"GameAssembly.dll");
+        toggle=reinterpret_cast<void(*)()>(GetProcAddress(dll,"DesktopFreeCamToggle"));
+        active=reinterpret_cast<int(*)()>(GetProcAddress(dll,"DesktopFreeCamActive"));
+        input=reinterpret_cast<void(*)(const float *)>(GetProcAddress(dll,"DesktopFreeCamInput"));
+    }
+    // True while the camera is flown: the controller and the wheel are used up here.
+    bool sample(bool game,bool connected,XINPUT_GAMEPAD &pad,Point mouse,bool look,float *wheel,float dt,float dead){
+        resolve();
+        if(!toggle || !active || !input)return false;
+        const auto held=[&](int vk){return game && GetAsyncKeyState(vk)<0;};
+        free_cam_controls::Keys keys;
+        keys.toggle=held(VK_F6);
+        keys.left=held('A'); keys.right=held('D'); keys.forward=held('W'); keys.back=held('S');
+        keys.up=held('E') || held(VK_SPACE); keys.down=held('Q') || held(VK_CONTROL);
+        keys.fast=held(VK_SHIFT); keys.zoom=held(VK_MENU);
+        free_cam_controls::Pad stick;
+        if(connected){
+            const WORD sticks=XINPUT_GAMEPAD_LEFT_THUMB|XINPUT_GAMEPAD_RIGHT_THUMB;
+            const auto move=thumb(pad.sThumbLX,pad.sThumbLY,int(XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE*dead));
+            const auto aim=thumb(pad.sThumbRX,pad.sThumbRY,int(XINPUT_GAMEPAD_RIGHT_THUMB_DEADZONE*dead));
+            stick.connected=true;
+            stick.sticks=(pad.wButtons&sticks)==sticks;
+            stick.fast=(pad.wButtons&XINPUT_GAMEPAD_A)!=0;
+            stick.lx=move.x; stick.ly=move.y; stick.rx=aim.x; stick.ry=aim.y;
+            stick.lt=pad.bLeftTrigger/255.f; stick.rt=pad.bRightTrigger/255.f;
+        }
+        if(controls.toggled(game,keys,stick))toggle();
+        if(!active()){controls.rest();return false;}
+        float values[free_cam_controls::Values];
+        controls.read(game,keys,stick,{mouse.x,mouse.y,look,wheel[1]},dt,values);
+        if(connected){
+            // Back still opens the Bunker.
+            const WORD keep=pad.wButtons&XINPUT_GAMEPAD_BACK;
+            pad={};
+            pad.wButtons=keep;
+        }
+        wheel[0]=wheel[1]=0;
+        input(values);
+        return true;
+    }
+};
+static FreeCam freeCam;
+static bool flying;
 static bool mouseBackHeld, mouseBackDown, mouseBackUp;
 static bool sparseMouse=std::getenv("REINCOMP_COMPARE_MENU_POINTER")==nullptr, needMouse=true;
 static uint64_t mouseChecks=0, idleChecks=0;
@@ -539,6 +594,13 @@ static void advance(){
     padLink.resolve();
     loadTuning();
     if(!tuning.touchpad){swipe={};touchpadClick=false;}
+    {
+        GUITHREADINFO owner{sizeof(owner)};
+        const bool keysHere=focused && GetGUIThreadInfo(0,&owner) &&
+                            (owner.hwndFocus==window || (parent && owner.hwndFocus==parent));
+        flying=freeCam.sample(keysHere,padConnected,pad,pos,mouseHeld(1)!=0,wheel,dt,tuning.dead);
+        if(flying){swipe={};touchpadClick=false;}
+    }
     // Which screen the game shows decides what X, Y and the D-pad do; a battle rests the ring on the selected character.
     int screen=desktop_pad::Field;
     bool canConfirm=false;
@@ -645,7 +707,7 @@ static void advance(){
     static bool walking=false;
     // Poll shortcuts on one clock. Unity can report a delayed key-down after
     // the Win32 release of the same press.
-    const auto heldKey=[&](int vk){return fieldInput && GetAsyncKeyState(vk)<0;};
+    const auto heldKey=[&](int vk){return fieldInput && !flying && GetAsyncKeyState(vk)<0;};
     const bool space=heldKey(VK_SPACE);
     if(skip.sample(fieldInput,padConnected,space,pad.wButtons&XINPUT_GAMEPAD_Y)){
         // In a battle Y is the game side's: skip when there is something to skip, else the second weapon skill.
@@ -739,7 +801,7 @@ static void advance(){
         // Unity can miss keyboard state when its window is embedded in the launcher.
         // The host can retain focus after Deploy. A focused WebView owns its own keys.
         auto active=[&](int key,int vk){
-            return fieldInput && (keyHeld(key) || (keyDown && keyDown(key)) || (parent && heldKey(vk)));
+            return fieldInput && !flying && (keyHeld(key) || (keyDown && keyDown(key)) || (parent && heldKey(vk)));
         };
         keys.Set('W',active('w','W') || (pad.wButtons&XINPUT_GAMEPAD_DPAD_UP));
         keys.Set('A',active('a','A') || (pad.wButtons&XINPUT_GAMEPAD_DPAD_LEFT));

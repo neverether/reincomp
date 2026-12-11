@@ -3,7 +3,7 @@ project(LinuxGameAssembly LANGUAGES C CXX ASM)
 find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 set(root "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 file(STRINGS "${GENERATED}/objects.txt" objects)
-# Bunker's controller code, voice language step and return to the title, from the pinned Bunker checkout (-DBUNKER=<folder>).
+# Bunker's controller code, voice language step, return to the title and free camera, from the pinned Bunker checkout (-DBUNKER=<folder>).
 if(NOT BUNKER)
   message(FATAL_ERROR "Set BUNKER to the pinned Bunker checkout: the player builds in its controller and voice code.")
 endif()
@@ -11,6 +11,7 @@ set(bunker_core "${BUNKER}/android/app/src/main/cpp")
 add_library(GameAssembly SHARED api.S asset_bundles.cpp bunker_events.cpp engine_bridge.cpp firebase_linux.cpp display_settings.cpp game_assembly.cpp game_pages.cpp game_traces.S movie_player.cpp native_gc.cpp octo_download.cpp play_core.cpp restart_scene.cpp
     "${bunker_core}/controller_rules.c" "${bunker_core}/controller_actions.c"
     "${bunker_core}/voice_language.c" "${bunker_core}/voice_language_step.c" "${bunker_core}/roulette_ads.c" "${bunker_core}/title_now.c"
+    "${bunker_core}/free_cam.c" "${bunker_core}/free_cam_pose.c" "${bunker_core}/free_cam_ui.c"
     "${root}/runtime/elfload.c" "${root}/runtime/runtime.cpp" "${root}/runtime/cooperative_poll.cpp"
     "${root}/runtime/format.cpp" "${root}/host/libc.cpp" "${root}/host/logging.cpp"
     "${root}/host/signal_host.cpp" "${root}/host/semaphore_host.cpp" "${root}/host/nonlocal_jmp.cpp"
@@ -21,12 +22,13 @@ target_compile_options(GameAssembly PRIVATE -O2 -fvisibility=hidden)
 target_compile_definitions(GameAssembly PRIVATE ADDRESS_SIZE_BITS=64)
 target_include_directories(GameAssembly PRIVATE "${GENERATED}" "${root}/runtime" "${root}/host" "${root}/third_party/remill-include" "${bunker_core}")
 set_source_files_properties("${bunker_core}/controller_rules.c" "${bunker_core}/controller_actions.c"
-    "${bunker_core}/voice_language.c" "${bunker_core}/voice_language_step.c" "${bunker_core}/roulette_ads.c" "${bunker_core}/title_now.c" PROPERTIES COMPILE_OPTIONS "-std=gnu11")
+    "${bunker_core}/voice_language.c" "${bunker_core}/voice_language_step.c" "${bunker_core}/roulette_ads.c" "${bunker_core}/title_now.c"
+    "${bunker_core}/free_cam.c" "${bunker_core}/free_cam_pose.c" "${bunker_core}/free_cam_ui.c" PROPERTIES COMPILE_OPTIONS "-std=gnu11")
 # A verification build: the core writes what each press met to bunker-pad.log beside the player.
 if(BUNKER_PAD_TRACE)
   target_compile_definitions(GameAssembly PRIVATE BUNKER_PAD_TRACE)
 endif()
-target_link_libraries(GameAssembly PRIVATE pthread dl atomic OpenSSL::Crypto)
+target_link_libraries(GameAssembly PRIVATE pthread dl atomic m OpenSSL::Crypto)
 target_link_options(GameAssembly PRIVATE -Wl,-z,defs -Wl,--wrap=sub_825aad50 -Wl,--wrap=sub_836175ec -Wl,--wrap=sub_853395b8 -Wl,--wrap=sub_85343504 -Wl,--wrap=sub_84bc1da8 -Wl,--wrap=sub_84bc1edc -Wl,--wrap=sub_84bc1efc "-Wl,--version-script=${GENERATED}/exports.map")
 set_target_properties(GameAssembly PROPERTIES PREFIX "" LINK_DEPENDS "${GENERATED}/exports.map")
 # The character spring animation group (build_spring_group.py): its object and

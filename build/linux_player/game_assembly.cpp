@@ -60,6 +60,13 @@ void deliverLinuxGamePages();
 bool linuxGamePageCovers(int w,int h);
 play_controller::Core linuxPadCore();
 void linuxPadFrame(bool covered);
+// The free camera (play_core.cpp): CinemachineBrain.LateUpdate's MethodInfo once it is ready, the step after
+// that call, and what the input side asks of it.
+void *linuxFreeCamLateUpdate();
+void linuxFreeCamLate(void *brain);
+void linuxFreeCamToggle();
+int linuxFreeCamActive();
+void linuxFreeCamInput(const float *values);
 void applyLinuxDisplay();
 std::function<void(State &)> bindLinuxGamePages(std::string_view name,void *fn);
 void installLinuxMoviePlayer(const std::filesystem::path &streamingAssets);
@@ -316,6 +323,7 @@ public:
         // The controller's buttons and keys on battles, menus and dialogs: Bunker's controller code (play_core.cpp).
         input.play.core=linuxPadCore();
         input.onPadFrame=linuxPadFrame;
+        input.freeCam={linuxFreeCamToggle,linuxFreeCamActive,linuxFreeCamInput};
         input.pageCovers=linuxGamePageCovers;
         liveness.install([this](Callback callback){ return bind(std::move(callback)); });
         static const char *const names[] = {
@@ -552,6 +560,13 @@ public:
                 auto ns=reinterpret_cast<const char *>(run(il2cpp_class_get_namespace,{klass}));
                 std::fprintf(stderr,"Linux managed invocation: %s.%s::%s\n",ns,type,method);
             }
+        }
+        // The free camera takes the scene's camera after its driver placed it (Unity's main thread).
+        if (pc==il2cpp_runtime_invoke && args[0] && args[1] && reinterpret_cast<void *>(args[0])==linuxFreeCamLateUpdate()) {
+            const auto result=run(pc,args);
+            const auto exception=reinterpret_cast<void **>(args[3]);
+            if (!exception || !*exception) linuxFreeCamLate(reinterpret_cast<void *>(args[1]));
+            return result;
         }
         if (pc == il2cpp_add_internal_call)
             args[1] = engineCallback(reinterpret_cast<const char *>(args[0]),reinterpret_cast<void *>(args[1]));

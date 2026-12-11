@@ -42,3 +42,10 @@ grep -q 'restart_scene\.cpp' "$here/../CMakeLists.txt" && grep -q -- '--wrap=sub
 if [ -n "${REINCOMP_TEST_IL2CPP:-}" ]; then
     REINCOMP_TEST_BUNKER=$1 python3 "$here/test_bunker_library_patches.py"
 fi
+# The free camera: the controls both desktop players share, and Bunker's camera code is built in and called.
+g++ -std=c++17 -Wall -Wextra "$here/../../native_player/tests/free-cam-controls.cpp" -o "$out/free_cam_controls"
+"$out/free_cam_controls"
+gcc -std=gnu11 -Wall -Wextra -Werror -fsyntax-only "$core/free_cam.c" "$core/free_cam_pose.c" "$core/free_cam_ui.c"
+grep -q 'free_cam_ui\.c' "$here/../CMakeLists.txt" && grep -q 'freeCamFrame();' "$here/../play_core.cpp" &&
+    grep -q 'linuxFreeCamLate(reinterpret_cast' "$here/../game_assembly.cpp" && grep -q 'fly(!inactive' "$here/../desktop_input.h" ||
+    { echo "FAIL the player does not build in or call the free camera"; exit 1; }

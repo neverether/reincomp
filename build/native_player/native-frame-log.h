@@ -79,6 +79,7 @@ void desktop_header_tap(void *);
 #include "big_hunt_season.h"
 #include "controller_actions.h"
 #include "voice_language.h"
+#include "free_cam.h"
 }
 #include "desktop-pad.h"
 static void *bunkerApi(const char *name){
@@ -156,6 +157,31 @@ extern "C" __declspec(dllexport) void BunkerArenaTap(unsigned row,P target){desk
 static void showBunkerFromHeader(){
     if(auto window=player_window::attached.load())PostMessageW(window,bunker::web_controller::ToggleLauncher,0,0);
 }
+// The free camera (Bunker's free_cam.c): EngineCalls.dll reads the keys, mouse and controller
+// (desktop-input.h) and the camera is placed after each CinemachineBrain.LateUpdate.
+static std::atomic<P> brainLateUpdate{};
+extern "C" __declspec(dllexport) void DesktopFreeCamToggle(){free_cam_toggle();}
+extern "C" __declspec(dllexport) int DesktopFreeCamActive(){return free_cam_active();}
+// right, up, forward, look right, look down (degrees), speed steps, zoom (degrees), fast.
+extern "C" __declspec(dllexport) void DesktopFreeCamInput(const float *values){
+    FreeCamInput input{{values[0],values[1],values[2]},{values[3],values[4]},values[5],values[6],values[7]!=0};
+    free_cam_input(&input);
+}
+static void prepareFreeCamera(){
+    static bool tried=false;
+    if(tried)return;
+    size_t count=0;
+    auto assemblies=static_cast<P *>(il2cpp_domain_get_assemblies(il2cpp_domain_get(),&count));
+    for(size_t i=0;i<count;++i){
+        P brain=il2cpp_class_from_name(il2cpp_assembly_get_image(assemblies[i]),"Cinemachine","CinemachineBrain");
+        if(!brain)continue;
+        tried=true;
+        const bool ready=free_cam_init(bunkerApi,bunkerLog,"../data/server/free_cam.conf",0)==0 && free_cam_prepare()==0;
+        if(ready)brainLateUpdate.store(free_cam_late_method(),std::memory_order_release);
+        bunkerLog(ready?"Bunker free camera: ready":"Bunker free camera: could not resolve the camera's driver");
+        return;
+    }
+}
 static bool desktopHeaderReady=false;
 static std::atomic<P> campaignBadgeUpdate{},headerStart{},headerUpdate{},flyingMomUpdate{},battleHudUpdate{};
 static bool battleHudUpdated=false; // Both Unity updates run on the main thread.
@@ -163,6 +189,7 @@ static size_t campaignBadgeLabelOffset;
 static void prepareBunkerMenuCallbacks(){
     if(campaignBadgeUpdate.load(std::memory_order_relaxed) && headerStart.load(std::memory_order_relaxed))return;
     subquest_list::prepare();
+    prepareFreeCamera();
     size_t count=0;
     auto assemblies=static_cast<P *>(il2cpp_domain_get_assemblies(il2cpp_domain_get(),&count));
     for(size_t i=0;i<count;++i){

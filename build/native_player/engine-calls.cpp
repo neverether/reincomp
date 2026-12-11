@@ -206,6 +206,7 @@ static auto privateClient(){
 #include "client-days.h"
 #include "render-timing.h"
 #include "native-pacing.h"
+#include "free-cam-controls.h"
 #include "desktop-input.h"
 #include "fsr31-engine.h"
 static void picturebookMousePosition(State &s,void *original){
@@ -376,7 +377,7 @@ extern "C" __declspec(dllexport) void FlushCheckpointPreferences(){
 }
 extern "C" __declspec(dllexport) bool DesktopTouchActive(){
     using namespace desktop_input;
-    return realCount || pointer.visible || movement.visible || padPointer.visible;
+    return realCount || pointer.visible || movement.visible || padPointer.visible || flying;
 }
 extern "C" __declspec(dllexport) bool FlyingMomTapBegan(){
     using namespace desktop_input;
