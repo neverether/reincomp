@@ -3,17 +3,26 @@
 What changed, newest first, by date and area. A release's heading comes
 above the dated sections it holds.
 
-## Unreleased
+## 0.7.1 (2026-12-11)
+
+Includes Bunker 1.17.1.
 
 ### Added
 
 - **Free camera (Windows and Linux).** Fly the camera yourself in the story's 3D scenes and the 3D Viewer. Turn it on under Pod Programs > Mods > Camera. Then F6, the CAM button at the top left of the scene, or both sticks of a controller pressed together switch it on and off.
 - **Controls while flying:** W A S D move, E and Q rise and sink, hold the right mouse button to look, Shift is fast, the wheel changes the speed. On a controller: left stick moves, right stick looks, the triggers sink and rise, A is fast.
-- Needs a Bunker release that has the free camera; `bunker.lock.json` still names 1.16.4.
+- **Play on another computer's server.** Under Server ports, Server host takes the name or IP address of a computer that runs a Bunker server. The save, Pod Programs and the Archive then come from that computer, and this one needs no game files. Leave it empty to play on this computer. By neverether (pull request 26).
+- **Serve other devices.** Start with `-server` on Windows or `./Play.sh --server` on Linux and phones, tablets and other computers on your network can play this computer's save. There is no password and no encryption, so use it on your own network or a VPN.
 
 ### Changed
 
 - **Windows:** when an upscaler crashes the game at its start, the logs say more. `fsr31.log` has a line after each step of its setup, and `runtime.log` names the DLL the crash was in. A Radeon RX 6500M crashed with FSR 3 before AMD's FidelityFX was reached, and the logs could not say where.
+
+### Fixed
+
+- **Windows:** the game no longer stops at its start with exit status 130 when another program's memory took the address the game needs. The game's memory is now reserved before Unity loads.
+- **Linux:** starting a cleared quest from the quest list no longer closes the game with "terminating with uncaught exception of type Il2CppExceptionWrapper".
+- **Windows:** when the game stops at its start, the launcher's message names `game/runtime.log`, which holds the player's own output.
 
 ## 0.7.0 (2026-12-10)
 
