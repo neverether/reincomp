@@ -38,6 +38,10 @@ private:
     std::array<Image,4> images_{};
     std::array<VkDeviceMemory,4> memory_{};
     std::array<GLuint,4> textures_{}, glMemory_{};
+    // The Win32 handles of the shared semaphores and textures, kept open until the OpenGL objects made from
+    // them are deleted. Closing one right after its import is allowed, but AMD's OpenGL driver still uses it
+    // afterwards and crashed at the first semaphore wait (atio6axx.dll, Radeon RX 6600 and RX 6500M).
+    std::vector<void*> shared_;
     Upscaler upscaler_;
     bool initialized_{};
     Choice choice_{};

@@ -417,6 +417,32 @@ LONG WINAPI Crash(EXCEPTION_POINTERS *exception){
     std::fprintf(stderr,"Unity bootstrap: native context R8=%#llx R9=%#llx R10=%#llx R11=%#llx R12=%#llx R13=%#llx R14=%#llx R15=%#llx\n",
         static_cast<unsigned long long>(context->R8),static_cast<unsigned long long>(context->R9),static_cast<unsigned long long>(context->R10),static_cast<unsigned long long>(context->R11),
         static_cast<unsigned long long>(context->R12),static_cast<unsigned long long>(context->R13),static_cast<unsigned long long>(context->R14),static_cast<unsigned long long>(context->R15));
+#if defined(__x86_64__)||defined(_M_X64)
+    // The callers of the faulting instruction, each as DLL+offset: a crash inside a GPU driver then shows which of
+    // the player's calls led into it. Unwound from the tables Windows keeps, so it needs no debugging library.
+    // Frames in the game's translated code have no table and may be wrong from there on.
+    CONTEXT walk=*context;
+    for(int depth=0;depth<24&&walk.Rip;++depth){
+      HMODULE owner=nullptr;
+      char name[MAX_PATH]="";
+      if(GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+             reinterpret_cast<LPCWSTR>(walk.Rip),&owner)&&owner&&GetModuleFileNameA(owner,name,sizeof name)){
+        const char *file=std::strrchr(name,'\\');
+        std::fprintf(stderr,"Unity bootstrap: native crash stack %d: %s+%#llx\n",depth,file?file+1:name,
+            static_cast<unsigned long long>(walk.Rip-reinterpret_cast<DWORD64>(owner)));
+      }else std::fprintf(stderr,"Unity bootstrap: native crash stack %d: %#llx in no loaded module\n",depth,static_cast<unsigned long long>(walk.Rip));
+      DWORD64 base=0;
+      if(const auto function=RtlLookupFunctionEntry(walk.Rip,&base,nullptr)){
+        void *handler=nullptr;DWORD64 frame=0;
+        RtlVirtualUnwind(UNW_FLAG_NHANDLER,base,walk.Rip,function,&walk,&handler,&frame,nullptr);
+      }else{
+        // No table: a leaf function, whose return address is at the stack pointer. Read it without faulting.
+        DWORD64 caller=0;SIZE_T got=0;
+        if(!ReadProcessMemory(GetCurrentProcess(),reinterpret_cast<void*>(walk.Rsp),&caller,sizeof caller,&got)||got!=sizeof caller)break;
+        walk.Rip=caller;walk.Rsp+=8;
+      }
+    }
+#endif
   }
   std::fflush(stderr);return EXCEPTION_EXECUTE_HANDLER;
 }

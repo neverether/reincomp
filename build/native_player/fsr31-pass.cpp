@@ -96,6 +96,8 @@ void begin() {
                                  " Choose another upscaler in Pod Programs > Display, or update reincomp, to try it again");
     std::ofstream(path,std::ios::trunc)<<stamp()<<'\n';
     status("Upscaler start marker: %s",stamp().c_str());
+    // runtime.log's crash report names the thread that crashed: the same number means the crash was in this setup.
+    status("Upscaler setup runs on thread %lu",GetCurrentThreadId());
 }
 void end() {
     std::error_code ignored;

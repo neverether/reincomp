@@ -183,12 +183,12 @@ void Interop::share(unsigned slot, uint32_t w, uint32_t h, VkFormat format, GLen
     gl().createMemory(1, &glMemory_[slot]);
     GLint yes = GL_TRUE;
     gl().memoryParam(glMemory_[slot], GL_DEDICATED_MEMORY_OBJECT_EXT, &yes);
+    shared_.push_back(handle);
     gl().importMemory(glMemory_[slot], required.size, GL_HANDLE_TYPE_OPAQUE_WIN32_EXT, handle);
     glCheck("glImportMemoryWin32HandleEXT");
     status("Shared %s texture: memory imported into OpenGL", name);
     gl().createTextures(GL_TEXTURE_2D, 1, &textures_[slot]);
     gl().storage(textures_[slot], 1, glFormat, w, h, glMemory_[slot], 0);
-    CloseHandle(handle);
     glCheck("glTextureStorageMem2DEXT");
     gl().textureParam(textures_[slot], GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     gl().textureParam(textures_[slot], GL_TEXTURE_MAG_FILTER, GL_LINEAR);
@@ -219,8 +219,8 @@ void Interop::open(Choice choice, uint32_t w, uint32_t h, uint32_t outW, uint32_
         HANDLE handle = nullptr;
         vkCheck(get(device_, &hi, &handle), "export shared semaphore");
         status("Shared semaphore %u: created in Vulkan and exported", i);
+        shared_.push_back(handle);
         gl().importSignal(glSignals_[i], GL_HANDLE_TYPE_OPAQUE_WIN32_EXT, handle);
-        CloseHandle(handle);
     }
     glCheck("import shared semaphores");
     status("Shared semaphores imported into OpenGL");
@@ -235,7 +235,7 @@ void Interop::open(Choice choice, uint32_t w, uint32_t h, uint32_t outW, uint32_
                    w, h, outW, outH, reversed);
     barriers(false,true);
     submit(true);
-    status("First Vulkan commands submitted and handed to OpenGL");
+    status("First Vulkan commands handed to OpenGL");
     initialized_ = true;
 }
 
@@ -266,6 +266,8 @@ void Interop::submit(bool first) {
     submit.waitSemaphoreCount = first ? 0 : 1; submit.pWaitSemaphores = &signals_[0]; submit.pWaitDstStageMask = &stage;
     submit.commandBufferCount = 1; submit.pCommandBuffers = &cmd_; submit.signalSemaphoreCount = 1; submit.pSignalSemaphores = &signals_[1];
     vkCheck(vkQueueSubmit(queue_, 1, &submit, submitted_[slot_]), "submit FSR to GPU");
+    // Between this line and the next one in open() is OpenGL's wait on the shared semaphore alone.
+    if (first) status("First Vulkan commands submitted; OpenGL waits for them next");
     gl().wait(glSignals_[1],0,nullptr,4,textures_.data(),writeLayouts);
     glCheck("wait for FSR output");
 }
@@ -299,6 +301,10 @@ Interop::~Interop() {
         glDeleteTextures(4,textures_.data());
         if (glMemory_[0]) gl().deleteMemory(4,glMemory_.data());
         if (glSignals_[0]) gl().deleteSignals(2,glSignals_.data());
+        // After the OpenGL objects made from them (see shared_).
+        glFinish();
+        for (auto handle : shared_) CloseHandle(handle);
+        shared_.clear();
         for (unsigned i=0; i<4; ++i) {
             if (images_[i].view) vkDestroyImageView(device_,images_[i].view,nullptr);
             if (images_[i].handle) vkDestroyImage(device_,images_[i].handle,nullptr);

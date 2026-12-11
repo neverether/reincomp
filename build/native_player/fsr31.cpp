@@ -323,6 +323,8 @@ void Upscaler::openFfx(bool preferFsr4, const Device& device, uint32_t w, uint32
     status("Creating AMD FSR %s: %ux%u -> %ux%u", names[chosen], w, h, outW, outH);
     check(create(&context_, &description.header, nullptr), "ffxCreateContext");
     name_ = std::string("AMD FSR ") + names[chosen];
+    // A crash after this line is not in the creation (a Radeon RX 6600 crashed in its OpenGL driver right after it).
+    status("%s created", name_.c_str());
 }
 
 void Upscaler::record(VkCommandBuffer commands, const Frame& frame) {
