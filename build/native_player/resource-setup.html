@@ -46,7 +46,7 @@
 <iframe id="update-worker" title="{{ 'Linux' if linux else 'Windows' }} update" hidden referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin"></iframe>
 <dialog id="options" aria-label="{{ t('launcher.main.options') }}"><div class="panel"><div class="scroll">
 <section id="service-options" hidden>{{ heading('launcher.main.lunar_tear') }}{{ option('stop','launcher.menu.stop') }}{{ option('check','launcher.menu.check') }}</section>
-<button class="option" id="server-ports">Server ports</button>
+<button class="option" id="server-ports">Modify server</button>
 {{ heading('launcher.menu.data') }}<p class="note" id="stop-first" hidden>&gt; {{ t('launcher.menu.stop_first') }}</p>
 {{ option('import-master','launcher.menu.import_master') }}{{ option('export-save','launcher.menu.export_save') }}{{ option('import-save','launcher.menu.import_save') }}
 {{ heading('launcher.menu.support') }}{{ option('show-log','launcher.menu.log') }}<a id="export-log" class="option" href="logs.zip" download>{{ t('launcher.menu.export_log') }} (.zip)</a>
@@ -57,19 +57,25 @@
 </div></div></dialog>
 {% macro close_button() -%}<button class="outline" data-close>{{ t('common.close') }}</button>{%- endmacro %}
 <dialog id="ports-dialog" aria-labelledby="ports-heading"><form class="panel" id="ports-form"><div class="scroll">
-<h2 id="ports-heading">Server ports</h2>
-<label for="asset-port">Asset port</label>
+<h2 id="ports-heading">Server<span class="chip" id="server-chip" aria-live="polite"></span></h2>
+<div role="radiogroup" aria-labelledby="ports-heading">
+<button class="option" type="button" role="radio" data-server-place="here">This computer</button>
+<button class="option" type="button" role="radio" data-server-place="remote">Another computer</button>
+</div>
+<div class="kv" id="host-row"><label class="label" for="server-host">Server host</label>
+<input id="server-host" type="text" maxlength="253" spellcheck="false" autocomplete="off" placeholder="Name or IP address" aria-describedby="server-hint"></div>
+<div class="kv"><label class="label" for="asset-port">Asset port</label>
 <input id="asset-port" type="number" min="8080" max="65535" step="1" required aria-describedby="port-range">
-<small id="port-range">8080–65535</small>
-<p><output id="port-preview" for="asset-port" aria-live="polite"></output></p>
-<label for="server-host">Server host</label>
-<input id="server-host" type="text" maxlength="253" spellcheck="false" autocomplete="off" placeholder="This computer" aria-describedby="host-hint">
-<small id="host-hint">A Bunker server on another computer, by name or IP address. Empty plays on this computer.</small>
-<p>Changes apply the next time Lunar Tear starts.</p>
+<small id="port-range">8080–65535</small></div>
+<div class="kv"><span class="label">Game port</span><output id="game-port" for="asset-port"></output></div>
+<div class="kv"><span class="label">Accounts</span><output id="accounts-port" for="asset-port"></output></div>
+<div class="kv"><span class="label">Save</span><span id="save-place"></span></div>
+<p class="hint" id="server-hint"></p>
 <p id="port-error" role="alert" class="note" hidden></p>
-<button class="solid" type="submit">Save</button>
-<button class="outline" id="default-ports" type="button">Restore defaults</button>
-<button class="outline" type="button" data-close>{{ t('common.cancel') }}</button></div></form></dialog>
+<div class="actions"><button class="outline solid" type="submit">Save</button>
+<button class="outline" id="default-ports" type="button">Defaults</button>
+<button class="outline" id="check-server" type="button">Check</button>
+<button class="outline" type="button" data-close>{{ t('common.cancel') }}</button></div></div></form></dialog>
 <dialog id="files-dialog" aria-labelledby="files-heading"><div class="panel"><div class="scroll">
 <h2 id="files-heading">{{ t('launcher.files_dialog.title') }}</h2>
 {% for kind in ['copy','in_place','archive','link'] %}
@@ -158,31 +164,67 @@ async function act(id,action=id,body){
 }
 el('more').onclick=()=>el('options').showModal();
 const portInput=el('asset-port');
+const hostInput=el('server-host');
+let serverPlace='here';
+// The chip: what is known about the server this dialog names. A change of host or port forgets a check.
+function serverChip(text,good){el('server-chip').textContent=text;el('server-chip').classList.toggle('good',!!good)}
 function previewPorts(){
-  const port=portInput.valueAsNumber;
-  el('port-preview').textContent=portInput.validity.valid?'Game '+(port-77)+' · Accounts '+(port-5080):'';
+  const port=portInput.valueAsNumber,valid=portInput.validity.valid;
+  el('game-port').textContent=valid?port-77:'—';
+  el('accounts-port').textContent=valid?port-5080:'—';
+  el('server-chip').hidden=serverPlace==='here';
+  serverChip('Not checked');
 }
+function setServerPlace(place){
+  serverPlace=place;
+  for(const b of document.querySelectorAll('[data-server-place]'))b.setAttribute('aria-checked',b.dataset.serverPlace===place);
+  const remote=place==='remote';
+  el('host-row').hidden=!remote;
+  hostInput.required=remote;
+  el('check-server').hidden=!remote;
+  el('default-ports').hidden=remote;
+  el('save-place').textContent=remote?'On the server':'On this computer';
+  el('server-hint').textContent=remote
+    ?'The save and Pod Programs come from that computer. No game files are needed here. No password, no encryption: use your own network or a VPN.'
+    :'Changes apply the next time Lunar Tear starts.';
+  el('port-error').hidden=true;
+  previewPorts();
+}
+for(const b of document.querySelectorAll('[data-server-place]'))b.onclick=()=>{setServerPlace(b.dataset.serverPlace);if(serverPlace==='remote')hostInput.focus()};
+hostInput.oninput=previewPorts;
+el('check-server').onclick=async e=>{
+  if(!el('ports-form').reportValidity())return;
+  const button=e.currentTarget;
+  button.disabled=true;
+  el('port-error').hidden=true;
+  serverChip('Checking\u2026');
+  try{
+    const r=await fetch('check-server',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({assetPort:portInput.valueAsNumber,serverHost:hostInput.value})});
+    if(!r.ok)throw Error(await r.text());
+    serverChip('Connected',true);
+  }catch(error){serverChip('No answer');el('port-error').textContent=error.message;el('port-error').hidden=false}
+  finally{button.disabled=false}
+};
 el('server-ports').onclick=async()=>{
   try{
     await prefs();
     closeOptions();
     portInput.value=settings.assetPort;
-    el('server-host').value=settings.serverHost||'';
-    el('port-error').hidden=true;
-    previewPorts();
+    hostInput.value=settings.serverHost||'';
+    setServerPlace(settings.serverHost?'remote':'here');
     el('ports-dialog').showModal();
-    portInput.select();
+    (settings.serverHost?hostInput:portInput).select();
   }catch(e){closeOptions();detail(e.message)}
 };
 portInput.oninput=previewPorts;
-el('default-ports').onclick=()=>{portInput.value={{ 8080 if linux else 38080 }};el('server-host').value='';previewPorts()};
+el('default-ports').onclick=()=>{portInput.value={{ 8080 if linux else 38080 }};previewPorts()};
 el('ports-form').onsubmit=async e=>{
   e.preventDefault();
   const button=e.currentTarget.querySelector('[type=submit]');
   button.disabled=true;
   try{
     const host=settings.serverHost||'';
-    await prefs({assetPort:portInput.valueAsNumber,serverHost:el('server-host').value});
+    await prefs({assetPort:portInput.valueAsNumber,serverHost:serverPlace==='remote'?hostInput.value:''});
     el('ports-dialog').close();
     // The game that is running stays on the server it started with.
     if(activeSession&&(settings.serverHost||'')!==host)detail('Close the game and start it again to play on '+(settings.serverHost||'this computer')+'.');

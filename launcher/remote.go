@@ -40,10 +40,15 @@ func (e serverHostError) Unwrap() error { return e.error }
 
 // checkServerPorts makes sure the server takes connections on its game and asset ports.
 func checkServerPorts(host string, assetPort int) error {
+	return serverAnswers(host, assetPort, 5*time.Second)
+}
+
+// serverAnswers is checkServerPorts with the time to wait for each port: the Server dialog's Check waits less.
+func serverAnswers(host string, assetPort int, wait time.Duration) error {
 	for _, port := range []int{assetPort - baseAssetPort + 8003, assetPort} {
-		connection, err := net.DialTimeout("tcp", net.JoinHostPort(host, strconv.Itoa(port)), 5*time.Second)
+		connection, err := net.DialTimeout("tcp", net.JoinHostPort(host, strconv.Itoa(port)), wait)
 		if err != nil {
-			return fmt.Errorf("The Bunker server at %s does not answer on port %d (%v).\nStart bunker-server there with port offset %d, or clear the server host under Server ports to play on this computer.",
+			return fmt.Errorf("The Bunker server at %s does not answer on port %d (%v).\nStart bunker-server there with port offset %d, or choose This computer under ⋮ → Modify server to play on this computer.",
 				host, port, err, assetPort-baseAssetPort)
 		}
 		connection.Close()
@@ -127,7 +132,7 @@ func startForwarder(l layout, server, host string, assetPort int, log io.Writer)
 			reason = strings.TrimSpace(text)
 		}
 	}
-	return nil, fmt.Errorf("The Bunker server at %s does not answer at asset port %d (port offset %d).\nStart it there for other devices, or clear the server host under Server ports to play on this computer.\n%s",
+	return nil, fmt.Errorf("The Bunker server at %s does not answer at asset port %d (port offset %d).\nStart it there for other devices, or choose This computer under ⋮ → Modify server to play on this computer.\n%s",
 		host, assetPort, assetPort-baseAssetPort, reason)
 }
 

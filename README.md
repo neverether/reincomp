@@ -101,14 +101,15 @@ The launcher moves the local game, asset and account ports together. Select
 an asset port from 8080 to 65535. For example, 11945 uses game port 11868 and
 account port 6865. Saved changes apply the next time Lunar Tear starts.
 
-- **Windows and Proton** — Open **Bunker → ⋮ → Server ports**, enter the asset
+- **Windows and Proton** — Open **Bunker → ⋮ → Modify server**, enter the asset
   port and select **Save**. During play, Ctrl+B opens Bunker. In the native
   setup window used without WebView2, enter the asset port and click **Save ports**.
-  To return to port 38080, click **Restore defaults** and save. The launcher
+  To return to port 38080, select **Defaults** (**Restore defaults** in the
+  native setup window) and save. The launcher
   stores the choice in `data/launcher.json` inside the player installation.
   If a conflict prevents startup, run `"NierReincarnation.exe" -launcher`
   to open the settings before starting the server.
-- **Native Linux** — Open **Bunker → ⋮ → Server ports**. From the terminal,
+- **Native Linux** — Open **Bunker → ⋮ → Modify server**. From the terminal,
   run `./Play.sh --server-ports` or `./Play.sh --server-ports 11945`.
   The choice is saved in `.reincomp/server-ports.json` beside `Play.sh`.
   `./Play.sh --server-ports default` restores asset port 8080.
@@ -119,12 +120,14 @@ account port 6865. Saved changes apply the next time Lunar Tear starts.
   port minus 8080 (3865 for asset port 11945). The generated APK or IPA uses
   that value. Changing ports on an installed mobile copy requires rebuilding
   the package. The Apple-silicon Mac build uses the same IPA.
-- **Play on another computer's server** — Open **Bunker → ⋮ → Server ports**,
-  enter that computer's name or IP address as the **Server host** and select
-  **Save**. The launcher then starts no server and needs no game files. If the
-  server cannot be reached, the launcher opens with the reason. After a change
-  during play, close the game and start it again. Clear the host to play on
-  this computer. Nothing is encrypted, so use your own network or a VPN.
+- **Play on another computer's server** — Open **Bunker → ⋮ → Modify server**,
+  choose **Another computer**, enter that computer's name or IP address as the
+  **Server host** and select **Save**. **Check** says whether a Bunker server
+  answers there on the ports shown, before you save. The launcher then starts
+  no server and needs no game files. If the server cannot be reached, the
+  launcher opens with the reason. After a change during play, close the game
+  and start it again. Choose **This computer** to play on this computer again.
+  Nothing is encrypted, so use your own network or a VPN.
 - **Serve other devices** — Run `"Nier Reincarnation.exe" -server` or
   `./Play.sh --server`. It serves this installation's save and game files on
   every network this computer is on, at asset port 8080, without starting the

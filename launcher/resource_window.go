@@ -394,6 +394,32 @@ func startLauncher(root, server, assets, master, dump string, ready, inGameOnly 
 			}
 			out.Header().Set("Content-Type", "application/json")
 			json.NewEncoder(out).Encode(p)
+		case "check-server":
+			// The Server dialog's Check: does a Bunker server answer at this host and asset port? Nothing is saved.
+			if r.Method != http.MethodPost || r.Header.Get("Origin") != "http://"+addr {
+				http.Error(out, "Forbidden", 403)
+				return
+			}
+			var ask struct {
+				AssetPort  int
+				ServerHost string
+			}
+			if json.NewDecoder(http.MaxBytesReader(out, r.Body, 1024)).Decode(&ask) != nil || !validAssetPort(ask.AssetPort) {
+				http.Error(out, "Enter an asset port from 8080 to 65535.", 400)
+				return
+			}
+			host, err := checkServerHost(ask.ServerHost)
+			if err == nil && host == "" {
+				err = fmt.Errorf("Enter the other computer's name or IP address.")
+			}
+			if err == nil {
+				err = serverAnswers(host, ask.AssetPort, 3*time.Second)
+			}
+			if err != nil {
+				http.Error(out, err.Error(), 400)
+				return
+			}
+			out.WriteHeader(http.StatusNoContent)
 		case "update":
 			if r.Method != http.MethodGet {
 				http.Error(out, "Method", 405)

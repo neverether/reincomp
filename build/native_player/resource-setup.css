@@ -75,13 +75,28 @@ dialog p,dialog pre {line-height:1.5;overflow-wrap:anywhere;white-space:pre-wrap
 dialog h2 {font-size:17px}
 #files-dialog [data-close] {margin-block-start:12px}
 #resource-link {display:block;width:100%;box-sizing:border-box;margin:10px 0 16px;padding:8px;color:var(--ink);background:var(--paper);border:1px solid var(--ink);font:inherit}
-#asset-port {width:7em;margin:0 6px;padding:6px;color:var(--ink);background:var(--paper);border:1px solid var(--ink);font:inherit}
-#ports-form button {min-height:40px;padding:4px 10px;margin:2px 0}
+#ports-form h2 {display:flex;align-items:center;justify-content:space-between;gap:8px;margin:2px 0 8px}
+#ports-form .chip {font-family:var(--mono);font-weight:400;white-space:nowrap}
+#ports-form .kv {gap:10px;border-bottom:1px solid var(--line);min-width:0}
+#ports-form .kv .label {width:92px}
+#ports-form [role=radiogroup] {margin-bottom:8px}
+#ports-form input {box-sizing:border-box;min-width:0;padding:6px 8px;color:var(--ink);background:var(--paper);border:1px solid var(--ink);font:inherit}
+#asset-port {width:7em}
+#server-host {flex:1 1 0}
+#port-range {margin-left:auto;color:var(--mid);font-size:11px;white-space:nowrap}
+#ports-form .hint {margin:10px 0;color:var(--mid);font:11px/1.5 var(--mono);letter-spacing:.04em}
+#ports-form .actions {display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+#ports-form .actions button {min-height:40px;padding:4px 6px;font-size:12px;letter-spacing:.18em;white-space:nowrap}
+#ports-form .actions .solid {border:2px solid var(--button)}
+#ports-form .scroll {overflow-x:hidden}
+#ports-form .note {white-space:pre-line;overflow-wrap:anywhere}
+#ports-form [hidden] {display:none}
 #options .section-title {margin:14px 0 4px}
 #options .section-title:first-child {margin-top:4px}
 .option {display:flex;align-items:center;gap:16px;text-decoration:none;text-align:left;border:0;border-bottom:1px solid var(--line);width:100%;min-height:44px;padding:6px 8px;font:13px var(--mono);letter-spacing:.12em;text-transform:uppercase}
 .option::before {content:"■";font-size:12px}
-.option[data-theme-choice][aria-pressed=true]::before {content:"✓"}
+.option[data-theme-choice][aria-pressed=true]::before,.option[aria-checked=true]::before {content:"✓"}
+.option[aria-checked=false] {color:var(--mid)}
 .option:hover:enabled,.option[href]:hover,.program-row:has(a[aria-disabled=false]):hover {background:var(--grid)}
 .note {margin:0 0 4px;color:var(--alert);font:11px/1.5 var(--mono)}
 @media (orientation:landscape) and (min-width:600px) {

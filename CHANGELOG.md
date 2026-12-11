@@ -3,6 +3,12 @@
 What changed, newest first, by date and area. A release's heading comes
 above the dated sections it holds.
 
+## Unreleased
+
+### Changed
+
+- **Server ports is now Modify server, and easier to read.** Open it under ⋮ → Modify server. You choose **This computer** or **Another computer**; the host field shows only for another computer. **Check** tells you whether a Bunker server answers there before you save.
+
 ## 0.7.1 (2026-12-11)
 
 Includes Bunker 1.17.1.

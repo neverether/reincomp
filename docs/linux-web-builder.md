@@ -45,7 +45,7 @@ the matching `reincomp-linux-x86_64-<version>.tar.gz` release asset beside
 The local server stores its save in `.reincomp/save`.
 
 The asset server listens on port 8080 by default. In Bunker, open
-**⋮ → Server ports**, enter an asset port and click **Save**. Run `./Play.sh --server-ports`
+**⋮ → Modify server**, enter an asset port and click **Save**. Run `./Play.sh --server-ports`
 to see the ports and choose a new asset port. You can also save a choice directly
 with `./Play.sh --server-ports 11945`. The next launch uses port 11945 for
 assets, 11868 for the game and 6865 for accounts. Use

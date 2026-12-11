@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -449,5 +450,67 @@ func TestLinuxServerOnThisComputer(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusConflict || !strings.Contains(string(body), "127.0.0.1") {
 		t.Fatalf("export-save: HTTP %d %q", resp.StatusCode, body)
+	}
+}
+
+// The Server dialog's Check: an answer for a server that listens on both ports, and nothing saved.
+func TestCheckServer(t *testing.T) {
+	root := t.TempDir()
+	data := filepath.Join(root, "data")
+	write(t, filepath.Join(root, masterName), "", 0600)
+	menu, err := startLauncher(root, "", root, filepath.Join(root, masterName), "", false, true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(menu.close)
+	// A server's asset port and its game port, 77 below.
+	var asset, game net.Listener
+	for try := 0; try < 50 && game == nil; try++ {
+		if asset, err = net.Listen("tcp", "127.0.0.2:0"); err != nil {
+			t.Skip("no second loopback address: ", err)
+		}
+		port := asset.Addr().(*net.TCPAddr).Port
+		if game, err = net.Listen("tcp", net.JoinHostPort("127.0.0.2", strconv.Itoa(port-77))); err != nil || !validAssetPort(port) {
+			asset.Close()
+			game = nil
+		}
+	}
+	if game == nil {
+		t.Fatal("no free pair of ports")
+	}
+	defer asset.Close()
+	port := asset.Addr().(*net.TCPAddr).Port
+	ask := func(body, origin string) int {
+		req, _ := http.NewRequest(http.MethodPost, menu.homeURL+"check-server", strings.NewReader(body))
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	origin := "http://" + strings.SplitN(menu.homeURL, "/", 4)[2]
+	body := fmt.Sprintf(`{"assetPort":%d,"serverHost":"127.0.0.2"}`, port)
+	if got := ask(body, origin); got != 204 {
+		t.Fatalf("a listening server: HTTP %d", got)
+	}
+	if got := ask(body, ""); got != 403 {
+		t.Fatalf("another page: HTTP %d", got)
+	}
+	if got := ask(fmt.Sprintf(`{"assetPort":%d,"serverHost":""}`, port), origin); got != 400 {
+		t.Fatalf("this computer: HTTP %d", got)
+	}
+	if got := ask(`{"assetPort":80,"serverHost":"127.0.0.2"}`, origin); got != 400 {
+		t.Fatalf("a port out of range: HTTP %d", got)
+	}
+	game.Close()
+	if got := ask(body, origin); got != 400 {
+		t.Fatalf("no game port: HTTP %d", got)
+	}
+	if got := readLauncherPreferences(data).ServerHost; got != "" {
+		t.Fatalf("Check saved the host %q", got)
 	}
 }

@@ -555,7 +555,7 @@ func linuxServerFailure(log string) error {
 		detail = lines[len(lines)-1]
 	}
 	if conflict := portConflict.FindStringSubmatch(detail); conflict != nil {
-		detail = "Port " + conflict[1] + " is already in use. Choose another asset port under ⋮ → Server ports, or run ./Play.sh --server-ports."
+		detail = "Port " + conflict[1] + " is already in use. Choose another asset port under ⋮ → Modify server, or run ./Play.sh --server-ports."
 	}
 	return fmt.Errorf("Lunar Tear could not start.\n%s\nSee %s", detail, log)
 }
