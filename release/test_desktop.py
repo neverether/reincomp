@@ -88,7 +88,7 @@ class Publish(unittest.TestCase):
 
 
 class Resume(unittest.TestCase):
-    def test_a_stopped_native_build_is_set_aside_and_its_shards_carried(self):
+    def test_a_stopped_native_build_is_set_aside_and_its_shards_join_the_shared_cache(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp, '0.6.3')
             shards = out/'work/native/shards/gen'
@@ -99,16 +99,36 @@ class Resume(unittest.TestCase):
             self.assertFalse(out.exists())
             self.assertTrue(stopped.name.startswith('0.6.3.stopped-'))
             out.mkdir()
-            carried = desktop.carry_shards(stopped, out/'work')
-            self.assertEqual(carried, out/'work/native/shards')
-            self.assertEqual((carried/'gen/unity-00000.targets').read_text(), 'defined 1\n')
-            self.assertFalse((stopped/'work/native/shards').exists())
+            shared = Path(tmp, 'native-shards')
+            self.assertEqual(desktop.adopt_shards(stopped, shared), ['gen'])
+            self.assertEqual((shared/'gen/unity-00000.targets').read_text(), 'defined 1\n')
+            self.assertFalse((stopped/'work/native/shards/gen').exists())
+
+    def test_shards_the_shared_cache_already_has_are_left_alone(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            stopped = Path(tmp, '0.6.3.stopped-1')
+            (stopped/'work/native/shards/gen').mkdir(parents=True)
+            (stopped/'work/native/shards/gen/unity-00000.targets').write_text('stopped\n')
+            shared = Path(tmp, 'native-shards')
+            (shared/'gen').mkdir(parents=True)
+            (shared/'gen/unity-00000.targets').write_text('shared\n')
+            self.assertEqual(desktop.adopt_shards(stopped, shared), [])
+            self.assertEqual((shared/'gen/unity-00000.targets').read_text(), 'shared\n')
 
     def test_nothing_to_carry_from_a_build_stopped_before_the_exe(self):
         with tempfile.TemporaryDirectory() as tmp:
             stopped = Path(tmp, '0.6.3.stopped-1')
             (stopped/'work').mkdir(parents=True)
-            self.assertIsNone(desktop.carry_shards(stopped, Path(tmp, '0.6.3/work')))
+            self.assertEqual(desktop.adopt_shards(stopped, Path(tmp, 'native-shards')), [])
+            self.assertFalse(Path(tmp, 'native-shards').exists())
+
+    def test_the_shard_cache_is_beside_the_releases_unless_the_machine_names_one(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp, 'machine.json')
+            config.write_text(json.dumps({'work': str(Path(tmp, 'releases'))}))
+            self.assertEqual(desktop.machine(config, ())['shards'], Path(tmp, 'releases/native-shards').resolve())
+            config.write_text(json.dumps({'work': str(Path(tmp, 'releases')), 'shards': str(Path(tmp, 'cache'))}))
+            self.assertEqual(desktop.machine(config, ())['shards'], Path(tmp, 'cache').resolve())
 
     def test_only_a_native_build_resumes(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -3,8 +3,11 @@
 // the same prepared folder; the result is checked against the expected SHA-256
 // ("new" reports it instead) and kept beside the output only if it differs.
 //
-//   node build/portable_native.mjs SITE APK MASTER OUT TOOLS JOBS DIGEST [--work DIR] [--linker native|wasm] [--check N]
+//   node build/portable_native.mjs SITE APK MASTER OUT TOOLS JOBS DIGEST [--work DIR] [--shards DIR] [--linker native|wasm] [--check N]
 //
+// --shards DIR keeps the compiled shards in DIR instead of the work folder, so
+// builds can share them: a shard is reused only by a build with the same tools,
+// kit plan, semantics and entry lists (compile.mjs's generations).
 // --check N recompiles N shards spread over the game, the player methods and
 // the link with the kit's own WebAssembly tools in Node and stops at the first
 // byte that differs. --linker wasm links with the kit's GNU ld in Node.
@@ -18,6 +21,7 @@ function options(argv) {
   for (let i = 0; i < rest.length; i += 2) {
     const [flag, value] = [rest[i], rest[i + 1]];
     if (flag === "--work") a.work = value;
+    else if (flag === "--shards" && value) a.shards = value;
     else if (flag === "--linker" && ["native", "wasm"].includes(value)) a.linker = value;
     else if (flag === "--check" && /^\d+$/.test(value || "")) a.check = Number(value);
     else throw Error("Unknown option " + flag);
@@ -37,7 +41,7 @@ async function main() {
   const partial = path.join(work, "player.partial");
   await fs.promises.rm(partial, {force:true});
   const result = await compileWindows({kit:path.join(a.site, "windows"), apk:a.apk, master:a.master, output:partial,
-    toolsDir:a.tools, work, workers:a.jobs, linker:a.linker, check:a.check});
+    toolsDir:a.tools, work, workers:a.jobs, linker:a.linker, check:a.check, shards:a.shards});
   if (a.digest !== "new" && result !== a.digest)
     throw Error("Source-built EXE differs from the release. SHA-256 " + result + ". Candidate retained at " + partial);
   try {

@@ -8,5 +8,6 @@
   "node": "C:/path/to/node.exe",
   "edge": "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
   "work": "C:/path/to/releases",
+  "shards": "C:/path/to/releases/native-shards",
   "jobs": 8
 }

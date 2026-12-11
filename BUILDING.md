@@ -35,7 +35,10 @@ edit the player methods and package the EXE, in Node, and the master data patch
 runs in the kit's Pyodide, so every step makes the browser's bytes. The lifter
 keeps its traces in the browser lifter's order (`recompiler/native/trace-map.h`)
 and ld hashes symbol names in 32 bits as WebAssembly does. A stopped build
-resumes from the shards it finished.
+resumes from the shards it finished. `build/portable_native.mjs --shards DIR`
+keeps the compiled shards in DIR instead of the work folder, so that later
+builds with the same tools and kit inputs reuse them; `release/desktop.py`
+does this for releases (release/README.md).
 
 Build the tools for Windows on Linux or macOS and copy them over. A Windows
 compiler that can use the LLVM release (MSVC or clang-cl) follows the

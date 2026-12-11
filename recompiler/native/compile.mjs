@@ -43,15 +43,20 @@ const shardKey = (name, index) => name + "-" + String(index).padStart(5, "0");
 
 // Committed shards: the object, then its trace index, whose presence marks
 // the pair complete. A stopped build resumes from here, like the browser's
-// IndexedDB cache.
+// IndexedDB cache. The folder may be shared by builds (--shards): it is named
+// by what its objects are made from and with (generations below), and it may
+// be on another volume than the build's scratch folder.
 export class ShardCache {
   constructor(dir) {
     this.dir = dir;
+    this.reused = 0;
+    this.compiled = 0;
     fs.mkdirSync(dir, {recursive:true});
   }
-  async get(key) {
+  async get(key, count = false) {
     try {
       const targets = await fs.promises.readFile(path.join(this.dir, key + ".targets"), "utf8");
+      if (count) ++this.reused;
       return {object:path.join(this.dir, key + ".o"), targets};
     } catch (error) {
       if (error.code === "ENOENT") return undefined;
@@ -59,7 +64,17 @@ export class ShardCache {
     }
   }
   async put(key, object, targets) {
-    await fs.promises.rename(object, path.join(this.dir, key + ".o"));
+    ++this.compiled;
+    try {
+      await fs.promises.rename(object, path.join(this.dir, key + ".o"));
+    } catch (error) {
+      if (error.code !== "EXDEV") throw error;
+      // The cache is on another volume: copy beside the final name, then rename there.
+      const pending = path.join(this.dir, key + ".o.partial");
+      await fs.promises.copyFile(object, pending);
+      await fs.promises.rename(pending, path.join(this.dir, key + ".o"));
+      await fs.promises.unlink(object);
+    }
     const pending = path.join(this.dir, key + ".targets.partial");
     await fs.promises.writeFile(pending, targets);
     await fs.promises.rename(pending, path.join(this.dir, key + ".targets"));
@@ -88,7 +103,7 @@ export async function compileLibrary({name, image, address, valid, heads, semant
         const index = next++;
         const key = shardKey(name, index + offset);
         const entries = pending.slice(index * 128, index * 128 + 128);
-        let result = await cache.get(key);
+        let result = await cache.get(key, true);
         if (!result) {
           const work = await fs.promises.mkdtemp(path.join(scratch, key + "-"));
           try {
@@ -230,7 +245,7 @@ async function checkShards({sample, wasm, libraries, log}) {
 }
 
 export async function compileWindows({kit, apk, master, output, toolsDir, work, workers, linker = "native", check = 0,
-    log = console.log}) {
+    shards, log = console.log}) {
   kit = path.resolve(kit);
   const k = await kitModules(kit);
   const plan = JSON.parse(await fs.promises.readFile(path.join(kit, "game-plan.json"), "utf8"));
@@ -252,7 +267,8 @@ export async function compileWindows({kit, apk, master, output, toolsDir, work, 
   const read = await k.openApk(apkBlob);
   const metadata = await k.patchedMember(read, plan.metadata);
   await kitFile(kit, "aarch64.bc", kitFiles["aarch64.bc"]);
-  const cache = await shardCache(path.join(work, "shards"), kit, plan, tools, log);
+  const cache = await shardCache(shards ? path.resolve(shards) : path.join(work, "shards"), kit, plan, tools, log);
+  log("Compiled shards are kept in " + cache.dir);
   const groups = [], checked = [];
   for (const lib of plan.libraries) {
     log("Compiling " + lib.name + " for Windows…");
@@ -271,6 +287,7 @@ export async function compileWindows({kit, apk, master, output, toolsDir, work, 
     groups.push({name:lib.name, objects});
     checked.push({imageFile, address, semantics:path.join(kit, "aarch64.bc"), shards});
   }
+  log("Shards: " + cache.reused + " reused, " + cache.compiled + " compiled");
   if (check) {
     for (const lib of checked) for (const shard of lib.shards) Object.assign(shard, await cache.get(shard.key));
     log("Checking " + check + " shards against the browser tools…");

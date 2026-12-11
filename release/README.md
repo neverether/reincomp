@@ -47,10 +47,20 @@ windowed launcher) before the EXE is linked.
 TOOLS (`recompiler/native/build_tools.py`, see BUILDING.md) instead of Edge,
 which machine.json then need not name; `report.json` records
 `"exeBuilder": "native"`. If a native build stops, `build VERSION --native TOOLS --resume`
-moves its folder aside (`<version>.stopped-<time>`), starts again from an empty
-one and reuses the stopped build's compiled shards; a browser build cannot
-resume. The browser build stays the default for releases
+moves its folder aside (`<version>.stopped-<time>`) and starts again from an empty
+one; a browser build cannot resume. The browser build stays the default for releases
 until a native build has made the same EXE as the browser.
+
+A native build keeps its compiled shards (the lifted game code, about 1.6 GB) in
+one folder that every release built on the machine shares: `<work>/native-shards`,
+or the folder machine.json names as `shards`. A shard is reused only by a build
+with the same native tools, kit plan, semantics and entry lists; each such set has
+its own subfolder, named by their SHA-256. When none of them changed, as between
+0.6.5 and 0.7.1, the EXE step compiles nothing and takes minutes instead of most of
+an hour; the build log says how many shards were reused and compiled. `--check N`
+still recompiles N of them with the browser tools and compares. To compile every
+shard again, name an empty `shards` folder. Subfolders of older sets are not
+removed: delete the ones no release uses any more by hand.
 
 ## Machine
 

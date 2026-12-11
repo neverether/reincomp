@@ -109,6 +109,8 @@ def machine(path, tools_needed=TOOLS):
             raise SystemExit(f'{name} not found: {value}')
         tools[name] = value.resolve()
     tools['work'] = Path(config.get('work', 'build-output/releases')).resolve()
+    # Compiled shards of the native EXE build, shared by every release built here.
+    tools['shards'] = Path(config.get('shards') or tools['work']/'native-shards').resolve()
     tools['jobs'] = int(config.get('jobs', min(8, os.cpu_count() or 2)))
     return tools
 
@@ -153,14 +155,18 @@ def set_aside(out):
     return stopped
 
 
-def carry_shards(stopped, work):
-    """The native shard cache of a stopped build, moved into the new one. Only objects
-    of the same tools, kit plan and semantics are used: the cache is keyed by them."""
-    shards = stopped/'work/native/shards'
-    if not shards.is_dir():
-        return None
-    (work/'native').mkdir(parents=True, exist_ok=True)
-    return shards.rename(work/'native/shards')
+def adopt_shards(stopped, shared):
+    """The shards a stopped build kept in its own folder (builds before the shared cache did),
+    moved into the shared cache. Only objects of the same tools, kit plan and semantics are
+    used: each folder in the cache is named by them. A folder the cache already has is left."""
+    own = stopped/'work/native/shards'
+    moved = []
+    for generation in sorted(own.iterdir()) if own.is_dir() else ():
+        if generation.is_dir() and not (shared/generation.name).exists():
+            shared.mkdir(parents=True, exist_ok=True)
+            shutil.move(generation, shared/generation.name)
+            moved.append(generation.name)
+    return moved
 
 
 DLSS_BRIDGE_SOURCES = ('build/native_player/dlss-bridge.cpp', 'build/native_player/dlss-bridge.h', 'build/dlss_bridge.py')
@@ -220,10 +226,11 @@ def build(version, tools, native=None, check_shards=0, resume=False):
     exe = out/'Nier Reincarnation.exe'
     if native:
         log('EXE (native tools)')
-        if stopped and (carried := carry_shards(stopped, work)):
-            log(f'Reusing the compiled shards in {carried}')
+        shared = tools.get('shards') or work/'native/shards'
+        if stopped and adopt_shards(stopped, shared):
+            log(f'Moved the stopped build\'s compiled shards to {shared}')
         run(a.node, ROOT/'build/portable_native.mjs', site, a.apk, a.master, exe, native, a.jobs, 'new',
-            '--work', work/'native', '--check', check_shards)
+            '--work', work/'native', '--shards', shared, '--check', check_shards)
     else:
         log('EXE (browser link)')
         run(a.node, ROOT/'build/portable_web.cjs', site, a.apk, a.master, exe, a.edge, a.jobs, 'new')
@@ -575,14 +582,14 @@ def main():
     parser.add_argument('--check', type=int, default=0, metavar='N',
                         help='build --native: compare N shards, the player methods and the link with the browser tools')
     parser.add_argument('--resume', action='store_true',
-                        help='build --native: set a stopped build\'s folder aside and reuse its compiled shards')
+                        help='build --native: set a stopped build\'s folder aside and start again; compiled shards come from the shared cache')
     a = parser.parse_args()
     if a.native and a.stage != 'build':
         parser.error('--native applies to build')
     if a.check and not a.native:
         parser.error('--check compares the native tools; add --native')
     if a.resume and not a.native:
-        parser.error('--resume reuses native shards; add --native (a browser build always starts clean)')
+        parser.error('--resume restarts a native build; add --native (a browser build always starts clean)')
     if a.stage == 'check':
         facts = check(a.version)
         print(json.dumps(facts, indent=2))
