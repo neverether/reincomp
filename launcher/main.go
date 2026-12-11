@@ -32,6 +32,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -79,6 +80,10 @@ func main() {
 	prepareOnly := flag.Bool("prepare", false, "prepare the game files, then stop")
 	fullscreen := flag.Bool("fullscreen", false, "start the native player in borderless fullscreen")
 	launcher := flag.Bool("launcher", false, "open Bunker before starting the game")
+	var hosting hostFlag
+	flag.Var(&hosting, "server", "serve the save to other devices on every network at asset port 8080 (-server=ADDRESS, -server=PORT or -server=ADDRESS:PORT for others), without the game, until closed")
+	var names hostNames
+	flag.Var(&names, "server-name", "with -server: another name this computer is reached by, for Pod Programs opened in a browser (repeatable)")
 	flag.Parse()
 	sound = !*silent
 	self, e := os.Executable()
@@ -86,9 +91,21 @@ func main() {
 		var installed installation
 		installed, e = playerInstallation(self)
 		if e == nil {
-			defer installed.close()
+			release := sync.OnceFunc(installed.close)
+			defer release()
 			if *exportSave != "" || *importSave != "" {
 				e = saves(installed.root, *exportSave, *importSave)
+			} else if hosting != "" && hosting != "false" {
+				if *assets == "" {
+					if e = recoverPendingImport(filepath.Join(installed.root, "data", "assets")); e == nil {
+						*assets = locateResources(installed.root, filepath.Dir(self))
+					}
+				}
+				if e == nil {
+					// A portable EXE's folder is held no longer, so the same EXE can play on this server.
+					release()
+					e = hostServer(installed.root, *assets, string(hosting), names)
+				}
 			} else {
 				e = run(installed.root, filepath.Dir(self), *assets, *fps, *render, *prepareOnly, *fullscreen, *launcher)
 			}
@@ -162,7 +179,8 @@ func run(root, resourceDir, assets, fps, render string, prepareOnly, fullscreen,
 	var setup *resourceWindow
 	view := filepath.Join(data, "bunker-view.json")
 	os.Remove(view)
-	readyFiles := resourcesReady(assets)
+	// A server on another computer has the game files.
+	readyFiles := resourcesReady(assets) || desktop && readLauncherPreferences(data).ServerHost != ""
 	if desktop && readyFiles && !showLauncher && !regularFile(filepath.Join(data, "manual-deploy")) {
 		prefs := readLauncherPreferences(data)
 		exe, _ := os.Executable()
@@ -231,10 +249,25 @@ func playSessions(root, data, assets, game, server, view, native, apk, fps, rend
 				}
 				return nil
 			}
-			setup, e = startLauncher(root, server, assets, "", "", resourcesReady(assets), false, update)
+			ready := resourcesReady(assets) || readLauncherPreferences(data).ServerHost != ""
+			setup, e = startLauncher(root, server, assets, "", "", ready, false, update)
 			if e != nil {
 				return e
 			}
+			continue
+		}
+		// A saved server host that cannot be reached can be changed or cleared in the
+		// launcher window. Linux plays without it unless it was open.
+		if errors.As(err, new(serverHostError)) && (setup != nil || !linuxPlayer) {
+			if setup != nil {
+				setup.close()
+			}
+			if setup, e = startLauncher(root, server, assets, "", "", true, false, nil); e != nil {
+				return err
+			}
+			setup.mu.Lock()
+			setup.status = err.Error()
+			setup.mu.Unlock()
 			continue
 		}
 		if !errors.Is(err, errStoppedFromLauncher) {
@@ -246,6 +279,7 @@ func playSessions(root, data, assets, game, server, view, native, apk, fps, rend
 		setup.busy = false
 		setup.checkURL = ""
 		setup.checkToken = ""
+		setup.checkHost = ""
 		setup.send("reset-program")
 		setup.status = "Lunar Tear is stopped."
 		setup.mu.Unlock()
@@ -259,23 +293,10 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 	// The Bunker's pages (Pod Programs) are served when the pods folder is there.
 	l := at(root)
 	keepPreviousRun(l.logFolders(root)...)
-	if err := installBundledNotices(root, assets); err != nil {
-		return err
+	host := ""
+	if desktop { // as the asset port, for the desktop players
+		host = readLauncherPreferences(data).ServerHost
 	}
-	pods := l.pods
-	if _, e := os.Stat(filepath.Join(pods, "app", "desktop_runtime.py")); e != nil {
-		if desktop {
-			return errors.New("The packaged Bunker pages are missing.")
-		}
-		pods = ""
-	}
-	if pods != "" {
-		if err := l.migrateStoryEnemies(assets); err != nil {
-			return err
-		}
-	}
-
-	fmt.Println("Starting the server...")
 	assetPort := defaultWindowsAssetPort
 	if desktop {
 		assetPort = readLauncherPreferences(data).AssetPort
@@ -287,9 +308,38 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 		}
 		assetPort = baseAssetPort + offset
 	}
+	// Without a host, a Bunker server for other devices running from this installation is played on.
+	hosted := false
+	if desktop && host == "" {
+		if at, port, ok := hostedHere(data); ok {
+			host, assetPort, hosted = at, port, true
+		}
+	}
+	if host == "" {
+		if err := installBundledNotices(root, assets); err != nil {
+			return err
+		}
+	}
+	pods := l.pods
+	if _, e := os.Stat(filepath.Join(pods, "app", "desktop_runtime.py")); e != nil {
+		if desktop {
+			return errors.New("The packaged Bunker pages are missing.")
+		}
+		pods = ""
+	}
+	if pods != "" && host == "" {
+		if err := l.migrateStoryEnemies(assets); err != nil {
+			return err
+		}
+	}
+
+	fmt.Println("Starting the server...")
 	portOffset := strconv.Itoa(assetPort - baseAssetPort)
-	serve := exec.Command(server, "-data", filepath.Join(data, l.serverLeaf), "-assets", assets, "-port-offset", portOffset, "-stdin")
-	hideHelperWindow(serve)
+	log, e := os.Create(filepath.Join(data, "server.log"))
+	if e != nil {
+		return e
+	}
+	defer log.Close()
 	token := ""
 	if pods != "" {
 		secret := make([]byte, 24)
@@ -297,59 +347,87 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 			return e
 		}
 		token = hex.EncodeToString(secret)
-		serve.Args = append(serve.Args, "-control", "127.0.0.1:0")
-		serve.Env = append(os.Environ(), "BUNKER_CONTROL_TOKEN="+token)
 	}
-	hold, e := serve.StdinPipe() // closing it stops the server, also when this program dies
-	if e != nil {
-		return e
-	}
-	out, e := serve.StdoutPipe()
-	if e != nil {
-		return e
-	}
-	log, e := os.Create(filepath.Join(data, "server.log"))
-	if e != nil {
-		return e
-	}
-	defer log.Close()
-	serve.Stderr = log
-	if e := serve.Start(); e != nil {
-		return fmt.Errorf("The server did not start: %v", e)
-	}
-	defer func() {
-		hold.Close()
-		if update, ok := result.(*launcherUpdate); ok {
-			// Reopen the launcher immediately so it can show which service
-			// is still stopping. The updater waits for the actual process exit.
-			go func() { update.serverDone <- serve.Wait() }()
-		} else {
-			serve.Wait()
-		}
-	}()
-	ready, control := make(chan string, 1), make(chan string, 1)
-	go func() {
-		lines := bufio.NewReader(out)
-		line, _ := lines.ReadString('\n')
-		ready <- line
-		if pods != "" { // the second line names the control endpoint
-			var answer struct{ Control string }
-			line, _ = lines.ReadString('\n')
-			json.Unmarshal([]byte(line), &answer)
-			control <- answer.Control
-		}
-		io.Copy(io.Discard, out)
-	}()
-	select {
-	case line := <-ready:
-		if !strings.Contains(line, "\"game\"") {
-			if l.linux {
-				return linuxServerFailure(log.Name())
+	control := make(chan string, 1)
+	if host != "" {
+		// The players reach it on this computer's ports, as they would this computer's server:
+		// Bunker's forwarder takes them, for this session at the asset port the server answers on.
+		port, stop, err := playOn(l, server, host, assetPort, log)
+		if err != nil {
+			fmt.Fprintln(log, err)
+			if hosted { // something else answers at -server's note: the next start is this computer's own
+				os.Remove(hostedFile(data))
+				return err
 			}
-			return fmt.Errorf("The server did not start. See %s.", log.Name())
+			return serverHostError{err} // the saved server host
 		}
-	case <-time.After(3 * time.Minute):
-		return fmt.Errorf("The server took too long to start. See %s.", log.Name())
+		defer stop()
+		assetPort, portOffset = port, strconv.Itoa(port-baseAssetPort)
+		fmt.Fprintf(log, "Playing on the Bunker server at %s (port offset %s).\n", host, portOffset)
+		if setup != nil {
+			setup.mu.Lock()
+			setup.checkHost, setup.checkPort = host, assetPort
+			setup.mu.Unlock()
+		}
+		defer func() {
+			if update, ok := result.(*launcherUpdate); ok {
+				// This computer has no server for the update to wait for.
+				go func() { update.serverDone <- nil }()
+			}
+		}()
+	} else {
+		serve := exec.Command(server, "-data", filepath.Join(data, l.serverLeaf), "-assets", assets, "-port-offset", portOffset, "-stdin")
+		hideHelperWindow(serve)
+		if pods != "" {
+			serve.Args = append(serve.Args, "-control", "127.0.0.1:0")
+			serve.Env = append(os.Environ(), "BUNKER_CONTROL_TOKEN="+token)
+		}
+		hold, e := serve.StdinPipe() // closing it stops the server, also when this program dies
+		if e != nil {
+			return e
+		}
+		out, e := serve.StdoutPipe()
+		if e != nil {
+			return e
+		}
+		serve.Stderr = log
+		if e := serve.Start(); e != nil {
+			return fmt.Errorf("The server did not start: %v", e)
+		}
+		defer func() {
+			hold.Close()
+			if update, ok := result.(*launcherUpdate); ok {
+				// Reopen the launcher immediately so it can show which service
+				// is still stopping. The updater waits for the actual process exit.
+				go func() { update.serverDone <- serve.Wait() }()
+			} else {
+				serve.Wait()
+			}
+		}()
+		ready := make(chan string, 1)
+		go func() {
+			lines := bufio.NewReader(out)
+			line, _ := lines.ReadString('\n')
+			ready <- line
+			if pods != "" { // the second line names the control endpoint
+				var answer struct{ Control string }
+				line, _ = lines.ReadString('\n')
+				json.Unmarshal([]byte(line), &answer)
+				control <- answer.Control
+			}
+			io.Copy(io.Discard, out)
+		}()
+		select {
+		case line := <-ready:
+			if !strings.Contains(line, "\"game\"") {
+				if l.linux {
+					return linuxServerFailure(log.Name())
+				}
+				return fmt.Errorf("The server did not start. See %s.", log.Name())
+			}
+		case <-time.After(3 * time.Minute):
+			return fmt.Errorf("The server took too long to start. See %s.", log.Name())
+		}
 	}
 
 	var session *playerSession
@@ -369,7 +447,7 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 			defer stopConverter()
 		}
 	}
-	if pods != "" {
+	if pods != "" && host == "" {
 		var address string
 		select {
 		case address = <-control:
@@ -382,6 +460,15 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 			setup.checkURL, setup.checkToken = address, token
 			setup.mu.Unlock()
 		}
+	} else if pods != "" {
+		// Pod Programs run beside the server, on 8090 plus the port offset, forwarded from here. The game
+		// wants a token in the file; the server's pages ask for none.
+		b, _ := json.Marshal(map[string]string{"url": "http://127.0.0.1:" + strconv.Itoa(assetPort-baseAssetPort+8090),
+			"token": token, "theme": readLauncherPreferences(data).Theme})
+		if err := os.WriteFile(view, b, 0o600); err != nil {
+			return err
+		}
+		defer os.Remove(view)
 	}
 	if setup != nil {
 		// Pre-game editor requests may pause/resume Lunar Tear or change display
@@ -403,8 +490,22 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 		}
 	}
 
+	// The Display and Controller of a server on another computer are kept apart from this computer's.
+	settings := data
+	if host != "" {
+		settings = remoteData(data) // written by Bunker's forwarder (playOn)
+		if setup != nil {
+			// Once more, for what was changed in the server's Pod Programs before Deploy: through the forwarder.
+			if again, err := startForwarder(l, server, "127.0.0.1", assetPort, log); err == nil {
+				again()
+			} else {
+				fmt.Fprintf(log, "Display and Controller from the Bunker server: %v. The last ones are used.\n", err)
+			}
+		}
+	}
+
 	var octoLibrary string
-	if desktop {
+	if desktop && host == "" {
 		helper := filepath.Join(root, "game", "octo_cache.py")
 		if regularFile(helper) {
 			// Keep another launcher for this install from replacing a cache entry
@@ -553,7 +654,7 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 	makePlayer := func() (*exec.Cmd, error) {
 		cmd := exec.Command(game, args...)
 		if l.linux {
-			display, err := savedDisplay(data, fps, render)
+			display, err := savedDisplay(settings, fps, render)
 			if err != nil {
 				return nil, err
 			}
@@ -571,7 +672,7 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 				}
 			}
 		} else if desktop {
-			display, err := savedDisplay(data, fps, render)
+			display, err := savedDisplay(settings, fps, render)
 			if err != nil {
 				return nil, err
 			}
@@ -580,7 +681,8 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 				display.windowMode = "borderless"
 			}
 			windowSize := display.size
-			if setup == nil && render == "" {
+			// The resolution of a server on another computer is not this window's last size.
+			if setup == nil && render == "" && host == "" {
 				if size, max := previousWindowSize(data); size != "" {
 					windowSize, maximized = size, max
 				}
@@ -612,6 +714,9 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 			}
 		}
 		cmd.Env = append(cmd.Environ(), "REINCOMP_BUNKER_PORT_OFFSET="+portOffset)
+		if host != "" {
+			cmd.Env = append(cmd.Env, "REINCOMP_CONTROLLER_CONF="+filepath.Join(settings, "pods", "controller.conf"))
+		}
 		if desktop && !l.linux {
 			cmd.Env = append(cmd.Env, "REINCOMP_OCTO_LIBRARY="+octoLibrary)
 		}
@@ -630,7 +735,7 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 			session.started = func(pid int) { menu.send("player " + strconv.Itoa(pid)) }
 		}
 		session.applyDisplay = func(pid int, resize bool) error {
-			display, err := savedDisplay(data, fps, render)
+			display, err := savedDisplay(settings, fps, render)
 			if err != nil {
 				return err
 			}
@@ -658,7 +763,8 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 	}
 	if e != nil {
 		stopped := gameStopped(e, processExitCode, gameLog.Name())
-		if (desktop || l.linux) && !errors.Is(e, errReturnToLauncher) {
+		// The renderer on a Bunker server host is the server's to change.
+		if (desktop || l.linux) && host == "" && !errors.Is(e, errReturnToLauncher) {
 			if note, ok := softwareAfterStartCrash(data, started, e, gameLog); ok {
 				return fmt.Errorf("%w\n\n%s", stopped, note)
 			}
@@ -749,23 +855,8 @@ func servePods(root, pods, data, assets, token, url, state string, session *play
 	fail := func(text string) {
 		report(map[string]string{"error": text + " See pods.log in the data folder."})
 	}
-	// The master data as the player supplied it, which Pod Programs keeps to start changes from.
 	l := at(root)
-	master := filepath.Join(data, "original-master.bin.e")
-	if l.linux {
-		// The master data beside Play.sh is the patched one. Without the
-		// original, the Patcher asks for it.
-		if master = filepath.Join(root, "original-master.bin.e"); !regularFile(master) {
-			master = ""
-		}
-	} else {
-		if _, e := os.Stat(master); e != nil {
-			master = filepath.Join(root, masterName)
-		}
-		if _, e := os.Stat(master); e != nil {
-			master = filepath.Join(assets, "assets", "release", masterName)
-		}
-	}
+	master := originalMaster(root, data, assets)
 	if url == "" {
 		fail("The Bunker did not start: the server has no control endpoint.")
 		return func() {}
@@ -827,6 +918,26 @@ func servePods(root, pods, data, assets, token, url, state string, session *play
 		log.Close()
 		os.Remove(state)
 	}
+}
+
+// originalMaster is the master data as the player supplied it, which Pod Programs keeps to start changes from.
+func originalMaster(root, data, assets string) string {
+	master := filepath.Join(data, "original-master.bin.e")
+	if linuxPlayer {
+		// The master data beside Play.sh is the patched one. Without the
+		// original, the Patcher asks for it.
+		if master = filepath.Join(root, "original-master.bin.e"); !regularFile(master) {
+			master = ""
+		}
+	} else {
+		if _, e := os.Stat(master); e != nil {
+			master = filepath.Join(root, masterName)
+		}
+		if _, e := os.Stat(master); e != nil {
+			master = filepath.Join(assets, "assets", "release", masterName)
+		}
+	}
+	return master
 }
 
 // saves keeps or restores the player's save with the server's own commands

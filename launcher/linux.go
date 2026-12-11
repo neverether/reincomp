@@ -24,18 +24,25 @@ type linuxOptions struct {
 	dump, assets                      string
 	prepareOnly, launcher, noLauncher bool
 	ports                             *string // nil unless --server-ports was given
+	server                            *string // nil unless --server was given
+	serverNames                       []string
 	unity                             []string
 }
 
 const linuxUsage = `usage: Play.sh [--dump ARCHIVE | --assets FOLDER] [--prepare-only] [--launcher | --no-launcher]
-               [--server-ports [PORT|default]] [-- UNITY ARGUMENTS]
+               [--server-ports [PORT|default]] [--server [ADDRESS][:PORT]] [--server-name NAME]
+               [-- UNITY ARGUMENTS]
 
   --dump ARCHIVE     import a resource dump (.7z or .zip)
   --assets FOLDER    use an existing imported resource directory
   --prepare-only     prepare and verify the local installation, then exit
   --launcher         open the graphical Bunker launcher
   --no-launcher      start the game directly
-  --server-ports     show or save the local asset port and exit`
+  --server-ports     show or save the local asset port and exit
+  --server           serve the save to other devices on every network (or ADDRESS)
+                     at asset port 8080 (or PORT), without the game, until Ctrl+C
+  --server-name      with --server: another name this computer is reached by, for
+                     Pod Programs opened in a browser (repeatable)`
 
 var errUsage = errors.New(linuxUsage)
 
@@ -68,6 +75,20 @@ func parseLinuxArgs(args []string) (linuxOptions, error) {
 				value = args[i]
 			}
 			o.ports = &value
+		case "--server":
+			if !inline && i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+				i++
+				value = args[i]
+			}
+			o.server = &value
+		case "--server-name":
+			if !inline {
+				if i++; i == len(args) {
+					return o, fmt.Errorf("%s needs a name", name)
+				}
+				value = args[i]
+			}
+			o.serverNames = append(o.serverNames, value)
 		case "-h", "--help":
 			return o, errUsage
 		case "--":
@@ -183,6 +204,13 @@ func runLinux(root string, options linuxOptions) error {
 		return err
 	}
 	kind, path := linuxResourceSource(root, options)
+	if options.server != nil {
+		assets, err := linuxLibrary(root, kind, path)
+		if err != nil {
+			return err
+		}
+		return hostServer(root, assets, *options.server, options.serverNames)
+	}
 	desktop := os.Getenv("DISPLAY") != "" || os.Getenv("WAYLAND_DISPLAY") != ""
 	direct := options.noLauncher || options.dump != "" || options.assets != "" || len(options.unity) > 0
 	window := !options.prepareOnly && (options.launcher || desktop && !direct)
@@ -207,12 +235,16 @@ func runLinux(root string, options linuxOptions) error {
 		}
 		return linuxWindow(root, assets, dump, view)
 	}
-	assets, err := linuxLibrary(root, kind, path)
-	if err != nil {
-		return err
-	}
-	if err := linkLinuxNotices(root, assets); err != nil {
-		return err
+	// A server on another computer has the game files.
+	assets := l.assets
+	if readLauncherPreferences(l.data).ServerHost == "" {
+		var err error
+		if assets, err = linuxLibrary(root, kind, path); err != nil {
+			return err
+		}
+		if err := linkLinuxNotices(root, assets); err != nil {
+			return err
+		}
 	}
 	if _, err := prepareLinuxPlayer(root, nil); err != nil {
 		return err
@@ -226,7 +258,7 @@ func runLinux(root string, options linuxOptions) error {
 
 func linuxWindow(root, assets, dump, view string) error {
 	l := at(root)
-	ready := resourcesReady(assets)
+	ready := resourcesReady(assets) || readLauncherPreferences(l.data).ServerHost != ""
 	setup, err := startLauncher(root, l.server, assets, l.packagedMaster, dump, ready, false, nil)
 	if errors.Is(err, context.Canceled) {
 		return nil

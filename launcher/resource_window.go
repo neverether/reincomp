@@ -36,6 +36,7 @@ type launcherPreferences struct {
 	AutoInstall bool   `json:"autoInstall"`
 	Skipped     string `json:"skipped,omitempty"`
 	AssetPort   int    `json:"assetPort"`
+	ServerHost  string `json:"serverHost,omitempty"`
 }
 
 func readLauncherPreferences(data string) launcherPreferences {
@@ -62,6 +63,7 @@ func readLauncherPreferences(data string) launcherPreferences {
 	if !validAssetPort(p.AssetPort) {
 		p.AssetPort = defaultAssetPort()
 	}
+	p.ServerHost, _ = checkServerHost(p.ServerHost)
 	return p
 }
 
@@ -97,6 +99,8 @@ type resourceWindow struct {
 	update                                      *launcherUpdate
 	startServices, stopServices                 chan struct{}
 	checkURL, checkToken                        string
+	checkHost                                   string // a server on another computer, at checkPort
+	checkPort                                   int
 	assetRoot                                   string
 }
 
@@ -321,6 +325,7 @@ func startLauncher(root, server, assets, master, dump string, ready, inGameOnly 
 			defer w.mu.Unlock()
 			data := l.data
 			p := readLauncherPreferences(data)
+			host := p.ServerHost
 			if r.Method == http.MethodPost {
 				if r.Header.Get("Origin") != "http://"+addr {
 					http.Error(out, "Forbidden", 403)
@@ -332,6 +337,7 @@ func startLauncher(root, server, assets, master, dump string, ready, inGameOnly 
 					AutoInstall *bool
 					Skipped     *string
 					AssetPort   *int
+					ServerHost  *string
 				}
 				if json.NewDecoder(http.MaxBytesReader(out, r.Body, 1024)).Decode(&change) != nil {
 					http.Error(out, "Invalid preferences", 400)
@@ -356,6 +362,14 @@ func startLauncher(root, server, assets, master, dump string, ready, inGameOnly 
 					}
 					p.AssetPort = *change.AssetPort
 				}
+				if change.ServerHost != nil {
+					checked, err := checkServerHost(*change.ServerHost)
+					if err != nil {
+						http.Error(out, err.Error(), 400)
+						return
+					}
+					p.ServerHost = checked
+				}
 				if change.AutoInstall != nil {
 					p.AutoInstall = *change.AutoInstall
 				}
@@ -369,6 +383,10 @@ func startLauncher(root, server, assets, master, dump string, ready, inGameOnly 
 				if err := p.save(data); err != nil {
 					http.Error(out, err.Error(), 500)
 					return
+				}
+				if p.ServerHost != host {
+					// A server on another computer has the game files.
+					w.verified = p.ServerHost != "" || resourcesReady(w.assetRoot)
 				}
 			} else if r.Method != http.MethodGet {
 				http.Error(out, "Method", 405)
@@ -501,6 +519,14 @@ func startLauncher(root, server, assets, master, dump string, ready, inGameOnly 
 				w.status = "Stopping Lunar Tear…"
 				w.stopServices <- struct{}{}
 			case "check":
+				if w.checkHost != "" {
+					if e := checkServerPorts(w.checkHost, w.checkPort); e != nil {
+						http.Error(out, e.Error(), 502)
+						return
+					}
+					w.status = "Lunar Tear · the Bunker server at " + w.checkHost + " answers."
+					break
+				}
 				if w.checkURL == "" {
 					http.Error(out, "Lunar Tear is not running.", 409)
 					return
@@ -539,6 +565,19 @@ func startLauncher(root, server, assets, master, dump string, ready, inGameOnly 
 				if w.services {
 					http.Error(out, "Close and reopen the launcher to change files while Lunar Tear is stopped.", 409)
 					return
+				}
+				if action == "import-save" || action == "export-save" {
+					p := readLauncherPreferences(l.data)
+					host := p.ServerHost
+					if host == "" {
+						if _, _, ok := hostedHere(l.data); ok {
+							host = "127.0.0.1" // a Bunker server for other devices on this computer
+						}
+					}
+					if host != "" {
+						http.Error(out, "The save is on the Bunker server at "+host+".", 409)
+						return
+					}
 				}
 				if action == "export-save" && !regularFile(save) {
 					http.Error(out, "There is no save to export yet.", 409)

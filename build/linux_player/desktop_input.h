@@ -212,6 +212,8 @@ public:
     play_controller::Controller play;
     LinuxDesktopInput() {
         if (const char *data=std::getenv("REINCOMP_PLAYER_DATA")) play.settingsPath=std::string(data)+"/pods/controller.conf";
+        // The launcher names another file with a Bunker server on another computer.
+        if (const char *file=std::getenv("REINCOMP_CONTROLLER_CONF")) play.settingsPath=file;
     }
     void attach(BunkerViewPort *port) { view=port; }
     bool bunkerCovers() const { return covered; }

@@ -18,6 +18,7 @@ import (
 // The other tests describe the Windows folder on any host.
 func TestMain(m *testing.M) {
 	linuxPlayer = false
+	wellKnownAssetPorts = nil // a Bunker server running here is not the tests'
 	os.Exit(m.Run())
 }
 
@@ -97,6 +98,8 @@ func TestPlayOptions(t *testing.T) {
 		{[]string{"--server-ports", "11945"}, linuxOptions{ports: port("11945")}},
 		{[]string{"--server-ports", "default"}, linuxOptions{ports: port("default")}},
 		{[]string{"--server-ports", "--no-launcher"}, linuxOptions{ports: port(""), noLauncher: true}},
+		{[]string{"--server"}, linuxOptions{server: port("")}},
+		{[]string{"--server", "38080"}, linuxOptions{server: port("38080")}},
 	} {
 		got, err := parseLinuxArgs(test.args)
 		if err != nil || !reflect.DeepEqual(got, test.want) {
