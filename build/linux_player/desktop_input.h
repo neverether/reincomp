@@ -73,6 +73,7 @@ class LinuxDesktopInput {
         if (!view) return;
         const bool was=covered;
         covered=view->poll();
+        if (!was && covered && onBunkerOpen) onBunkerOpen();
         // The press that closed the pane from inside it is still down when the
         // game gets its keys back; it must be released before it counts again.
         if (was && !covered) chordHeld=true;
@@ -242,6 +243,7 @@ class LinuxDesktopInput {
     }
 public:
     std::function<int()> padSource=bunkerPadButton;
+    std::function<void()> onBunkerOpen;
     std::function<void()> onFrame;  // After the window has been polled, once a frame.
     // Once a frame after the input: the core's frame (controller_actions.c), told whether play is covered.
     std::function<void(bool)> onPadFrame;

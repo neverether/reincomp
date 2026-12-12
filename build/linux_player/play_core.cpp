@@ -24,7 +24,7 @@ extern "C" {
     X(gchandle_get_target) X(gchandle_free) X(class_get_parent) X(class_get_methods) X(method_get_name) \
     X(method_get_param_count) X(field_get_offset) X(array_new) X(method_get_object) X(method_get_from_reflection) \
     X(string_chars) X(string_length) X(thread_attach) X(get_corlib) X(string_new) X(method_get_param) \
-    X(type_get_name) X(free)
+    X(type_get_name) X(free) X(class_from_system_type) X(object_get_virtual_method)
 IL2CPP_NAMES(IL2CPP)
 #undef IL2CPP
 }

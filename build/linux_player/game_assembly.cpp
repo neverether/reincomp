@@ -27,6 +27,8 @@
 #include "native_gc.h"
 #include "standard_streams.h"
 #include "bunker_events.h"
+#include "bunker_pointer.h"
+#include "header_button.h"
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -319,7 +321,8 @@ public:
         __bunker_set_fpsr_unobserved(true);
         runtime.AddTraces(linux_game_traces, linux_game_trace_count);
         input.attach(&bunkerView);
-        input.onFrame=[]{ deliverLinuxGamePages(); applyLinuxDisplay(); };
+        input.onBunkerOpen=releaseBunkerPointer;
+        input.onFrame=[]{ deliverLinuxGamePages(); applyLinuxDisplay(); linux_header::prepare(); };
         // The controller's buttons and keys on battles, menus and dialogs: Bunker's controller code (play_core.cpp).
         input.play.core=linuxPadCore();
         input.onPadFrame=linuxPadFrame;
@@ -353,6 +356,10 @@ public:
         bunker::windows::absent_sdks::AddOverrides(bunker::windows::absent_sdks::DeviceReport::Unavailable);
         installLinuxOctoDownloads(bunkerOffset);
         installLinuxGamePages(bunkerView,bunkerOffset);
+        if (!BunkerViewLink::fromEnvironment().empty()) {
+            auto tap=bind([](State &s){ linux_header::tap(reinterpret_cast<void *>(s.gpr.x0.qword)); });
+            linux_header::install(bunkerView,tap);
+        }
         installLinuxMoviePlayer(streamingAssets);
         // The original locale code obtains its IANA identifier via java.util.TimeZone.
         recomp::AddGuestOverride(0x853f4d84, [](State &s){
@@ -561,12 +568,16 @@ public:
                 std::fprintf(stderr,"Linux managed invocation: %s.%s::%s\n",ns,type,method);
             }
         }
-        // The free camera takes the scene's camera after its driver placed it (Unity's main thread).
-        if (pc==il2cpp_runtime_invoke && args[0] && args[1] && reinterpret_cast<void *>(args[0])==linuxFreeCamLateUpdate()) {
-            const auto result=run(pc,args);
-            const auto exception=reinterpret_cast<void **>(args[3]);
-            if (!exception || !*exception) linuxFreeCamLate(reinterpret_cast<void *>(args[1]));
-            return result;
+        // Unity drives the camera and both header rows on its main thread. Run each original method first.
+        if (pc==il2cpp_runtime_invoke && args[0] && args[1]) {
+            auto method=reinterpret_cast<void *>(args[0]);
+            const auto after=method==linuxFreeCamLateUpdate() ? linuxFreeCamLate : linux_header::after(method);
+            if (after) {
+                const auto result=run(pc,args);
+                const auto exception=reinterpret_cast<void **>(args[3]);
+                if (!exception || !*exception) after(reinterpret_cast<void *>(args[1]));
+                return result;
+            }
         }
         if (pc == il2cpp_add_internal_call)
             args[1] = engineCallback(reinterpret_cast<const char *>(args[0]),reinterpret_cast<void *>(args[1]));

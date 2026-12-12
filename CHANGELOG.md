@@ -3,6 +3,12 @@
 What changed, newest first, by date and area. A release's heading comes
 above the dated sections it holds.
 
+## Unreleased
+
+### Fixed
+
+- **Linux.** The Bunker button now appears beside Notices in the field and menu headers. In fullscreen on X11, opening Bunker also releases the game's mouse grab so you can click the panel.
+
 ## 0.7.2 (2026-12-12)
 
 Includes Bunker 1.17.2.

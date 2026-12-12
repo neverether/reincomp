@@ -54,12 +54,15 @@ int main() {
         bool poll() override { return open; }
     } pane;
     input.attach(&pane); input.padSource=[]{return pad;};
+    int handoffs=0;
+    input.onBunkerOpen=[&]{++handoffs;};
     ++number; mouse=false; assert(touches()==0 && pane.sent==std::vector<std::string>{"screen 960 540"});
     pane.sent.clear();
     ++number; control=letter=true; assert(touches()==0 && pane.sent==std::vector<std::string>{"toggle"});
-    ++number; assert(touches()==0 && pane.sent.size()==1);
+    ++number; assert(touches()==0 && pane.sent.size()==1 && handoffs==0);
     ++number; control=letter=false; pane.open=true; press=mouse=true; assert(touches()==0 && !pane.sent.empty());
     ++number; press=false; right=true; assert(touches()==0 && touches(true)==0 && input.bunkerCovers());
+    assert(handoffs==1);
     ++number; pane.open=false; mouse=false; right=false; pad=6; view=true; pane.sent.clear();
     for (int i=0;i<301;++i) { ++number; touches(); }
     assert(std::count(pane.sent.begin(),pane.sent.end(),"toggle")==1);
@@ -73,6 +76,7 @@ int main() {
     // Closing the pane with the keys still down does not open it again.
     ++number; pane.open=true; touches(); pane.sent.clear();
     ++number; pane.open=false; control=letter=true; touches(); ++number; touches();
+    assert(handoffs==2);
     assert(std::count(pane.sent.begin(),pane.sent.end(),"toggle")==0);
     ++number; control=letter=false; touches(); ++number; control=letter=true; touches();
     assert(std::count(pane.sent.begin(),pane.sent.end(),"toggle")==1);
