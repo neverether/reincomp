@@ -3,11 +3,16 @@
 What changed, newest first, by date and area. A release's heading comes
 above the dated sections it holds.
 
-## Unreleased
+## 0.7.3 (2026-12-12)
+
+Includes [Bunker 1.17.3](https://github.com/veritr1x/bunker/releases/tag/v1.17.3).
 
 ### Fixed
 
 - **Linux.** The Bunker button now appears beside Notices in the field and menu headers. In fullscreen on X11, opening Bunker also releases the game's mouse grab so you can click the panel.
+- **Chapter 7.** The final quest now leads into the next chapter. If your save was already stuck on a white screen, restart the game after the result screen to continue.
+- **Pod Programs.** The default inventory now holds 2,000 weapons. Existing saves get the extra space automatically, and custom limits stay in place. Grant All Missing reports how many slots you need. Gift search now finds “slabs” and “costumes” and prevents sending a duplicate costume when the game would give nothing in return.
+- **Imports.** On Windows, Bunker waits for other programs to release locked files. If the final move fails, running the same import again reuses the completed extraction on Windows and Linux.
 
 ## 0.7.2 (2026-12-12)
 
