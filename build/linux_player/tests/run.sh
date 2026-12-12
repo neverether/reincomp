@@ -10,6 +10,10 @@ trap 'rm -rf "$out"' EXIT
 gcc -std=gnu11 -Wall -Wextra -c "$core/controller_rules.c" -o "$out/rules.o"
 g++ -std=c++17 -Wall -Wextra -I"$core" "$here/test_play_controller.cpp" "$out/rules.o" -o "$out/test" -lm
 "$out/test"
+g++ -std=c++17 -O2 -w -pthread -DADDRESS_SIZE_BITS=64 -I"$here/../../../third_party/remill-include" \
+    -I"$here/../../../runtime" -I"$here/../../../host" -I"$core" \
+    "$here/../../../recompiler/tests/linux-input.cpp" "$out/rules.o" -o "$out/input"
+"$out/input"
 g++ -std=c++17 -Wall -Wextra "$here/test_component_list.cpp" -o "$out/component_list"
 "$out/component_list"
 g++ -std=c++17 -Wall -Wextra -pthread "$here/test_write_barrier.cpp" -o "$out/write_barrier"
@@ -47,5 +51,7 @@ g++ -std=c++17 -Wall -Wextra "$here/../../native_player/tests/free-cam-controls.
 "$out/free_cam_controls"
 gcc -std=gnu11 -Wall -Wextra -Werror -fsyntax-only "$core/free_cam.c" "$core/free_cam_pose.c" "$core/free_cam_ui.c"
 grep -q 'free_cam_ui\.c' "$here/../CMakeLists.txt" && grep -q 'freeCamFrame();' "$here/../play_core.cpp" &&
-    grep -q 'linuxFreeCamLate(reinterpret_cast' "$here/../game_assembly.cpp" && grep -q 'fly(!inactive' "$here/../desktop_input.h" ||
+    grep -Fq 'method==linuxFreeCamLateUpdate() ? linuxFreeCamLate : linux_header::after(method)' "$here/../game_assembly.cpp" &&
+    grep -Fq 'if (!exception || !*exception) after(reinterpret_cast<void *>(args[1]));' "$here/../game_assembly.cpp" &&
+    grep -q 'fly(!inactive' "$here/../desktop_input.h" ||
     { echo "FAIL the player does not build in or call the free camera"; exit 1; }
