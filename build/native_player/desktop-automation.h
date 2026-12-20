@@ -36,11 +36,19 @@
 //   methods REF [words]      its methods
 //   call REF METHOD [args]   call one: numbers, true/false, "text", null, x,y for a Vector2, ref:REF for an object
 //   set REF VALUE            write a field (the REF ends in /field)
+//
+// The Windows player runs it from its frame hook (native-frame-log.h) and the Linux player from its
+// controller frame (pad_native.cpp, through pad-native-game.h, which includes the standard headers
+// below before its namespace). touch, drag, wheel and key go through the player's own input
+// (Touches), which the game takes only while its window is in front.
+#include <algorithm>
 #include <array>
 #include <cctype>
 #include <cmath>
 #include <map>
 #include <sstream>
+#include <string>
+#include <vector>
 namespace desktop_automation {
 using namespace desktop_focus;
 
@@ -419,8 +427,33 @@ static std::string tapAt(float x,float y){
     }
     return "fail nothing takes a tap at "+nameOf(hit)+lineage(hit);
 }
-template<class F> static F engineCall(const char *name){
-    return reinterpret_cast<F>(GetProcAddress(GetModuleHandleW(L"EngineCalls.dll"),name));
+// The player's own input, for the commands that are a touch or a key and not a handler called.
+// Points are shares of the screen from the top left. Windows: EngineCalls.dll's entries
+// (desktop-input.h). Linux: pad_native.cpp sets them.
+struct Touches {
+    void (*edge)(bool down,float x,float y)=nullptr;
+    void (*drag)(float x,float y)=nullptr;
+    void (*wheel)(float x,float y,int delta)=nullptr;
+    void (*key)(unsigned code)=nullptr;
+};
+static Touches &touches(){
+    static Touches entries=[]{
+        Touches out;
+#ifdef _WIN32
+        const HMODULE engine=GetModuleHandleW(L"EngineCalls.dll");
+        out.edge=reinterpret_cast<decltype(out.edge)>(GetProcAddress(engine,"DesktopMouseEdge"));
+        out.drag=reinterpret_cast<decltype(out.drag)>(GetProcAddress(engine,"DesktopMouseDrag"));
+        out.wheel=reinterpret_cast<decltype(out.wheel)>(GetProcAddress(engine,"DesktopMouseWheel"));
+        out.key=reinterpret_cast<decltype(out.key)>(GetProcAddress(engine,"DesktopKeyPress"));
+#endif
+        return out;
+    }();
+    return entries;
+}
+// The first live object of a class, or null.
+static P firstOf(const char *ns,const char *name){
+    P list=all(ns,name);
+    return length(list)?at(list,0):nullptr;
 }
 // A touch moving across the screen over some frames; run() starts it and tick() finishes it.
 struct Drag {
@@ -495,8 +528,7 @@ static std::string run(const std::string &verb,std::istringstream &rest){
     if(verb=="touch"){
         float x=0,y=0;
         if(!(rest>>x>>y))return "fail touch X Y (shares of the screen from the top left)";
-        static auto edge=reinterpret_cast<void(*)(bool,float,float)>(
-            GetProcAddress(GetModuleHandleW(L"EngineCalls.dll"),"DesktopMouseEdge"));
+        const auto edge=touches().edge;
         if(!edge)return "fail this player has no touch entry";
         edge(true,x,y);
         edge(false,x,y);
@@ -507,6 +539,7 @@ static std::string run(const std::string &verb,std::istringstream &rest){
         std::getline(rest>>std::ws,a);
         if(a.empty())return "fail shot PATH";
         static auto capture=reinterpret_cast<void(*)(P,int,int)>(registry.at("UnityEngine.ScreenCapture::CaptureScreenshot"));
+        if(!capture)return "fail this player cannot take a screenshot";
         capture(reinterpret_cast<P>(invoke("il2cpp_string_new",a.c_str())),1,1);
         return "ok saving "+a;
     }
@@ -528,18 +561,18 @@ static std::string run(const std::string &verb,std::istringstream &rest){
         const Destination *to=nullptr;
         for(auto &screen:screens)if(a==screen.key)to=&screen;
         if(!to)return "fail open Gacha|Organization|Enhance|Quest|Map|Library|Menu";
-        P kind=nullptr,object=nullptr;
-        if(findScreenComponent(to->ns,to->name,kind))return "ok arrived";
+        P object=nullptr;
+        if(firstOf(to->ns,to->name))return "ok arrived";
         std::string method="OnTap",step;
-        if(P room=findScreenComponent("Dark.View.UserInterface","MomMenuController",kind)){
+        if(P room=firstOf("Dark.View.UserInterface","MomMenuController")){
             std::string field="_"+a+"Icon";
             field[1]=char(std::tolower(static_cast<unsigned char>(field[1])));
             object=screenObjectField(room,field.c_str());
             step="icon";
-        }else if((object=findScreenComponent("Dark.View.HeadUpDisplay.Footer","FooterButton",kind))){
+        }else if((object=firstOf("Dark.View.HeadUpDisplay.Footer","FooterButton"))){
             method+=a;
             step="footer";
-        }else if((object=findScreenComponent("Dark.View.HeadUpDisplay.Menu","MomMenuButtonAction",kind))){
+        }else if((object=firstOf("Dark.View.HeadUpDisplay.Menu","MomMenuButtonAction"))){
             method="OnTapMomMenuButton";
             step="menu";
         }
@@ -745,8 +778,8 @@ static std::string runMore(const std::string &verb,std::istringstream &rest){
         double ms=400;
         if(!(rest>>next.from[0]>>next.from[1]>>next.to[0]>>next.to[1]))return "fail drag X1 Y1 X2 Y2 [ms] (shares of the screen from the top left)";
         rest>>ms;
-        static auto edge=engineCall<void(*)(bool,float,float)>("DesktopMouseEdge");
-        if(!edge || !engineCall<void(*)(float,float)>("DesktopMouseDrag"))return "fail this player has no touch entry";
+        const auto edge=touches().edge;
+        if(!edge || !touches().drag)return "fail this player has no touch entry";
         next.on=true;
         next.start=GetTickCount64();
         next.ms=ULONGLONG(std::clamp(ms,50.,20000.));
@@ -758,7 +791,7 @@ static std::string runMore(const std::string &verb,std::istringstream &rest){
         float x=0,y=0;
         int notches=0;
         if(!(rest>>x>>y>>notches))return "fail wheel X Y NOTCHES (shares of the screen from the top left; up is positive)";
-        static auto wheel=engineCall<void(*)(float,float,int)>("DesktopMouseWheel");
+        const auto wheel=touches().wheel;
         if(!wheel)return "fail this player has no wheel entry";
         wheel(x,y,notches*120);
         ++changes;
@@ -772,8 +805,9 @@ static std::string runMore(const std::string &verb,std::istringstream &rest){
         for(auto &key:keys)if(a==key.name)code=key.code;
         if(!code && a.size()==1)code=unsigned(std::toupper(static_cast<unsigned char>(a[0])));
         if(!code)code=unsigned(std::strtoul(a.c_str(),nullptr,0));
-        static auto press=engineCall<void(*)(unsigned)>("DesktopKeyPress");
-        if(!code || code>255 || !press)return "fail key NAME|CODE";
+        const auto press=touches().key;
+        if(!press)return "fail this player has no key entry";
+        if(!code || code>255)return "fail key NAME|CODE";
         press(code);
         ++changes;
         return "ok key "+std::to_string(code)+" (the game takes keys only while its window is in front)";
@@ -839,7 +873,11 @@ static void answer(const char *path,long long number,const std::string &text){
     if(FILE *result=std::fopen(temp.c_str(),"wb")){
         std::fwrite(line.data(),1,line.size(),result);
         std::fclose(result);
+#ifdef _WIN32
         MoveFileExA(temp.c_str(),out.c_str(),MOVEFILE_REPLACE_EXISTING);
+#else
+        std::rename(temp.c_str(),out.c_str());
+#endif
     }
 }
 // Once a frame.
@@ -852,9 +890,9 @@ static void tick(){
     if(dragging.on){
         const float t=std::min(1.f,float(now-dragging.start)/float(dragging.ms));
         const float x=dragging.from[0]+(dragging.to[0]-dragging.from[0])*t,y=dragging.from[1]+(dragging.to[1]-dragging.from[1])*t;
-        engineCall<void(*)(float,float)>("DesktopMouseDrag")(x,y);
+        touches().drag(x,y);
         if(t<1)return;
-        engineCall<void(*)(bool,float,float)>("DesktopMouseEdge")(false,x,y);
+        touches().edge(false,x,y);
         dragging.on=false;
         ++changes;
         answer(path,last,"ok dragged");

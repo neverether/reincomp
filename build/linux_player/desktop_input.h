@@ -6,6 +6,7 @@
 #include "../native_player/free-cam-controls.h"
 #include "bunker_view_link.h"
 #include "keyboard_touch.h"
+#include "automation_pointer.h"
 #include "play_controller.h"
 #include "runtime.h"
 #include <cstdarg>
@@ -44,6 +45,7 @@ class LinuxDesktopInput {
     int ring[3]{-1,-1,0};
     free_cam_controls::Controls camera;
     const bool trace=std::getenv("REINCOMP_TRACE_DESKTOP_INPUT")!=nullptr;
+    const bool automated=std::getenv("REINCOMP_AUTOMATION")!=nullptr;  // test only: automation_pointer.h
 
     static double seconds() {
         timespec t{};
@@ -190,12 +192,21 @@ class LinuxDesktopInput {
         const bool focused=!focus || focus() || (view && view->hasKeys());
         backgroundInput=play.backgroundInput(now,focused);
         physical=backgroundInput ? 0 : count();
-        const bool pressed=down(0),button=held(0),released=up(0);
+        bool pressed=down(0),button=held(0),released=up(0);
         if (physical) mirroredMouse=true;
         else if (!button && !released) mirroredMouse=false;
         float pos[3]{},wheel[2]{};
         position(pos);
         if (focused && scrollDelta) scrollDelta(wheel);
+        // Test only: the automation hook's mouse and keys (automation_pointer.h) stand in for the real ones.
+        bool injected=false;
+        if (automated) automation_pointer::keyFrame();
+        if (automation_pointer::Pointer asked; automated && automation_pointer::take(asked)) {
+            injected=true;
+            pressed=asked.down; button=asked.held; released=asked.up;
+            pos[0]=asked.x*float(width()); pos[1]=(1-asked.y)*float(height());
+            wheel[1]+=asked.wheel;
+        }
         const Point at{pos[0],pos[1]};
         const float dt=delta();
         int w=width(),h=height();
@@ -230,11 +241,18 @@ class LinuxDesktopInput {
         f.mouse=at; f.wheel=wheel[1];
         f.mouseUsed=pressed || button || released || down(1) || held(1) || up(1) || wheel[0] || wheel[1];
         const int mouseId=fingerFor(pointer,{&padPointer,&movement});
-        pointer.sample(mouseId,pressed,button,released,!focused || inactive || mirroredMouse,at,at,dt);
+        // The automation hook's mouse is taken whatever the focus. Unity's own UI still ignores a touch
+        // while the game's window is not in front.
+        pointer.sample(mouseId,pressed,button,released,
+                       injected ? covered || storyCovered : !focused || inactive || mirroredMouse,at,at,dt);
+        if (injected) log("automation mouse down=%d held=%d up=%d at=%.0f,%.0f visible=%d phase=%d id=%d",pressed,button,released,
+                          at.x,at.y,pointer.visible,int(pointer.touch.phase),mouseId);
         const bool battle=play.combat && play.combat->active(uint64_t(now*1000)) && !play.combat->state.cleared;
         f.battleButtons=battleMouse.sample(battle && focused && !f.covered && !flying && !mirroredMouse,
                                            pointer,at,w,h,down(1),held(1),battle?&play.combat->state.bar:nullptr);
-        f.key=[this,flying](int code){ return !flying && (key(code) || (keyDown && keyDown(code))); };
+        f.key=[this,flying](int code){
+            return !flying && (key(code) || (keyDown && keyDown(code)) || (automated && automation_pointer::keyRead(code,0)));
+        };
         f.pageEscape=view && view->takeEscape();
         f.touching=physical>0;
         f.moveKeys=focused && !flying && [&]{
@@ -305,6 +323,7 @@ class LinuxDesktopInput {
             sample();
             const int code=static_cast<int32_t>(s.gpr.x0.dword);
             if (storyCovered) { s.gpr.x0.qword=0; return; }
+            if (automated && automation_pointer::keyRead(code,edge)) { s.gpr.x0.qword=1; return; }
             if (code==27) {
                 const bool pad=edge==0 ? padBack : edge==1 ? padBack && !lastBack : !padBack && lastBack;
                 // The Escape key is held from the game until the game side says whether it closed an item's pop-up.

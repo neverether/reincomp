@@ -4,7 +4,10 @@
 // (the resolver Bunker's modules get). Call these on Unity's main thread only, after start(resolve).
 // The Windows player compiles the same headers in native-frame-log.h.
 #include "pad-native.h"
+#include <algorithm>
+#include <array>
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -14,6 +17,8 @@
 #include <ctime>
 #include <initializer_list>
 #include <iterator>
+#include <map>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -33,11 +38,11 @@ inline ULONGLONG GetTickCount64() {
 // The IL2CPP functions by name, looked up once each.
 inline void *api(const char *name) {
     struct Entry { const char *name; void *fn; };
-    static Entry cache[64];
+    static Entry cache[128];
     static int used=0;
     for (int i=0;i<used;++i) if (cache[i].name==name || !std::strcmp(cache[i].name,name)) return cache[i].fn;
     void *fn=resolveApi ? resolveApi(name) : nullptr;
-    if (used<64) cache[used++]={name,fn};
+    if (used<128) cache[used++]={name,fn};
     return fn;
 }
 template<class... A> uintptr_t invoke(const char *name,A... args) {
@@ -66,10 +71,31 @@ inline bool il2cpp_class_is_subclass_of(P cls,P parent,bool interfaces) {
     return (invoke("il2cpp_class_is_subclass_of",cls,parent,interfaces)&0xff)!=0;
 }
 inline uint32_t il2cpp_array_object_header_size() { return uint32_t(invoke("il2cpp_array_object_header_size")); }
+// What the automation hook reads of classes, fields and methods (desktop-automation.h).
+inline const char *il2cpp_class_get_namespace(P cls) { return reinterpret_cast<const char *>(invoke("il2cpp_class_get_namespace",cls)); }
+inline P il2cpp_class_get_parent(P cls) { return P(invoke("il2cpp_class_get_parent",cls)); }
+inline P il2cpp_class_get_fields(P cls,P *iterator) { return P(invoke("il2cpp_class_get_fields",cls,iterator)); }
+inline P il2cpp_class_get_methods(P cls,P *iterator) { return P(invoke("il2cpp_class_get_methods",cls,iterator)); }
+inline P il2cpp_class_from_type(P type) { return P(invoke("il2cpp_class_from_type",type)); }
+inline bool il2cpp_class_is_enum(P cls) { return (invoke("il2cpp_class_is_enum",cls)&0xff)!=0; }
+inline bool il2cpp_class_is_valuetype(P cls) { return (invoke("il2cpp_class_is_valuetype",cls)&0xff)!=0; }
+inline int il2cpp_type_get_type(P type) { return int(invoke("il2cpp_type_get_type",type)); }
+inline const char *il2cpp_type_get_name(P type) { return reinterpret_cast<const char *>(invoke("il2cpp_type_get_name",type)); }
+inline const char *il2cpp_field_get_name(P field) { return reinterpret_cast<const char *>(invoke("il2cpp_field_get_name",field)); }
+inline P il2cpp_field_get_type(P field) { return P(invoke("il2cpp_field_get_type",field)); }
+inline int il2cpp_field_get_flags(P field) { return int(invoke("il2cpp_field_get_flags",field)); }
+inline size_t il2cpp_field_get_offset(P field) { return size_t(invoke("il2cpp_field_get_offset",field)); }
+inline const char *il2cpp_method_get_name(P method) { return reinterpret_cast<const char *>(invoke("il2cpp_method_get_name",method)); }
+inline P il2cpp_method_get_return_type(P method) { return P(invoke("il2cpp_method_get_return_type",method)); }
+inline P il2cpp_method_get_param(P method,uint32_t index) { return P(invoke("il2cpp_method_get_param",method,index)); }
+inline uint32_t il2cpp_method_get_param_count(P method) { return uint32_t(invoke("il2cpp_method_get_param_count",method)); }
 
 #include "desktop-skip.h"
 #include "desktop-move.h"
 #include "desktop-focus.h"
+#ifdef REINCOMP_PAD_AUTOMATION  // the Linux player's test hook (pad_native.cpp); the phones leave it out
+#include "desktop-automation.h"
+#endif
 
 inline void start(Resolve resolve) { if (!resolveApi) resolveApi=resolve; }
 inline const pad_native::Game &game() {

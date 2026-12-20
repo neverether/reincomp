@@ -618,7 +618,24 @@ void native() {
     requests.clear(); scrolls.clear(); across.clear(); shown={};
 }
 
+// REINCOMP_VIRTUAL_PAD's file (linux_pad.h), as build/native_player/automate.py writes it.
+void virtualPad() {
+    const char *path="virtual-pad.test";
+    linux_pad::State s;
+    assert(!linux_pad::virtualPad(path,s) && !s.connected);
+    auto write=[&](const char *text){ if (auto file=std::fopen(path,"w")) { std::fputs(text,file); std::fclose(file); } };
+    write("0.5 1 4113 0 1\n");   // A, Start and D-pad up
+    assert(linux_pad::virtualPad(path,s) && s.connected && s.held[linux_pad::A] && s.held[linux_pad::Menu] && s.up);
+    assert(!s.held[linux_pad::B] && !s.down && s.lx==16384 && s.ly==-32767 && s.lt==0 && s.rt==1);
+    write("0 0 0x2200 0 0\n");   // B and RB
+    assert(linux_pad::virtualPad(path,s) && s.held[linux_pad::B] && s.held[linux_pad::RB] && !s.held[linux_pad::A] && !s.lx);
+    write("off\n");
+    assert(!linux_pad::virtualPad(path,s) && !s.connected);
+    std::remove(path);
+}
+
 int main() {
+    virtualPad();
     native();
     customBindings();
     joystick();

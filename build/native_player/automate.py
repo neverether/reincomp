@@ -1,7 +1,7 @@
 """Drive a test player's own UI from a script (desktop-automation.h): no mouse, pad or window focus.
 
-Start the player with REINCOMP_AUTOMATION set to a command file (and REINCOMP_VIRTUAL_PAD to a pad file
-for pad/stick), then:
+Start the Windows or Linux player with REINCOMP_AUTOMATION set to a command file (and
+REINCOMP_VIRTUAL_PAD to a pad file for pad/stick), then:
 
     python build/native_player/automate.py [--file COMMAND_FILE] [--pad PAD_FILE] COMMAND ...
 
@@ -17,7 +17,8 @@ Pressing things (TARGET: "#index", a control's name, or text:words on it)
     scroll TARGET up|down|left|right    scrollto TARGET top|bottom|0..1    slider TARGET 0..1
     type [#n] TEXT      open Gacha|Organization|Enhance|Quest|Map|Library|Menu
     touch X Y    drag X1 Y1 X2 Y2 [ms]    wheel X Y NOTCHES    (shares of the screen from the top left)
-    key NAME|CODE       speed N
+    key NAME|CODE       (these four are real input: the game takes them only while its window is in front)
+    speed N
     pad BUTTONS [ms]    stick LX LY [ms] [BUTTONS]    (the virtual pad: A B X Y LB RB LT RT Start Back L3 R3 Up Down Left Right, joined with +)
 The game's own objects (REF: Namespace.Class[#n], static:Namespace.Class or #index, then /field, /Method(), /index)
     objects CLASS [words]    get REF    fields REF [words]    methods REF [words]
@@ -162,7 +163,7 @@ class Player:
         if verb == 'shot':
             return self.shot(rest[0])
         if verb == 'pad':
-            return self.pad(rest[0], seconds(1, 150))
+            return self.pad(rest[0] if rest else '', seconds(1, 150))
         if verb == 'stick':
             return self.pad(rest[3] if len(rest) > 3 else '', seconds(2, 500), rest[0], rest[1])
         if verb == 'script':

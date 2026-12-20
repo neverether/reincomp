@@ -38,7 +38,11 @@ void *il2cpp_resolve_icall(const char *);
     X(gc_wbarrier_set_field) X(gchandle_get_target) X(gchandle_free) X(class_get_parent) X(class_get_methods) X(method_get_name) \
     X(method_get_param_count) X(field_get_offset) X(array_new) X(method_get_object) X(method_get_from_reflection) \
     X(string_chars) X(string_length) X(thread_attach) X(get_corlib) X(string_new) X(method_get_param) \
-    X(type_get_name) X(free) X(class_from_system_type) X(object_get_virtual_method)
+    X(type_get_name) X(free) X(class_from_system_type) X(object_get_virtual_method) \
+    /* the automation hook (pad_native.cpp) */ \
+    X(class_get_name) X(class_get_namespace) X(class_is_subclass_of) X(class_get_fields) X(class_from_type) \
+    X(class_is_enum) X(class_is_valuetype) X(type_get_type) X(field_get_name) X(field_get_type) X(field_get_flags) \
+    X(field_set_value) X(method_get_return_type)
 IL2CPP_NAMES(IL2CPP)
 #undef IL2CPP
 }
@@ -77,6 +81,7 @@ void *linuxBunkerResolve(const char *name) { return resolve(name); }
 const pad_native::Game *linuxPadNative();
 void linuxPadNativeSettings(const char *text);
 void linuxPadBackground(bool on);
+void linuxAutomationFrame();
 namespace {
 void state(play_controller::CoreState *out) {
     PadState s{};
@@ -194,6 +199,7 @@ void linuxPadFrame(bool covered) {
     (void)prepared;
     desktop_pacing::controller([&]{bunker_pad_frame(nullptr,covered);},stderr);
     voiceFrame();
+    linuxAutomationFrame();
     linuxTitleFrame(resolve,say);
     freeCamFrame();
     battleScene.render(resolve,say,combatMs());
