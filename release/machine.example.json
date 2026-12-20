@@ -10,5 +10,12 @@
   "edge": "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
   "work": "C:/path/to/releases",
   "shards": "C:/path/to/releases/native-shards",
-  "jobs": 8
+  "jobs": 8,
+  "pipeline": {
+    "drive": "C:/path/to/release-drive",
+    "previous": "C:/path/to/game-inputs",
+    "container": "name-of-the-linux-tools-container",
+    "bunker_repo": "C:/path/to/bunker",
+    "references": "C:/path/to/route-reference-screenshots"
+  }
 }
