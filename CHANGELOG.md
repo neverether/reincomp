@@ -3,6 +3,32 @@
 What changed, newest first, by date and area. A release's heading comes
 above the dated sections it holds.
 
+## 1.5.0 (2026-12-20)
+
+### Bunker 2.6.1
+
+- **Imported accounts.** A save made from an official account's tables
+  carries on where the account stopped. Subjugation Battles show the
+  account's scores, a Fate Board it had climbed stays climbed at the first
+  visit, and the Arena starts from the points of its last week instead of 0.
+  Import the tables again to get this for an account imported earlier.
+- **Ticket summons.** Premium summons take tickets: while you hold some, the
+  one-draw button uses a ticket and its confirmation offers 1, 5 or 10 draws.
+  Element 4★ guaranteed tickets are kept as one stack per element.
+- **Loadout.** A deck with an empty slot before a filled one no longer shows
+  a blank party panel with 999999 HP in battle.
+
+### Desktop
+
+- The game starts from exFAT and FAT32 drives. It used to stay at 60% on the
+  first loading screen there, because it could not create its folders.
+- Linux: the player no longer crashes at launch with a controller connected,
+  which was always the case on a Steam Deck.
+- RecompLauncher installs the Global build again: the Japanese archives have
+  names of their own, so the launcher no longer picks one of them instead.
+- Updates no longer stop with "Release file failed verification" when a download
+  is cut off: the launcher retries it, up to four times.
+
 ## 1.4.0 (2026-12-19)
 
 ### Bunker 2.5.0

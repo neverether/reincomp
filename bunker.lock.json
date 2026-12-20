@@ -4,8 +4,8 @@
     "release": "v2.6.1",
     "commit": "8f29d40c09177dded7df12ce794ba487340f3bac",
     "browserKit": {
-      "file": "bunker-windows-browser-2.5.0-reincomp-1.4.0.zip",
-      "sha256": "1bc467105bdd2d78b35c9197cd570ce6f30150a75c479864c92a8ca1c0c2dfd7"
+      "file": "bunker-windows-browser-2.6.1-reincomp-1.5.0.zip",
+      "sha256": "78e349971cf830776728d317dc7fd56dfef3ca96ec1d99f9098c71ccd2ece7d7"
     },
     "server": {
       "linux-x86_64": {
