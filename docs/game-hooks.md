@@ -41,6 +41,22 @@ clang++ --target=wasm32 -std=c++17 -ffreestanding -fno-exceptions -fno-rtti -nos
 python build/mod_pack.py actions -o actions.zip
 ```
 
+### Clips from the pack
+
+A pack can ship its own animation clips. Put them in one UnityFS bundle per player, list each bundle under `clipBundle` by player, and mark each clip that comes from it with `"pack": true`. A clip without the mark still resolves among the game's loaded assets.
+
+```json
+"gameProgram": {
+  "file": "controls.wasm",
+  "actor": "hero",
+  "animations": [{"clip": "dash", "state": "run", "pack": true}],
+  "clipBundle": {"android": "clips-android.bundle", "ios": "clips-ios.bundle",
+                 "windows": "clips-windows.bundle", "linux": "clips-linux.bundle"}
+}
+```
+
+Build each bundle for its player's Unity build target (13 for Android, 9 for iOS and the Mac, 19 for Windows, 24 for Linux, as for field materials) with stored or LZ4 blocks, at most 16 MiB. The importer refuses a phone bundle built for the other phone. The clip name is the asset name `AssetBundle.LoadAsset` finds in the bundle. Give pack clips and the bundle names the game does not use: a loaded pack clip also counts in the lookup of the game's clips, where a duplicate name fails closed. When applied, the manager copies this player's bundle into `game-v1.bin`. The host loads it from memory when the actor attaches, keeps it loaded while the pack is applied, and loads it or its clips again after a map load unloads them. Disabling or changing the pack unloads the bundle with its clips. A player without a bundle in `clipBundle` runs the program and reports its pack clips as unavailable. Guests of a shared server do not accept a program with pack clips yet, so use them on a local player.
+
 For a general-purpose script, use only `{"file":"controls.wasm"}` as the value of `gameProgram` and return zero for both asset selections. An actor filter is required when either asset list is present. Only one active pack may own the game program. A separate `cameraProgram` may run alongside it.
 
 ## Frame interface
@@ -49,7 +65,7 @@ Export a bounded memory and `field(i32) -> i32`. The host calls `field(0)` for t
 
 - **Input** includes the scene, actor ID, position, direction, movement level and capacity, elapsed seconds, button edges, pointer position, current selections and capability bits. The first frame after attach sets `first`. A temporary diagnostic widget can display the actor ID from `Input.actor`. Filter any angle brackets before displaying text.
 - **Movement** uses the actor's own Move and Stop calls. Set `drive` to `Drive::Move`, give a nonzero horizontal vector with each component between −1 and 1, and request level 1–3. The host normalizes direction and limits speed to the actor's capacity. `Drive::Stop` requests a stop. `Drive::Stock` releases control after stopping a previously scripted move.
-- **Animation** selects one of at most 16 loaded clips by one-based index. Specify a state to replace its animation temporarily. Omit the state for a one-shot in a free slot. Return to zero to clear the selection or retrigger a clip. The example toggles the first slot on **LB + Y**.
+- **Animation** selects one of at most 16 clips by one-based index, loaded by the game or shipped in the pack. Specify a state to replace its animation temporarily. Omit the state for a one-shot in a free slot. Return to zero to clear the selection or retrigger a clip. The example toggles the first slot on **LB + Y**.
 - **Costume** selects one of at most eight outfits by one-based index. Zero restores the original. Each outfit has one to eight distinct source and target pairs. The example toggles the first outfit on **LB + X**. **B** resets both selections.
 - **Speed** sets the actor's movement speed in meters per second, up to 15, through the actor's own SetMoveSpeed. It applies while the actor moves, from `Drive::Move` or from the player's own stick, and keeps the direction of the playing clip's root motion. Zero, a stop, release or removal returns to the clip's own speed through ResetMoveSpeed. Drop the speed as soon as the stick is released, or the actor slides through its stop. Fast movement can pass thin walls. Check the Speed capability. The example runs at 7.5 m/s while **RB** is held.
 - **Images** lists up to 16 PNG files in `images`, each at most 512 × 512 pixels and 256 KiB, together at most 1 MiB and one megapixel. A widget's one-based `image` draws that file over its background color and under its label, stretched to the rectangle. Every player draws them with Unity's RawImage. Where the Image capability is missing or a file cannot be decoded, the widget shows its color and label, and the Image bit of `unavailable` is set on the next frame, so give image buttons a label too. Set the color's alpha to zero to show only the image.
@@ -60,7 +76,7 @@ Export a bounded memory and `field(i32) -> i32`. The host calls `field(0)` for t
 
 Each costume source is the transform name of a skinned renderer on the current actor. A **variant** target names another renderer on the same model with an active GameObject. The host hides the source and shows the target. **materials** uses a unique, loaded donor mesh name and requires the same material slot count. **mesh** additionally requires matching bone names in order and the player's bone API. Check the MeshSwap capability before offering it. All parts are checked before changing the model.
 
-Clip and donor names must resolve uniquely among loaded resources. Resolution is cached per actor attachment, including misses. Clear the selection and reattach after loading new assets. Missing assets or incompatible rigs set the Animation or Costume bit of `unavailable` on the next frame. The pack cannot ask the host to download an outfit, equip items or change inventory.
+Clip and donor names must resolve uniquely among loaded resources, except clips marked `pack`, which resolve in the pack's bundle and stay cached while it is loaded. Resolution is cached per actor attachment, including misses. Clear the selection and reattach after loading new assets. Missing assets or incompatible rigs set the Animation or Costume bit of `unavailable` on the next frame. The pack cannot ask the host to download an outfit, equip items or change inventory.
 
 The host releases movement, returns a set speed to the game, restores visuals, closes the overlay and discards guest state on focus loss, blocked gameplay, actor or scene changes, and removal. A trap, invalid command or fuel exhaustion disables the program until the file changes or the player restarts.
 

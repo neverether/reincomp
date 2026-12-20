@@ -27,8 +27,12 @@ def generate(parent, fixture, legacy=False):
         program.update(actor="hero", animations=[dict(clip="wave", state="idle")],
                        costumes=[dict(parts=[dict(source="body", target="coat")])])
         if not legacy:
-            program.update(images=["badge.png"])
+            # A pack made before "abi": 2 has neither overlay images nor pack clips. Here the
+            # second clip comes from the pack's own bundle, for the Windows encode below.
+            program.update(images=["badge.png"], clipBundle=dict(windows="clips.bundle"))
+            program["animations"].append(dict(clip="dash", state="run", pack=True))
             (source / "badge.png").write_bytes(pixel(7))
+            (source / "clips.bundle").write_bytes(b"UnityFS\0test clips")
     spec = dict(api=1, id=name, name="Field controls", author="Bunker", version="1", gameProgram=program)
     (source / "mod.json").write_text(json.dumps(spec), encoding="utf-8")
     subprocess.run(["clang++", "--target=wasm32", "-std=c++17", "-ffreestanding", "-fno-exceptions",

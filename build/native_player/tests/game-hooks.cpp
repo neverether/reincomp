@@ -2,13 +2,14 @@
 // Compile sdk/field/game_example.cpp to WebAssembly, pass the packaged bin.
 #include "../../../host/fields/game_runtime.h"
 #include <cassert>
+#include <deque>
 #include <iostream>
 using namespace reincomp::game;
 namespace {
 struct Node {uintptr_t reserved[2]{},native=1;bool visible=true;};
 struct Name {uintptr_t padding[2]{};int length;char16_t data[64];};
 struct Array {uintptr_t reserved[3]{},count=1;P value;};
-Node shell,body,coat,clip,actor,model,donor,oldMesh,newMesh,bone;
+Node shell,body,coat,clip,actor,model,donor,oldMesh,newMesh,bone,bundle,request,dash;
 bool incompatible=false,slot=false;
 int plays=0,ends=0,scans=0;
 Array originals{{},1,&body}, alternatives{{},1,&coat}, rig{{},1,&bone}, wrong{{},1,&body};
@@ -19,6 +20,9 @@ Array clips{{},1,&clip};
 bool enabled=true,disabled=false,blocked=false;
 int moves=0,stops=0,replaced=0,restored=0,labels=0,roots=0,handles=0;
 int maxLevel=2,scene=12;
+int bundleLoads=0,assetLoads=0,unloads=0;
+bool refuse=false;
+std::deque<std::vector<uint8_t>> managedArrays;  // kept: images and the clip bundle
 V vectorValue{};
 // Speed and overlay images. order shows SetMoveSpeed follows Move in a frame.
 int moveLevel=2,speeds=0,resets=0,order=0,movedAt=0,spedAt=0,textures=0,decoded=0;
@@ -56,9 +60,15 @@ P invoke(P method,P self,P *args,P *) {
     if(m=="ResetMoveSpeed"){assert(self==&actor);++resets;}
     if(m=="set_texture"){assert(args[0]);++textures;}
     if(m=="Stop")++stops;
-    if(m=="ReplaceAnimation"){assert(args[1]==&clip);++replaced;}
+    if(m=="ReplaceAnimation"){assert(args[1]==&clip || args[1]==&dash);++replaced;}
     if(m=="ResetAnimation")++restored;
     return nullptr;
+}
+// The pack's clip bundle arrives as a managed byte array copied from the package.
+P opened(P data) {
+    assert(!std::memcmp(static_cast<char *>(data)+32,"UnityFS\0",8));
+    ++bundleLoads;bundle.native=!refuse;
+    return refuse?nullptr:&bundle;
 }
 P engine(const char *raw) {
     std::string n=raw;
@@ -91,6 +101,17 @@ P engine(const char *raw) {
     FN("Texture::set_wrapMode",[](P,int){});
     FN("Texture::set_filterMode",[](P,int){});
     FN("Texture::set_anisoLevel",[](P,int){});
+#ifdef REINCOMP_HANDHELD_SCENE
+    FN("AssetBundle::LoadFromMemoryAsync_Internal",[](P data,uint32_t crc)->P{assert(!crc);return opened(data)?&request:nullptr;});
+    FN("AssetBundleCreateRequest::get_assetBundle",[](P r)->P{assert(r==&request);return &bundle;});
+#else
+    FN("AssetBundle::LoadFromMemory_Internal",[](P data,uint32_t crc)->P{assert(!crc);return opened(data);});
+#endif
+    FN("AssetBundle::LoadAsset_Internal",[](P b,P name,P)->P{
+        assert(b==&bundle && bundle.native);++assetLoads;
+        if(std::string(static_cast<const char *>(name))!="dash")return nullptr;
+        dash.native=1;return &dash;});
+    FN("AssetBundle::Unload",[](P b,uint8_t all){assert(b==&bundle && all);++unloads;bundle.native=dash.native=0;});
 #undef FN
     return nullptr;
 }
@@ -110,7 +131,7 @@ P api(const char *name) {
     FN(runtime_invoke,invoke);
     FN(gchandle_new,[](P,int)->uint32_t{return ++handles;});
     FN(gchandle_free,[](uint32_t){--handles;});
-    FN(array_new,[](P,size_t n)->P{static std::vector<std::vector<char>> keep;return keep.emplace_back(32+n).data();});
+    FN(array_new,[](P,size_t n)->P{return managedArrays.emplace_back(32+n,0).data();});
 #undef FN
     return reinterpret_cast<P>(+[](){assert(false);});
 }
@@ -129,6 +150,12 @@ int main(int argc,char **argv) {
     Runtime r;
     coat.visible=false;
     assert(r.refresh(argv[1],bridge));
+    // The fixture's second clip is in the pack's own bundle. Hold the bundle
+    // back until the pack clip checks at the end.
+    assert(r.pack.clips.size()==2 && !r.pack.clips[0].pack && r.pack.clips[1].pack);
+    auto clipBundle=std::move(r.pack.clipBundle);
+    r.pack.clipBundle.clear();
+    assert(clipBundle.size()==18 && !std::memcmp(clipBundle.data(),"UnityFS\0test clips",18));
     r.controls={1280,720,0,.016f,0,0,false};
     auto tick=[&](uint32_t keys){r.controls.held=keys;r.frame(bridge,false);assert(!r.failed);};
     tick(0);
@@ -233,6 +260,42 @@ int main(int argc,char **argv) {
     decodes=true;r.frame(bridge,true);
     tick(0);assert(!r.menu.unavailable && textures==drawn+1);
     r.frame(bridge,true);assert(!handles);
+    // A clip from the pack's bundle plays through the same call. The bundle
+    // loads with the scene, once, and stays loaded across detaches.
+    clips.value=&clip;
+    r.pack.clipBundle=clipBundle;
+    std::swap(r.pack.clips[0],r.pack.clips[1]);
+    previous=scans;
+    int played=replaced;
+    tick(0);assert(bundleLoads==1 && !assetLoads);
+    tick(LB|Y);assert(replaced==played+1 && assetLoads==1 && r.actor.animation==1 && scans==previous);
+    tick(B);tick(LB|Y);assert(replaced==played+2 && assetLoads==1);
+    tick(B);r.frame(bridge,true);assert(handles==2 && bundleLoads==1);
+    // A map load can unload the clip or the whole bundle. Either is loaded
+    // again from the package bytes.
+    dash.native=0;
+    tick(LB|Y);assert(replaced==played+3 && assetLoads==2 && bundleLoads==1);
+    tick(B);bundle.native=dash.native=0;
+    scene++;tick(0);assert(bundleLoads==2);
+    tick(LB|Y);assert(replaced==played+4 && assetLoads==3);
+    // A name missing from the bundle is looked up once and reported.
+    tick(B);r.pack.clips[0].name="absent";r.actor.own.clips.clear();
+    tick(LB|Y);tick(B);tick(LB|Y);
+    assert(replaced==played+4 && assetLoads==4 && (r.actor.unavailable&Animation));
+    r.pack.clips[0].name="dash";r.actor.own.clips.clear();
+    // A bundle Unity refuses is not tried again until the package changes.
+    tick(B);bundle.native=0;refuse=true;
+    int attempts=bundleLoads;
+    tick(LB|Y);tick(B);tick(LB|Y);
+    assert(bundleLoads==attempts+1 && r.actor.own.broken && (r.actor.unavailable&Animation));
+    refuse=false;r.actor.own.broken=false;
+    tick(B);tick(LB|Y);assert(replaced==played+5 && bundleLoads==attempts+2);
+    // Replacing or removing the package unloads the bundle and its clips.
+    auto file=std::filesystem::path(argv[1])/"game-v1.bin";
+    std::filesystem::last_write_time(file,std::filesystem::last_write_time(file)+std::chrono::seconds(2));
+    r.retry=0;
+    assert(r.refresh(argv[1],bridge));
+    assert(unloads==1 && !handles && !r.actor.own.bundle && r.pack.clipBundle==clipBundle);
     if(argc>=3) {
         assert(r.refresh(argv[2],bridge));
         tick(0);

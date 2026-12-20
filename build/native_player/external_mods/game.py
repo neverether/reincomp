@@ -2,7 +2,7 @@
 import struct
 from typing import Literal
 
-from pydantic.v1 import conlist, constr, root_validator
+from pydantic.v1 import StrictBool, StrictStr, conlist, constr, root_validator
 
 from .workshop import Model
 
@@ -10,12 +10,16 @@ FILE = "game-v1.bin"
 # Overlay images, as host/fields/game_vm.h checks them again.
 MAX_IMAGES, MAX_IMAGE_BYTES, MAX_IMAGE_TOTAL = 16, 256 * 1024, 1024 * 1024
 MAX_IMAGE_SIDE, MAX_IMAGE_PIXELS = 512, 1024 * 1024
+# The pack's own clip bundle for one player, as host/fields/game_vm.h checks it again.
+CLIP_SECTION, MAX_CLIP_BUNDLE = b"RGHB", 16 * 1024 * 1024
+Platform = Literal["windows", "linux", "android", "ios"]
 Name = constr(strict=True, regex=r"[A-Za-z0-9_][A-Za-z0-9_ .()-]{0,62}\Z")
 
 
 class Animation(Model):
     clip: Name
     state: Name | None = None  # absent means a one-shot
+    pack: StrictBool = False  # load the clip from this player's clipBundle, not from the game's loaded assets
 
 
 class Part(Model):
@@ -35,6 +39,8 @@ class GameProgram(Model):
     animations: conlist(Animation, max_items=16) = []
     costumes: conlist(Costume, max_items=8) = []
     images: conlist(Name, max_items=MAX_IMAGES) = []
+    # One UnityFS bundle per player holding the clips marked "pack". Manifest.resolve keeps only the selected player's.
+    clipBundle: dict[Platform, StrictStr] = {}
 
     @root_validator(skip_on_failure=True)
     def validate_actor(cls, fields):
@@ -42,6 +48,8 @@ class GameProgram(Model):
             raise ValueError('Overlay images need "abi": 2')
         if len(set(fields["images"])) != len(fields["images"]):
             raise ValueError("Use distinct overlay image names")
+        if fields["clipBundle"] and not any(a.pack for a in fields["animations"]):
+            raise ValueError('A clipBundle needs an animation with "pack": true')
         if (fields["animations"] or fields["costumes"]) and not fields["actor"]:
             raise ValueError("Specify the field actor for animation and costume changes")
         for costume in fields["costumes"]:
@@ -94,5 +102,15 @@ def encode(active, cache):
             out += struct.pack("<I", len(files))
             for _, data in files:
                 out += struct.pack("<I", len(data)) + data
+        packed = [a.pack for a in spec.animations]
+        if any(packed):
+            # One flag per clip, then this player's bundle. A player without one gets
+            # an empty bundle and reports those clips as unavailable.
+            if len(spec.clipBundle) > 1:
+                raise ValueError("Resolve the game program for one player")
+            data = b"".join((cache / row["assets"][path]).read_bytes() for path in spec.clipBundle.values())
+            if len(data) > MAX_CLIP_BUNDLE or data and not data.startswith(b"UnityFS\0"):
+                raise ValueError(f"The clip bundle must be UnityFS of at most {MAX_CLIP_BUNDLE >> 20} MiB")
+            out += CLIP_SECTION + bytes(packed) + struct.pack("<I", len(data)) + data
         return bytes(out) + raw
     return None

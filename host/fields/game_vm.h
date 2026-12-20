@@ -18,7 +18,11 @@ constexpr unsigned maxImages=16;
 constexpr size_t maxImageBytes=256*1024, maxImageTotal=1024*1024;
 constexpr uint32_t maxImageSide=512, maxImagePixels=1024*1024;
 
-struct Clip { std::string name, state; };
+// A pack may ship clips in one UnityFS bundle per player. The importer puts
+// this player's bundle in the package, so the host never opens a path.
+constexpr size_t maxClipBundle=16*1024*1024;
+
+struct Clip { std::string name, state; bool pack=false; };
 struct Part { std::string source, target; unsigned mode; };
 struct Package {
     uint32_t abi=version;
@@ -26,6 +30,7 @@ struct Package {
     std::vector<Clip> clips;
     std::vector<std::vector<Part>> costumes;
     std::vector<field::Bytes> images;
+    field::Bytes clipBundle;
     field::Bytes wasm;
 
     static Package decode(const field::Bytes &bytes) {
@@ -72,6 +77,21 @@ struct Package {
                        pixels<=maxImagePixels,"Invalid game overlay image");
                 p.images.emplace_back(image.p,image.p+image.n);
             }
+        }
+        // Optional, before the module: one flag per clip (1 loads it from the
+        // pack's bundle), then this player's bundle, empty if the pack has none.
+        if(b.n>=4 && !std::memcmp(b.p,"RGHB",4)) {
+            b.take(4);
+            auto flags=b.take(p.clips.size());
+            bool any=false;
+            for(size_t i=0;i<flags.n;i++) {
+                verify(flags.p[i]<=1,"Invalid game clip bundle");
+                p.clips[i].pack=flags.p[i];
+                any|=p.clips[i].pack;
+            }
+            auto data=b.take(b.number(maxClipBundle));
+            verify(any && (!data.n || (data.n>=8 && !std::memcmp(data.p,"UnityFS\0",8))),"Invalid game clip bundle");
+            p.clipBundle.assign(data.p,data.p+data.n);
         }
         verify(b.n>=8 && b.n<=512*1024 && !std::memcmp(b.p,"\0asm\1\0\0\0",8),"Invalid game hook module");
         p.wasm.assign(b.p,b.p+b.n);
