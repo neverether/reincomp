@@ -134,7 +134,11 @@ def launcher_profile(platform, region):
 
 def archive_name(platform, region):
     suffix = "zip" if platform == "windows" else "tar.gz"
-    return f"reincomp{'-jp' if region == 'jp' else ''}-{VERSION}-{platform}-x64.{suffix}"
+    # RecompLauncher installs the release file its list names (reincomp-*-<platform>-x64.*), or the
+    # one whose name says most about this PC. Only Global carries x64, so JP is never that file.
+    if region == "jp":
+        return f"reincomp-jp-{VERSION}-{platform}.{suffix}"
+    return f"reincomp-{VERSION}-{platform}-x64.{suffix}"
 
 
 def setup_recipe(platform, region, plan):

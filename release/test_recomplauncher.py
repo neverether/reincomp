@@ -1,8 +1,10 @@
 """Easy Setup regression tests for both editions, without game files."""
 from contextlib import redirect_stdout
+from fnmatch import fnmatchcase
 import io
 import json
 from pathlib import Path
+import re
 import sys
 import tempfile
 import unittest
@@ -70,9 +72,7 @@ class EasySetup(unittest.TestCase):
 
                     message = rejected(alt["apkSHA256"], alt["masterSHA256"])
                     self.assertIn("Both files are " + alt["label"], message)
-                    suffix = "windows-x64.zip" if platform == "windows" else "linux-x64.tar.gz"
-                    prefix = "reincomp-jp" if other == "jp" else "reincomp"
-                    self.assertIn(f"{prefix}-{package.VERSION}-{suffix}", message)
+                    self.assertIn(package.archive_name(platform, other), message)
                     self.assertIn("The APK is " + alt["label"], rejected(alt["apkSHA256"], game["masterSHA256"]))
                     message = rejected(game["apkSHA256"], alt["masterSHA256"])
                     self.assertIn("master data is " + alt["label"], message)
@@ -80,6 +80,18 @@ class EasySetup(unittest.TestCase):
                     for message in (rejected("bad", game["masterSHA256"]), rejected(game["apkSHA256"], "bad")):
                         self.assertNotIn(alt["label"], message)
                         self.assertNotIn("Add a build", message)
+
+    def test_recomplauncher_installs_the_global_archive(self):
+        # Issue 36: the launcher's list names reincomp-*-<platform>-x64.*, and without a usable name
+        # it takes the file with the most system and processor words, the last of equals.
+        for platform, ending in (("windows", "-windows-x64.zip"), ("linux", "-linux-x64.tar.gz")):
+            with self.subTest(platform=platform):
+                name, jp = package.archive_name(platform, "global"), package.archive_name(platform, "jp")
+                self.assertTrue(fnmatchcase(name, "reincomp-*" + ending))
+                self.assertFalse(fnmatchcase(jp, "reincomp-*" + ending))
+                words = re.split("[^a-z0-9]+", jp.replace("x86_64", "x64"))
+                self.assertIn(platform, words)
+                self.assertFalse({"x64", "amd64", "win64", "64bit"}.intersection(words))
 
     def test_wrong_region_rejected_before_import_or_reusing_ready_state(self):
         with tempfile.TemporaryDirectory() as tmp:

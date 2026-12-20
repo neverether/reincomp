@@ -82,7 +82,10 @@ that matches your original 3.7.1 ARM64 APK. The toolchain ZIP contains developer
 | APK | Windows x64 | Linux x64 | Original master data |
 | --- | --- | --- | --- |
 | Global | `reincomp-<version>-windows-x64.zip` | `reincomp-<version>-linux-x64.tar.gz` | `20240404193219.bin.e` |
-| Japanese (JP) | `reincomp-jp-<version>-windows-x64.zip` | `reincomp-jp-<version>-linux-x64.tar.gz` | `20240405123139.bin.e` |
+| Japanese (JP) | `reincomp-jp-<version>-windows.zip` | `reincomp-jp-<version>-linux.tar.gz` | `20240405123139.bin.e` |
+
+RecompLauncher's own **Install** button downloads the Global archive. For the Japanese
+edition, download its archive from the release page and add it as below.
 
 1. Extract each edition into its own writable folder. Linux requires the libraries listed in
    [Native Linux setup](linux-web-builder.md).
