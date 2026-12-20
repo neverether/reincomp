@@ -1,5 +1,6 @@
 #include "java_native_loader.h"
 #include "../runtime/guest_memory.h"
+#include <exception>
 #include <atomic>
 #include <condition_variable>
 #include <map>

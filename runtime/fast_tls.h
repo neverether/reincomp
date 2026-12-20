@@ -29,7 +29,11 @@ template <typename T, typename Tag> class FastThreadLocal {
   T get() const noexcept {
     uintptr_t raw;
     if (slot_ < 64) {
+#ifdef __arm64ec__
+      raw = Slots()[slot_];
+#else
       raw = __readgsqword(0x1480 + slot_ * 8);  // TEB.TlsSlots[slot]
+#endif
     } else {
       const DWORD error = GetLastError();
       raw = reinterpret_cast<uintptr_t>(TlsGetValue(slot_));
@@ -46,7 +50,11 @@ template <typename T, typename Tag> class FastThreadLocal {
     std::memcpy(&raw, &value, sizeof(value));
     if (slot_ < 64) {
       // TlsSetValue stores exactly here for the 64 inline slots.
+#ifdef __arm64ec__
+      Slots()[slot_] = raw;
+#else
       __writegsqword(0x1480 + slot_ * 8, raw);  // TEB.TlsSlots[slot]
+#endif
       return;
     }
     const DWORD error = GetLastError();
@@ -54,6 +62,13 @@ template <typename T, typename Tag> class FastThreadLocal {
     SetLastError(error);
   }
  private:
+#ifdef __arm64ec__
+  // ARM64EC code has no GS: the TEB is in x18 (NtCurrentTeb), with the same
+  // 64-bit layout, so the inline slots are still at TEB+0x1480.
+  static uintptr_t *Slots() noexcept {
+    return reinterpret_cast<uintptr_t *>(reinterpret_cast<char *>(NtCurrentTeb()) + 0x1480);
+  }
+#endif
   DWORD slot_;
 #else
   T get() const noexcept { return value(); }

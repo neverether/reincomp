@@ -217,6 +217,13 @@ struct GameWorkerObservation {
   // Guest-visible FP state is MXCSR (see whole/fast_fenv.h); the x87 control
   // word is kept too. fegetenv/fesetenv (fnstenv/fldenv) cost more than most
   // of the host work these scopes wrap.
+#ifdef __arm64ec__
+  // ARM64EC host code keeps FP state in FPCR/FPSR (runtime/fast_fenv.h takes its portable path).
+  struct NativeEnvironment {
+    DWORD last_error=GetLastError();int native_errno=errno;recomp::fpenv::Saved fp=recomp::fpenv::Save();
+    ~NativeEnvironment(){recomp::fpenv::Restore(fp);errno=native_errno;SetLastError(last_error);}
+  };
+#else
   struct NativeEnvironment {
     DWORD last_error=GetLastError();int native_errno=errno;unsigned mxcsr=__builtin_ia32_stmxcsr();uint16_t x87_control=0;
     NativeEnvironment(){__asm__ volatile("fnstcw %0":"=m"(x87_control));}
@@ -226,6 +233,7 @@ struct GameWorkerObservation {
       errno=native_errno;SetLastError(last_error);
     }
   };
+#endif
   // Scalar only: no destructor or provider access at native TLS retirement.
   static uint64_t &Token(){static thread_local uint64_t token=0;return token;}
   static void Lifecycle(const char *phase,const bunker::windows::Pthreads::WorkerInfo &info){

@@ -1,3 +1,4 @@
+#include <cstdlib>
 #include <cfenv>
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -25,8 +26,8 @@
 namespace bunker::windows {
 namespace {
 #ifdef _WIN32
-constexpr auto closeLibrary = FreeLibrary;
-constexpr auto findSymbol = GetProcAddress;
+const auto closeLibrary = FreeLibrary;
+const auto findSymbol = GetProcAddress;
 constexpr auto missingExport = "qualified Firebase DLL is missing a closed typed export";
 #else
 constexpr auto closeLibrary = dlclose;

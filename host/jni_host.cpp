@@ -2,6 +2,7 @@
 #include "jni_string_codec_detail.h"
 #include "../runtime/guest_memory.h"
 
+#include <exception>
 #include <algorithm>
 #include <atomic>
 #include <climits>

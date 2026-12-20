@@ -34,7 +34,8 @@ def main():
     ap.add_argument('--clang', default='/usr/lib/llvm-18/bin/clang', help='clang 18; on Windows, the path of clang.exe')
     ap.add_argument('--opt', default='-O1')
     ap.add_argument('--fallback-opt', default='-O2', help='used for a shard the compiler fails on at --opt')
-    ap.add_argument('--target', default='x86_64-w64-windows-gnu')
+    ap.add_argument('--target', default='x86_64-w64-windows-gnu',
+                    help='host triple; arm64ec-w64-windows-gnu needs --clang from llvm-mingw 20250826 or later')
     ap.add_argument('--patches', type=Path, help='game/patches.json: code bytes to change before lifting')
     ap.add_argument('--image-cache', type=Path, help='share immutable, SHA-256-named lifter input images between output directories')
     ap.add_argument('--scratch', type=Path, help='fast local storage for temporary LLVM IR and trace lists')
@@ -75,10 +76,15 @@ def build(a,scratch):
     # its poll sites and direct guest calls reach the running ExecutionContext
     # through the State; plain guest stores are inline, as the Windows player's
     # link step makes them after linking.
-    default_poll = '--speed --inline-poll=state --direct-calls=state --inline-stores' if linux else '--speed --inline-poll=teb'
+    # ARM64EC (the Windows player's game code on Windows on ARM) has no GS
+    # segment for the TEB slot read, and no post-link x86-64 inliner, so it
+    # takes the same State-based options.
+    arm64ec = a.target.split('-')[0] == 'arm64ec'
+    state_tls = linux or arm64ec
+    default_poll = '--speed --inline-poll=state --direct-calls=state --inline-stores' if state_tls else '--speed --inline-poll=teb'
     flags = shlex.split(default_poll if a.poll_flags is None else a.poll_flags)
-    if linux and any(flag in ('--inline-poll=teb', '--direct-calls') for flag in flags):
-        raise SystemExit('the selected poll options require Windows TEB thread-local storage')
+    if state_tls and any(flag in ('--inline-poll=teb', '--direct-calls') for flag in flags):
+        raise SystemExit('the selected poll options require Windows x86-64 TEB thread-local storage')
     image, start, execs = load_image(a.lib)
     # Code patches (game/patches.json): the bytes are changed in the image the lifter
     # reads, so the recompiled code carries them. The library on disk is not touched.
@@ -200,7 +206,9 @@ def build(a,scratch):
                  '--trace_heads_file', str(heads_file), '--guest_call_transfer=true', '--ir_out', str(ll)])
             run([poll, *flags, str(ll), str(pl)])
             pending_obj = prefix.with_suffix('.o.tmp')
+            # An AArch64 host has fused multiply-add: keep the guest's separate operations.
             compile_ir = lambda level: [clang, '-target', a.target, *(['-fPIC'] if linux else []),
+                                        *(['-ffp-contract=off'] if arm64ec else []),
                                         level, '-Wno-override-module', '-c', str(pl), '-o', str(pending_obj)]
             try:
                 run(compile_ir(a.opt))

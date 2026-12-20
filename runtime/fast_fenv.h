@@ -13,7 +13,9 @@
 // values 0x100..0x300), so they are mapped to MXCSR bits explicitly.
 #include <cfenv>
 #include <cstdint>
-#if defined(__x86_64__) || defined(_M_X64)
+// ARM64EC defines the x86-64 macros for source compatibility, but its native
+// code keeps floating-point state in FPCR/FPSR: it takes the portable path.
+#if (defined(__x86_64__) || defined(_M_X64)) && !defined(__arm64ec__)
 #include <xmmintrin.h>
 #define RECOMP_FAST_FENV 1
 #endif

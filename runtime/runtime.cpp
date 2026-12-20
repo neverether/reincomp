@@ -270,7 +270,7 @@ void invalidate_if_reserved(addr_t address, size_t size) {
       ++i;
     }
   }
-#if !(defined(__x86_64__) || defined(_M_X64))
+#if !(defined(__x86_64__) || defined(_M_X64)) || defined(__arm64ec__)
   // The x86-64 locked epoch increment already orders the data store.
   std::atomic_thread_fence(std::memory_order_seq_cst);
 #endif
@@ -279,7 +279,7 @@ void invalidate_if_reserved(addr_t address, size_t size) {
 // Keep the usual scalar store a leaf on Windows. A store that reaches an
 // actively reserved page takes the full range invalidation path.
 __attribute__((noinline)) Memory *invalidate_store(Memory *memory, addr_t address, size_t size) {
-#if !(defined(__x86_64__) || defined(_M_X64))
+#if !(defined(__x86_64__) || defined(_M_X64)) || defined(__arm64ec__)
   std::atomic_thread_fence(std::memory_order_seq_cst);
 #endif
   invalidate_unlocked(address, size);

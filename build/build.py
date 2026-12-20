@@ -76,6 +76,12 @@ def main():
     region = game_regions.check_pair(a.apk) if a.apk else 'global'
     write_traces(out / 'generated/game_traces.h', read_heads(region))
     tool = lambda name: str(Path(a.cxx).with_name(Path(a.cxx).name.replace('g++', name)))
+    # ARM64EC (llvm-mingw's arm64ec-w64-mingw32-g++): the game code runs natively on
+    # Windows on ARM inside the x64 Unity player's process. llvm-mingw has the atomic
+    # helpers in compiler-rt and links winpthreads only when asked.
+    machine = subprocess.run([a.cxx, '-dumpmachine'], capture_output=True, text=True).stdout.strip()
+    arm64ec = machine.startswith('arm64ec')
+    libraries = [('pthread' if name == 'atomic' else name) for name in LIBRARIES] if arm64ec else LIBRARIES
     flags = ['-std=c++17', '-O2', *DEFINES, f'-I{(out / "generated").as_posix()}',
              *[f'-I{(ROOT / name).as_posix()}' for name in INCLUDES], '-Wa,-mbig-obj']
     wraps = WRAPS
@@ -127,7 +133,7 @@ def main():
     link = [*flags, '-static', *[job[1].as_posix() for job in jobs],
             *[(pack / 'objects' / name).as_posix() for name in manifest['objects']],
             (ROOT / 'third_party/zlib/libz-inflate.a').as_posix(), *[f'-Wl,--wrap={name}' for name in wraps],
-            *[f'-l{name}' for name in LIBRARIES], '-o', exe.as_posix()]
+            *[f'-l{name}' for name in libraries], '-o', exe.as_posix()]
     response = out / 'link.rsp'
     if a.spring_group:
         link.insert(link.index('-o'), '@' + (a.spring_group / 'spring.rsp').resolve(strict=True).as_posix())
@@ -137,7 +143,9 @@ def main():
     t0 = time.time()
     subprocess.run([a.cxx, f'@{response.as_posix()}'], check=True)
     print(f'link: {time.time() - t0:.0f}s')
-    if not a.no_inline:
+    # The helper inliner rewrites x86-64 call sites; ARM64EC shards have their
+    # stores inlined by poll-instrument instead (lift_all.py).
+    if not a.no_inline and not arm64ec:
         symbols = out / 'symbols.nm'
         with symbols.open('w') as f:
             subprocess.run([tool('nm'), '-n', '--defined-only', str(exe)], check=True, stdout=f)

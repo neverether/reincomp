@@ -181,7 +181,8 @@ def main():
     parser.add_argument('--shard-size', type=int, default=128)
     parser.add_argument('--jobs', type=int, default=1, help='Independent lifter/compiler processes (each uses its own LLVM context)')
     parser.add_argument('--cxx', default='clang++')
-    parser.add_argument('--target', choices=['x86_64-linux-gnu', 'x86_64-w64-windows-gnu'], default='x86_64-linux-gnu')
+    parser.add_argument('--target', choices=['x86_64-linux-gnu', 'x86_64-w64-windows-gnu', 'arm64ec-w64-windows-gnu'],
+                        default='x86_64-linux-gnu')
     parser.add_argument('--semantics-dir', type=Path, help='Directory containing aarch64.bc; native build layout is detected automatically')
     parser.add_argument('--resume', action='store_true', help='Reuse hash-verified shards built with the same input/compiler snapshot')
     parser.add_argument('--plan-only', action='store_true', help='Write the complete image/entry plan without lifting')
@@ -195,7 +196,7 @@ def main():
     args = parser.parse_args()
     if args.shard_size < 1 or args.jobs < 1:
         parser.error('--shard-size and --jobs must be positive')
-    alignment = 65536 if args.target == 'x86_64-w64-windows-gnu' else 4096
+    alignment = 65536 if 'windows' in args.target else 4096
     if args.base < 0 or args.base % alignment:
         parser.error(f'--base must be nonnegative and aligned to {alignment} bytes')
     recovery_options = {}
@@ -269,6 +270,7 @@ def main():
         declarations = {int(addr, 16) for addr in re.findall(r'^declare[^\n]*@sub_([0-9a-f]+)\(', text, re.M)}
         if not cached:
             subprocess.run([args.cxx, '-target', args.target, '-O2', '-Wno-override-module',
+                            *(['-ffp-contract=off'] if args.target.startswith('arm64ec') else []),
                             '-c', str(ir), '-o', str(obj)], check=True)
             cache_file.write_text(json.dumps({'key': cache_key, 'ir': digest(ir), 'object': digest(obj)}, indent=2) + '\n')
         return index, definitions, declarations, errors, str(obj), cached

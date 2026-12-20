@@ -1,5 +1,6 @@
 #include "semaphore_host.h"
 #include "../runtime/bridge.h"
+#include <string>
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>

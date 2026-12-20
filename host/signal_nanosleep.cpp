@@ -1,3 +1,4 @@
+#include <string>
 #include <cfenv>
 #include "signal_nanosleep.h"
 #include "../runtime/bridge.h"
