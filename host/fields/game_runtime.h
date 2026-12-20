@@ -34,7 +34,7 @@ struct Runtime {
             if(bound){Bindings guard(h,actor.u);release();actor.forget();}
             pack={};failed=false;
             if(time==std::filesystem::file_time_type{})return false;
-            pack=Package::decode(field::readFile(file,512*1024+maxImageTotal+16384+maxClipBundle));
+            pack=Package::decode(field::readFile(file,512*1024+maxImageTotal+32768+maxClipBundle));
             if(!bound) {
                 verify(h.api && h.engine && actor.bind(h),"No compatible main-game bindings");
                 bound=true;

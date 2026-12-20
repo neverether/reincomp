@@ -36,7 +36,7 @@ class GameProgram(Model):
     file: Name
     abi: Literal[1, 2] = 1  # 2: the guest uses the RGH2 frame with speed and images
     actor: Name | None = None
-    animations: conlist(Animation, max_items=16) = []
+    animations: conlist(Animation, max_items=64) = []
     costumes: conlist(Costume, max_items=8) = []
     images: conlist(Name, max_items=MAX_IMAGES) = []
     # One UnityFS bundle per player holding the clips marked "pack". Manifest.resolve keeps only the selected player's.
