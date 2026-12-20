@@ -262,10 +262,17 @@ def prepare_content(app):
         reader + f'\nBUILDER_SELECTIONS = {selections!r}\n', encoding='utf-8', newline='\n')
 
 
+def ui_backported(app):
+    return ((app/'bunker_http').is_dir()
+            or 'pod_static.mount(' in (app/'android_runtime.py').read_text(encoding='utf-8'))
+
+
 def prepare_desktop_app(app):
     # Backport Bunker's UI changes to the staged copy until the release pin
     # includes them. Keep the player's checkout and its revision untouched.
-    if 'pod_static.mount(' not in (app/'android_runtime.py').read_text(encoding='utf-8'):
+    # Bunker's shared HTTP package (bunker_http) mounts the versioned static
+    # files itself, so its runtime no longer calls pod_static.mount.
+    if not ui_backported(app):
         run('git', '-c', 'core.autocrlf=false', 'apply', '--no-index', '--ignore-space-change',
             NATIVE/'bunker-ui.patch', cwd=app,
             env={**os.environ, 'GIT_CEILING_DIRECTORIES': str(app.resolve().parent)})
@@ -340,6 +347,15 @@ def prepare_desktop_cursor(app):
         run('git', '-c', 'core.autocrlf=false', 'apply', '--no-index', '--ignore-space-change',
             NATIVE/patch, cwd=app,
             env={**os.environ, 'GIT_CEILING_DIRECTORIES': str(app.resolve().parent)})
+        if patch == 'desktop-cursor.patch':
+            # Bunker sorts its imports differently across versions, so the
+            # import goes in by hand rather than as patch context.
+            controller = app/'android_controller.py'
+            text = controller.read_text(encoding='utf-8')
+            assert text.count('\nimport input_bindings\n') == 1, 'android_controller.py imports changed'
+            controller.write_text(text.replace('\nimport input_bindings\n',
+                                               '\nimport desktop_cursor\nimport input_bindings\n'),
+                                  encoding='utf-8', newline='\n')
     shutil.copy2(NATIVE/'desktop_cursor.py', app)
     shutil.copy2(NATIVE/'desktop-cursor.html', app/'web/templates')
     for ext in ('js', 'css'):

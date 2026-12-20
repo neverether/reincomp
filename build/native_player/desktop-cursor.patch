@@ -1,12 +1,6 @@
 diff --git a/android_controller.py b/android_controller.py
 --- a/android_controller.py
 +++ b/android_controller.py
-@@ -8,4 +8,5 @@ from __future__ import annotations
- 
- import json
-+import desktop_cursor
- import input_bindings
- import os
 @@ -144,14 +145,18 @@ def parse_settings(lines):
          key, _, value = line.partition("=")
          key, value = key.strip(), value.strip()

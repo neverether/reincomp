@@ -48,7 +48,7 @@ class DesktopAssets(unittest.TestCase):
             for _ in range(2):
                 native_release.add_mod_pages(app)
             self.assertTrue((app / "pod_static.py").is_file())
-            self.assertIn("pod_static.mount(", (app / "android_runtime.py").read_text(encoding="utf-8"))
+            self.assertTrue(native_release.ui_backported(app))
             self.assertIn("static_prefix", (app / "web/templates/base.html").read_text(encoding="utf-8"))
             home = (app / "web/templates/index.html").read_text(encoding="utf-8")
             self.assertEqual(home.count('program("/mods"'), 1)
