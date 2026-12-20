@@ -3,6 +3,47 @@
 What changed, newest first, by date and area. A release's heading comes
 above the dated sections it holds.
 
+## 1.6.0 (2026-12-20)
+
+### Bunker 2.7.0
+
+- **Updates in the overview.** A launcher update shows in the overview's own
+  banner, with what's new, the install's progress and the usual buttons,
+  instead of the classic launcher page. After **Later**, an Update icon stays
+  in the top row beside Display; select it to see the offer again.
+- **Arena.** Points per battle follow newer Lunar Tear's rule, fitted to
+  recorded battles. Seasons 001-013 start at 16,500 points and later seasons
+  without starting tiers at 18,000; the 36,000 / 29,000 / 22,000 / 18,000
+  tiers go only to players who join in a season's first week. Rank rewards
+  arrive in the gift box.
+- **Event summons.** Sixteen event summons show their rarer prizes on Lv. 7,
+  the box that refills, instead of only the art.
+- **Rewards and drops.** Subjugation's weekly and daily rewards pay as the
+  game's reward dialog describes, and Daily Reward+ doubles the daily one.
+  Memoirs drop and grow as in newer Lunar Tear. Deck bonus drops, hidden
+  Black Birds and sold-out packs each count once.
+- **Server.** Requests are checked in full before anything is spent, a save
+  that fails to read is never written back in part, and restarting the server
+  no longer makes the game download the master data again.
+
+### Desktop
+
+- Saved sound volumes apply as soon as the game's audio starts, instead of
+  a few seconds after the title screen, so the start no longer plays at the
+  standard levels.
+
+### Mods
+
+- [Field programs](https://github.com/veritr1x/reincomp/blob/v1.6.0/docs/game-hooks.md)
+  can set the character's movement speed, draw images in their overlays,
+  play up to 64 animation clips, including clips from the pack's own bundle,
+  and hide or move the Mama button and the touch interact button. A program
+  can also swap the field character for another one in place. Overlay labels
+  accept any UTF-8 text.
+- [External mods](https://github.com/veritr1x/reincomp/blob/v1.6.0/docs/external-mods.md)
+  can replace the game's bundles on Android and iOS too, with `bundles.android`
+  and `bundles.ios`.
+
 ## 1.5.0 (2026-12-20)
 
 ### Bunker 2.6.1
