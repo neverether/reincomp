@@ -1,0 +1,587 @@
+
+/* The original Bunker seal. Only the dial and satellite layers rotate.
+   The centre mark stays upright and the user can stop all ambient motion. */
+.ov-field,.ov-insignia {position:absolute;pointer-events:none;user-select:none;display:grid;place-items:center;overflow:hidden;isolation:isolate}
+.ov-field {position:fixed;inset:0;z-index:-1;contain:strict}
+.ov-field .seal {width:min(78vw,101dvh,1200px);left:67%;top:67%;transform:translate(-50%,-50%);opacity:.155;--hair:currentColor;--rule:currentColor}
+.ov-field .plate {background:none;outline-offset:.5em;outline-color:currentColor}
+.ov-field .plate .emblem {color:currentColor;opacity:.62}
+.ov-field .orbit::before,.ov-field .axis,.ov-field .plate::before,.ov-field .orbit::after {opacity:.72}
+.ov-field .cardinals,.ov-field .satellite {opacity:.74}
+.ov-field .ticks {opacity:.7}
+.ov-insignia {inset:0;container-type:size;--hair:#f5efcd70;--rule:#f1e5bdc0;--ink:#f2e8bf;--ink2:#f8ebbc;--paper:#272b26}
+.ov-insignia .seal {width:min(78cqw,111cqh);top:34%;left:26%;transform:translate(-50%,-50%);opacity:.66;mask-image:linear-gradient(#000 58%,#0000 95%)}
+.ov-insignia .seal .plate {background:transparent;outline-color:currentColor;outline-offset:1px}
+.ov-insignia .seal .plate .emblem {color:var(--ink)}
+.ov-insignia .seal .plate::before {background:#2023184d}
+.ov-insignia .seal .satellite::before {outline-offset:2px}
+@keyframes seal-revolve {to{transform:rotate(360deg)}}
+@keyframes seal-path {from{transform:rotate(63deg)}to{transform:rotate(423deg)}}
+@keyframes seal-trail {from{transform:rotate(243deg)}to{transform:rotate(603deg)}}
+@keyframes seal-gleam {0%,100%{opacity:.73}50%{opacity:1}}
+@keyframes seal-lift {0%{translate:0 -1.1%}100%{translate:0 1.1%}}
+@media (prefers-reduced-motion:no-preference) {
+ :root:not([data-motion=off]) .view-home .seal .dial {animation:seal-revolve 64s linear infinite}
+ :root:not([data-motion=off]) .view-home .seal .dots {animation:seal-revolve 109s linear infinite reverse}
+ :root:not([data-motion=off]) .view-home .seal .satellite {animation:seal-path 46s linear infinite}
+ :root:not([data-motion=off]) .view-home .seal .satellite.second {animation-name:seal-trail}
+ :root:not([data-motion=off]) .view-home .seal .plate {animation:seal-gleam 8s ease-in-out infinite}
+ :root:not([data-motion=off]) .view-home .ov-field .seal {animation:seal-lift 15s ease-in-out infinite alternate}
+ :root:not([data-motion=off]) .view-home .ov-field .seal .satellite {animation-duration:95s}
+ :root:not([data-motion=off]) .view-home .ov-field .seal .dial {animation-direction:reverse;animation-duration:120s}
+}
+
+
+/* Reserve a full row for the four system readings and the original controls. */
+:root:not(.touch) .overview+.status {flex:none;padding-block:clamp(11px,1.9dvh,34px)}
+:root:not(.touch) .overview {padding-block:clamp(13px,3.1dvh,56px);border:0}
+:root:not(.touch) .overview>section {gap:clamp(13px,3dvh,40px)}
+:root:not(.touch) .overview .overview-portrait {background:linear-gradient(124deg,#272a24,#5a6053 52%,#c4b696)}
+:root:not(.touch) .overview .overview-portrait>.art {inset:0 -23% 0 -5%}
+:root:not(.touch) .overview .overview-portrait>.art img {object-position:52% 12%}
+:root:not(.touch) .overview .overview-person {background:linear-gradient(8deg,#141510f2 7%,#181911a6 48%,transparent 79%);gap:0;padding:2em 1.1em 1em}
+:root:not(.touch) .overview .overview-person b {max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+:root:not(.touch) .overview .label {margin-bottom:.85em}
+:root:not(.touch) .overview aside {gap:clamp(5px,1.25dvh,18px)}
+:root:not(.touch) .overview .deploy {min-height:clamp(38px,7.65dvh,94px)}
+:root:not(.touch) .overview .overview-links button {min-height:clamp(35px,6dvh,82px)}
+:root:not(.touch) .overview .overview-cash {padding-block:.22em .65em}
+@media(max-height:639px),(max-width:1000px){
+ :root:not(.touch) .overview {padding-block:clamp(8px,2.45dvh,15px)}
+ :root:not(.touch) .overview+.status {padding-block:clamp(8px,1.85dvh,12px)}
+ :root:not(.touch) .overview>section {gap:2.7dvh}
+ :root:not(.touch) .overview .label {margin-bottom:.62em}
+ :root:not(.touch) .overview .overview-person {padding:1.3em .95em .75em}
+ :root:not(.touch) .overview .overview-person b {font-size:1.65em}
+ :root:not(.touch) .overview .overview-links button {min-height:clamp(29px,6.9dvh,57px);padding:.34em .55em}
+ :root:not(.touch) .overview .overview-cash {padding-block:.12em .51em}
+}
+@media(max-height:485px) and (min-width:700px){
+ :root:not(.touch) .overview aside {gap:4px}
+ :root:not(.touch) .overview .overview-person {padding:.74em .83em .57em}
+ :root:not(.touch) .overview .overview-links {display:grid;grid-template-columns:1.35fr 1fr;gap:5px}
+ :root:not(.touch) .overview .overview-links button {padding:.3em .2em;gap:.44em;min-height:31px;font-size:.91em;justify-content:center}
+ :root:not(.touch) .overview .overview-links button>.icon:last-child {display:none}
+ :root:not(.touch) .overview .overview-cash {padding-block:.08em .32em}
+ :root:not(.touch) .overview .overview-cash .art {width:1.19em;height:1.19em}
+ :root:not(.touch) .overview .overview-schedule {gap:.34em}
+ :root:not(.touch) .overview .overview-person b {font-size:1.32em}
+ :root:not(.touch) .overview .overview-portrait .ov-insignia .seal {top:42%;opacity:.49}
+ :root:not(.touch) .overview .deploy {min-height:34px}
+}
+
+
+/* C keeps the live readings and the same destinations in both orientations. */
+.touch #app.layout-c:has(.overview) {height:auto;min-height:100dvh;--gap:14px;--pad:clamp(14px,4.35vw,28px);max-width:720px}
+.touch .view-home .ov-host {gap:10px;min-width:0}
+.touch .view-home .ov-host .emblem {display:block;width:22px;height:22px;flex:none;color:var(--ink);fill:currentColor}
+.touch .ov-host span {font:700 15px var(--face);color:var(--ink);letter-spacing:.16em}
+.touch .ov-host i {width:1.38em}
+.touch .view-home .ov-host small {min-width:0;max-width:18ch;text-overflow:ellipsis;overflow:hidden;color:var(--sub);font-size:11px;letter-spacing:.06em}
+.touch .layout-c:has(.overview) .touch-header {min-height:clamp(47px,6.45dvh,60px)}
+.touch .layout-c .overview {font-size:14px;gap:var(--gap);padding:var(--gap) 0;border:0;min-height:auto}
+.touch .overview :is(aside,section,.overview-top,.overview-bottom) {min-width:0}
+.touch .overview .av-marker {display:none}
+.touch .overview .overview-portrait {background:linear-gradient(110deg,#292e29 5%,#5e6357 58%,#c6b797)}
+.touch .overview-person {width:100%;padding:16px;gap:3px}
+.touch .overview-person b {font:500 clamp(25px,7.5vw,37px)/1.1 var(--face);max-width:75%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.touch .overview-person small {font-size:11px;letter-spacing:.12em}
+.touch .overview-person>span {font-size:14px;text-indent:0}
+.touch .overview .overview-portrait>.icon,.touch .overview .overview-cover>.icon {display:none}
+.touch .overview .overview-cash {min-height:44px;gap:4px;font-size:14px;padding:3px 3px 4px;border:0;font-weight:500}
+.touch .overview-cash>span {gap:5px;min-width:0}
+.touch .overview-cash .cash-figure {gap:2px}
+.touch .overview-cash .cash-figure small {font-size:10px;letter-spacing:.1em}
+.touch .overview-cash .art.tiny {width:22px;height:22px;flex:none}
+.touch .overview .deploy {font-size:16px;padding:.5em 1em .5em 1.25em;min-height:50px;margin-left:7px;width:calc(100% - 7px);position:relative;gap:1em}
+.touch .overview .deploy.long {font-size:14px;letter-spacing:.055em}
+.touch .overview .deploy::before {content:"";position:absolute;left:-7px;width:4px;top:0;bottom:0;background:var(--ink)}
+.touch .overview .deploy::after {content:"";height:1em;width:2em;margin-left:auto;opacity:.44;background:repeating-linear-gradient(112deg,transparent 0 3px,currentColor 3px 4px)}
+.touch .overview .deploy kbd,.ov-phone-name {display:none}
+.touch .overview .overview-links {display:grid;grid-template-columns:minmax(0,1.14fr) minmax(0,1fr);gap:8px}
+.touch .overview .overview-links button {font-size:14px;min-height:46px;padding:5px .65em;gap:.62em;background:var(--fill);border-bottom:1px solid var(--rule);justify-content:flex-start;white-space:nowrap}
+.touch .overview .overview-links .icon:first-child {width:19px;height:19px;flex:none}
+.touch .overview .label {font:600 11px/1.25 var(--mono);gap:9px;margin-bottom:8px;letter-spacing:.11em}
+.touch .overview .story-key {top:9px;left:9px;padding:4px 6px;font-size:10px;letter-spacing:.06em;white-space:normal;max-width:calc(100% - 18px)}
+.touch .overview .cover-title {padding:30px 11px 11px;gap:5px;min-width:0;background:linear-gradient(transparent,#11110ce0 47%,#12130f 98%)}
+.touch .overview .cover-title strong {font-size:16px;letter-spacing:.01em;text-wrap:balance;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.touch .overview .cover-title>span {font-size:11px}
+.touch .overview .cover-title .segments {height:5px;margin-top:3px}
+.touch .overview .overview-schedule {gap:6px 0;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:minmax(0,1fr) auto}
+.touch .overview-schedule>.art.banner-art {width:100%;height:100%;aspect-ratio:auto;max-height:100%;background:var(--fill)}
+.touch .overview-schedule>.art.banner-art img {object-fit:contain}
+.touch .overview .overview-event {font-size:13px;gap:3px}
+.touch .overview-event b {line-height:1.19;overflow:hidden;text-overflow:ellipsis}
+.touch .overview .overview-event .segments {height:5px;margin-top:3px}
+.touch .overview .overview-event small {font-size:11px;line-height:1.2}
+.touch .overview .overview-schedule>.icon {margin-left:5px}
+.touch .overview .overview-stock,.touch .overview .overview-deck,.touch .overview .overview-today {min-height:48px;gap:10px;font-size:14px;padding:4px 0}
+.touch .overview-bottom .desc {gap:3px}
+.touch .overview-bottom .desc b {font-size:14px}
+.touch .overview-bottom .desc small,.touch .overview .overview-stock .meta {font:12px var(--mono)}
+.touch .overview .overview-stock .avatar {width:36px;flex:none}
+.touch .overview .overview-stock .segments {height:5px;margin-top:5px}
+.touch .overview .overview-stock>span:nth-child(2) {white-space:normal}
+.touch .overview .overview-today .dial-data {font-size:13px;width:48px}
+.touch .overview .overview-deck .party {display:flex;gap:0;flex:none}
+.touch .overview .overview-deck .party .art {width:34px;height:34px}
+.touch .overview-rate b {font-size:17px}
+.touch .overview-rate small {font-size:10px}
+
+
+/* In portrait a single reading column scrolls between the two control bars.
+   Cards have intrinsic heights. No caption is squeezed into leftover space. */
+@media (orientation:portrait),(max-width:559px) {
+ .touch #app.layout-c:has(.overview) {--pad:clamp(18px,5.65vw,38px);--gap:clamp(18px,5.65vw,34px)}
+ .touch .layout-c .overview {display:block;font-size:16px;min-height:0;overflow:auto;padding:var(--gap) 0 calc(1.45 * var(--gap));scroll-padding-block:var(--gap)}
+ .touch .overview aside {display:flex;flex-direction:column;padding:0;border:0;gap:0}
+ .touch .overview .overview-portrait {aspect-ratio:1.61;min-height:175px;align-items:flex-end;isolation:isolate;background:linear-gradient(115deg,#252b25 2%,#54584d 57%,#c7bb98)}
+ .touch .overview .ov-insignia .seal {width:60cqw;left:23%;top:32%;opacity:.8}
+ .touch .overview .overview-portrait>.art {inset:0 -15% 0 13%;mask-image:linear-gradient(90deg,transparent,#000 24%)}
+ .touch .overview .overview-portrait>.art img {object-fit:cover;object-position:48% 10%}
+ .touch .overview .overview-person {padding:42px 6% 5.5%;gap:5px;background:linear-gradient(10deg,#171912e3 4%,#1b1b179c 35%,transparent 74%)}
+ .touch .overview-person small {font-size:11px;letter-spacing:.14em}
+ .touch .overview-person b {font-size:clamp(28px,7.8vw,39px);letter-spacing:.04em}
+ .touch .overview-person>span {font-size:14px;letter-spacing:.1em}
+ .touch .overview .overview-cash {min-height:clamp(74px,19vw,96px);padding:8px 0 10px;gap:6px;font-size:clamp(14px,3.88vw,19px)}
+ .touch .overview .overview-cash .cash-figure {gap:5px}
+ .touch .overview .overview-cash .cash-figure small {font-size:10px;letter-spacing:.07em}
+ .touch .overview .overview-cash .art {width:clamp(21px,6vw,30px);height:clamp(21px,6vw,30px)}
+ .touch .overview .overview-cash>span {gap:6px}
+ .touch .overview .deploy {min-height:clamp(57px,15.5vw,71px);font-size:18px;letter-spacing:.19em}
+ .touch .overview .deploy.long {font-size:14px;letter-spacing:.07em}
+ .touch .overview .overview-links {margin-top:13px;gap:12px}
+ .touch .overview .overview-links button {min-height:clamp(53px,14vw,66px);font-size:15px;padding:9px;gap:9px;justify-content:center}
+ .touch .overview .overview-links button>.icon:last-child {display:none}
+ .touch .overview .overview-links button .icon:first-child {width:20px;height:20px}
+ .touch .overview .overview-top,.touch .overview .overview-bottom,.touch .overview>section {display:flex;flex-direction:column;gap:clamp(27px,7.65vw,43px)}
+ .touch .overview>section {padding-top:clamp(28px,8.25vw,49px)}
+ .touch .overview .label {margin-bottom:14px;font-size:13px;gap:12px;letter-spacing:.14em}
+ .touch .overview .overview-top>div,.touch .overview .overview-bottom>div {display:block}
+ .touch .overview .overview-cover {aspect-ratio:1.91;min-height:173px}
+ .touch .overview .story-key {left:16px;top:15px;font-size:11px;letter-spacing:.1em;padding:5px 9px}
+ .touch .overview .cover-title {padding:52px 18px 17px;gap:7px;background:linear-gradient(transparent,#12140fdf 60%,#12140f 98%)}
+ .touch .overview .cover-title strong {font-size:clamp(20px,5.6vw,29px);line-height:1.2;display:block}
+ .touch .overview .cover-title>span {font-size:13px}
+ .touch .overview .cover-title .segments {height:7px;margin-top:5px}
+ .touch .overview .overview-schedule {display:grid;grid-template-rows:auto;grid-template-columns:minmax(0,1fr) minmax(0,1.14fr) auto;gap:clamp(11px,4vw,24px);align-items:center;padding-block:0 6px}
+ .touch .overview-schedule>.art,.touch .overview-schedule>.art.banner-art {width:100%;height:auto;aspect-ratio:1.97;grid-column:1;min-height:0;background:transparent;align-self:center}
+ .touch .overview .overview-event {width:100%;grid-column:2;gap:5px;font-size:15px;text-align:left}
+ .touch .overview .overview-event b {font-size:16px;white-space:normal;overflow-wrap:anywhere}
+ .touch .overview .overview-event small {font-size:12px}
+ .touch .overview .overview-event .segments {height:6px;margin-top:4px}
+ .touch .overview .overview-schedule>.icon {margin-left:0}
+ .touch .overview .overview-today,.touch .overview .overview-deck,.touch .overview .overview-stock {min-height:80px;font-size:16px;gap:15px;padding:12px 1px}
+ .touch .overview .overview-today .dial-data {width:55px;font-size:14px}
+ .touch .overview .overview-bottom .desc {gap:5px}
+ .touch .overview .overview-bottom .desc b {font-size:16px}
+ .touch .overview .overview-bottom .desc small,.touch .overview .overview-stock .meta {font-size:13px}
+ .touch .overview .overview-deck .party .art {width:clamp(28px,9vw,46px);height:auto}
+ .touch .overview .overview-deck .party .art+.art {margin-left:-4px}
+ .touch .overview .overview-deck>.icon {display:none}
+ .touch .overview .overview-stock>span:nth-child(2) {display:block;flex:1}
+ .touch .overview .overview-stock .avatar {width:46px}
+ .touch .overview .overview-stock .segments {margin-top:9px;height:6px}
+ .touch .overview .overview-rate b {font-size:20px}
+ .touch .overview .overview-rate small {font-size:11px}
+ .touch .ov-field .seal {top:62%;left:65%;width:min(118vw,82dvh);opacity:.135}
+}
+@media(max-width:360px) {
+ .touch #app.layout-c:has(.overview) {--pad:16px;--gap:17px}
+ .touch .overview .overview-links button {padding:7px;gap:7px;font-size:14px}
+ .touch .overview .overview-cash .cash-figure small {font-size:9px}
+ .touch .overview .overview-cash>span {gap:4px}
+ .touch .overview .overview-event b,.touch .overview .overview-bottom .desc b {font-size:15px}
+ .touch .overview .overview-schedule {gap:10px}
+ .touch .overview .overview-schedule>.icon {display:none}
+ .touch .overview .overview-today,.touch .overview .overview-deck,.touch .overview .overview-stock {gap:11px}
+ .touch .overview .overview-bottom .desc small,.touch .overview .overview-stock .meta {font-size:12px}
+ .touch .overview .overview-stock .avatar {width:39px}
+ .touch .overview .overview-deck .party .art {width:29px}
+ .touch .overview .overview-cash .art.tiny {width:20px;height:20px}
+ .touch .overview .deploy.long::after {display:none}
+}
+@media(min-width:580px) and (orientation:portrait) {
+ .touch .overview .overview-portrait {max-height:311px}
+ .touch .overview .overview-cover {max-height:276px}
+ .touch .overview .overview-bottom {display:grid;grid-template-columns:minmax(0,1.26fr) minmax(0,1fr);gap:24px}
+ .touch .overview .overview-stock .meta {font-size:12px}
+ .touch .overview .overview-deck .party .art {width:26px}
+ .touch .overview .overview-stock {gap:9px}
+ .touch .overview .overview-stock>.icon {display:none}
+}
+
+
+@media(min-width:560px) and (orientation:landscape) {
+ .touch #app.layout-c:has(.overview) {max-width:1380px;--gap:clamp(10px,1.8vw,27px);--pad:clamp(14px,2.85vw,40px)}
+ .touch .layout-c .overview {grid-template-columns:minmax(0,31.5%) minmax(0,1fr);grid-template-rows:minmax(0,1fr);min-height:0;padding-block:clamp(9px,2.6dvh,26px)}
+ .touch .overview aside {padding-right:var(--gap);border-right:1px solid var(--hair);grid-template-rows:minmax(95px,1fr) auto auto auto;gap:clamp(4px,1.75dvh,16px)}
+ .touch .overview>section {grid-template-rows:minmax(151px,1.14fr) minmax(120px,1fr);gap:clamp(10px,3.6dvh,33px)}
+ .touch .overview .overview-top,.touch .overview .overview-bottom {grid-template-columns:minmax(0,1.31fr) minmax(0,1fr);gap:var(--gap)}
+ .touch .overview .overview-person {padding:15px 12px 10px;gap:2px;background:linear-gradient(transparent,#1b1c17e6 83%)}
+ .touch .overview .overview-person b {font-size:clamp(21px,5.9dvh,38px)}
+ .touch .overview .overview-person :is(small,span) {font-size:11px}
+ .touch .overview .overview-portrait>.art {inset:0 -10% 0 -7%}
+ .touch .overview .overview-portrait>.art img {object-position:50% 12%}
+ .touch .overview .overview-cash {font-size:12px;padding-inline:0}
+ .touch .overview .overview-cash>span {gap:3px}
+ .touch .overview .overview-cash .art.tiny {width:17px;height:17px}
+ .touch .overview .overview-links {grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+ .touch .overview .overview-links button {min-height:44px;font-size:13px;gap:7px;justify-content:center;padding-inline:0}
+ .touch .overview .overview-links button>.icon:last-child,.touch .ov-full-name {display:none}
+ .touch .ov-phone-name {display:inline}
+ .touch .overview .overview-links button .icon:first-child {width:16px;height:16px}
+ .touch .overview .deploy {min-height:clamp(45px,12.35dvh,65px)}
+ .touch .overview .overview-deck,.touch .overview .overview-today,.touch .overview .overview-stock {font-size:13px;gap:7px}
+ .touch .overview .overview-deck .party .art {width:clamp(21px,3.25vw,38px);height:auto}
+ .touch .overview .overview-deck .party .art+.art {margin-left:-3px}
+ .touch .overview .overview-deck>.icon,.touch .overview .overview-stock>.icon {display:none}
+ .touch .overview .overview-stock .meta {font-size:11px}
+ .touch .overview .overview-stock .avatar {width:31px}
+ .touch .overview .overview-today .dial-data {width:clamp(39px,10.8dvh,64px);font-size:12px}
+}
+@media(min-width:560px) and (orientation:landscape) and (max-height:470px) {
+ .touch .layout-c:has(.overview) .touch-header {min-height:46px}
+ .touch .overview .overview-bottom .desc b {font-size:13px}
+ .touch .overview .overview-bottom .desc small {font-size:11px}
+ .touch .overview .overview-person {background:linear-gradient(90deg,#11130de0 0%,transparent 73%)}
+ .touch .overview .overview-portrait>.art {inset:0 -8% 0 7%}
+ .touch .overview .overview-person {gap:3px;align-self:stretch;align-content:center}
+ .touch .overview .overview-schedule>.art {background:transparent}
+ .touch .overview .overview-event .segments {display:none}
+ .touch .overview .overview-event b {font-size:13px}
+ .touch .overview .overview-stock .segments {margin-top:4px}
+}
+@media(min-width:560px) and (orientation:landscape) and (max-height:359px) {
+ .touch .layout-c .overview {padding-block:7px}
+ .touch .overview>section {grid-template-rows:minmax(133px,1.16fr) minmax(108px,1fr);gap:8px}
+ .touch .overview aside {grid-template-rows:minmax(90px,1fr) 44px 45px 44px;gap:4px}
+ .touch .overview .label {margin-bottom:4px;font-size:10px}
+ .touch .overview .overview-today,.touch .overview .overview-deck,.touch .overview .overview-stock {min-height:44px;padding:2px 0}
+ .touch .overview .overview-today .dial-data {width:38px}
+ .touch .overview .cover-title {padding:12px 9px 7px;gap:3px}
+ .touch .overview .cover-title strong {font-size:14px}
+ .touch .overview .story-key {top:5px;left:6px}
+ .touch .overview .overview-event {gap:1px}
+}
+@media(min-width:560px) and (max-width:768px) and (orientation:landscape) {
+ .touch #app.layout-c:has(.overview) {--gap:10px;--pad:14px}
+ .touch .overview .overview-cash {gap:3px;font-size:11px}
+ .touch .overview .overview-cash>span {gap:2px}
+ .touch .overview .overview-cash .art.tiny {width:15px;height:15px}
+ .touch .overview .overview-cash .cash-figure small {font-size:9px}
+ .touch .overview .overview-links button {font-size:12px;gap:4px}
+ .touch .overview .overview-bottom .desc b,.touch .overview .overview-stock {font-size:12px}
+ .touch .overview .overview-stock {display:grid;grid-template-columns:31px minmax(0,1fr);grid-template-rows:auto auto;gap:1px 6px;align-content:center}
+ .touch .overview .overview-stock .avatar {grid-row:1/3}
+ .touch .overview .overview-stock .meta {grid-column:2;grid-row:2;justify-self:start}
+ .touch .overview .overview-stock>span:nth-child(2){position:relative;display:flex;flex-direction:column}
+ .touch .overview .overview-stock .segments {height:4px}
+ .touch .overview .overview-deck .party .art+.art {margin-left:-6px}
+ .touch .overview .overview-deck,.touch .overview .overview-today,.touch .overview .overview-stock {gap:4px 6px}
+ .touch .overview .overview-rate b {font-size:14px}
+ .touch .overview .overview-rate small {font-size:9px}
+ .touch .overview .overview-event small {font-size:10px}
+ .touch .overview .overview-event b {font-size:12px}
+ .touch .overview .overview-schedule>.icon {display:none}
+ .touch .overview .overview-event {grid-column:1/-1}
+}
+@media(min-width:560px) and (max-width:638px) and (orientation:landscape) {
+ .touch .overview .overview-cash>span {flex-direction:column;gap:2px}
+ .touch .overview .overview-cash .cash-figure {text-align:center;gap:1px;font-size:10px}
+ .touch .overview .overview-cash .art.tiny {width:13px;height:13px}
+ .touch .overview .overview-cash {padding:0;justify-content:space-around}
+ .touch .overview .overview-links button .icon:first-child {display:none}
+ .touch .overview .overview-deck .party .art+.art {margin-left:-9px}
+ .touch .overview .overview-deck .party .art {width:19px}
+ .touch .overview .deploy.long {font-size:12px;letter-spacing:0;gap:6px}
+ .touch .overview .deploy.long::after {display:none}
+}
+@media(min-width:900px) and (orientation:landscape) {
+ .touch .ov-full-name {display:inline}
+ .touch .ov-phone-name {display:none}
+ .touch .overview .overview-links {grid-template-columns:minmax(0,1.36fr) minmax(0,1fr)}
+}
+@media(min-width:960px) and (orientation:landscape) and (min-height:550px) {
+ .touch .overview .overview-links {grid-template-columns:minmax(0,1fr);gap:6px}
+ .touch .overview .overview-links button {min-height:52px;padding-inline:15px;justify-content:flex-start;font-size:15px;gap:12px}
+ .touch .overview .overview-links button>.icon:last-child {display:block}
+ .touch .overview .overview-cash {font-size:14px;min-height:53px}
+ .touch .overview .overview-cash .art.tiny {width:20px;height:20px}
+ .touch .overview>section {gap:26px}
+ .touch .overview .overview-top,.touch .overview .overview-bottom {gap:2vw}
+ .touch .overview .label {font-size:13px;margin-bottom:14px}
+ .touch .overview .cover-title strong {font-size:20px}
+ .touch .overview .overview-stock .avatar {width:44px}
+ .touch .overview .overview-event b,.touch .overview .overview-stock,.touch .overview .overview-bottom .desc b {font-size:16px}
+}
+
+/* The phone system dock occupies a separate row, outside the scroll area. */
+.touch .system-dock {position:relative;flex:none;min-width:0;grid-area:auto;border-top:1px solid var(--rule);padding-top:4px}
+.touch .system-dock::before {content:"";position:absolute;top:3px;inset-inline:0;height:1px;background:var(--hair)}
+.touch .system-dock .readings {display:flex;gap:0;min-width:0;padding:6px 0 9px}
+.touch .system-dock .touch-stat {width:auto;flex:1;justify-content:center;align-items:center;gap:7px;min-height:67px;border:0;text-align:center;padding:5px 0;flex-direction:column;position:relative}
+.touch .system-dock .touch-stat:not(:first-child)::before {content:"";position:absolute;inset:8% auto 8% 0;width:1px;background:var(--hair)}
+.touch .system-dock .touch-stat>.icon {width:19px;height:19px}
+.touch .system-dock .touch-stat>.icon:last-child {display:none}
+.touch .system-dock .touch-stat>span {justify-items:center;gap:4px;min-width:0}
+.touch .system-dock .touch-stat small {font:500 12px/1.14 var(--face);letter-spacing:0;text-transform:none;color:var(--ink)}
+.touch .system-dock .touch-stat b {font:11px/1.24 var(--mono);color:var(--sub);gap:.4em}
+.touch .system-dock .touch-stat .dot {width:5px;height:5px}
+@media(max-width:360px){
+ .touch .system-dock .touch-stat small {font-size:11px}
+ .touch .system-dock .touch-stat b {font-size:10px}
+ .touch .system-dock .touch-stat {min-height:62px;gap:6px}
+ .touch .system-dock .touch-stat>.icon {width:18px;height:18px}
+ .touch .system-dock .readings {padding:4px 0 6px}
+}
+@media(min-width:560px) {
+ .touch .system-dock .touch-stat {min-height:59px;text-align:left;flex-direction:row;padding-inline:6px;gap:12px}
+ .touch .system-dock .touch-stat>span {justify-items:start}
+ .touch .system-dock .touch-stat small {font-size:13px}
+ .touch .system-dock .touch-stat b {font-size:12px}
+ .touch .system-dock .touch-stat>.icon {width:21px;height:21px}
+}
+@media(min-width:560px) and (orientation:landscape) and (max-height:525px){
+ .touch .system-dock .readings {padding:0 0 2px}
+ .touch .system-dock .touch-stat {min-height:45px;gap:10px;padding:3px}
+ .touch .system-dock .touch-stat small {font-size:12px}
+ .touch .system-dock .touch-stat b {font-size:11px}
+ .touch .system-dock .touch-stat>.icon {width:18px;height:18px}
+ .touch .system-dock .touch-stat>span {gap:2px}
+}
+
+
+.touch .view-home.layout-c .touch-header:has([data-do=related]) [data-do=options] {display:inline-flex}
+.touch .view-home.layout-c .touch-header:has([data-do=related]) .actions button {width:44px}
+.touch .layout-c .overview-event {width:100%}
+@media(max-width:385px) {.touch .view-home .ov-host i,.touch .view-home .ov-host small {display:none}}
+
+.touch .ov-mini-money {display:none}
+@media(min-width:560px) and (orientation:landscape),(max-width:340px){
+ .touch .ov-mini-money {display:inline}
+ .touch .ov-full-money {display:none}
+}
+.touch #app.layout-c:has(.overview) {height:100vh;height:100dvh;min-height:0;overflow:hidden}
+.touch .layout-c:has(.overview) .banner {flex:none}
+.touch .layout-c:has(.overview) .overview {min-height:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:none;overscroll-behavior-y:contain}
+.touch .layout-c .overview::-webkit-scrollbar {display:none}
+@media(min-width:560px) and (orientation:landscape) {
+ .touch .layout-c .overview {padding-block:clamp(7px,2.65dvh,22px);grid-template-rows:minmax(248px,1fr);grid-template-columns:minmax(0,31.5%) minmax(0,1fr)}
+ .touch .overview>section {grid-template-rows:minmax(129px,1.18fr) minmax(110px,1fr);gap:clamp(8px,2.45dvh,28px)}
+ .touch .overview aside {grid-template-rows:minmax(92px,1fr) auto auto auto;gap:clamp(4px,1.55dvh,12px)}
+ .touch .overview .overview-portrait>.art {inset:0 -17% 0 7%}
+ .touch .overview .ov-insignia .seal {left:25%;top:36%;width:min(69cqw,123cqh)}
+ .touch .overview .overview-portrait>.art img {object-position:50% 10%}
+ .touch .overview .overview-links {align-items:stretch}
+ .touch .ov-field .seal {width:min(62vw,128dvh);top:66%;left:68%;opacity:.145}
+}
+@media(min-width:560px) and (orientation:landscape) and (max-height:470px) {
+ .touch .layout-c .overview {grid-template-rows:minmax(246px,1fr);padding-block:clamp(6px,2.4dvh,10px)}
+ .touch .layout-c .overview aside {gap:4px}
+ .touch .layout-c .overview .overview-person {padding:13px 12px 8px;align-content:end;gap:2px;background:linear-gradient(7deg,#141512e6,transparent 71%)}
+ .touch .layout-c .overview .ov-insignia .seal {top:27%;left:22%;width:min(54cqw,100cqh)}
+ .touch .layout-c .overview-person b {font-size:21px}
+ .touch .layout-c .overview-person small {font-size:10px}
+ .touch .layout-c .overview .overview-portrait>.art {inset:0 -10% 0 9%}
+ .touch .layout-c .overview .deploy {min-height:44px}
+ .touch .layout-c .overview .label {margin-bottom:6px}
+ .touch .layout-c .overview .overview-today,.touch .layout-c .overview .overview-deck,.touch .layout-c .overview .overview-stock {min-height:44px;padding:2px 0}
+ .touch .layout-c .overview .overview-today .dial-data {width:40px}
+ .touch .layout-c .overview .overview-schedule {gap:4px}
+ .touch .layout-c .overview .overview-event {gap:2px}
+ .touch .layout-c .overview .cover-title {padding-top:20px;gap:3px}
+}
+
+
+/* Small phones retain the four independent 44px controls in landscape. */
+@media(min-width:560px) and (orientation:landscape) and (max-height:371px){
+ .touch .layout-c .overview {grid-template-rows:minmax(210px,1fr);padding-block:5px}
+ .touch .layout-c .overview aside {grid-template-rows:minmax(67px,1fr) 44px 44px 44px;gap:3px}
+ .touch .layout-c .overview>section {grid-template-rows:minmax(98px,1fr) minmax(105px,.91fr);gap:6px}
+ .touch .layout-c .overview .label {margin-bottom:3px;font-size:10px}
+ .touch .layout-c .overview .overview-person {padding:8px 9px;gap:1px}
+ .touch .layout-c .overview .overview-person b {font-size:18px}
+ .touch .layout-c .overview .overview-person small {font-size:9px;letter-spacing:.04em}
+ .touch .layout-c .overview .overview-person>span {font-size:10px}
+ .touch .layout-c .overview .overview-event small {font-size:10px}
+ .touch .layout-c .overview .overview-event b {font-size:12px}
+ .touch .layout-c .overview .cover-title {padding:13px 9px 6px;gap:2px}
+ .touch .layout-c .overview .cover-title strong {font-size:14px;white-space:nowrap;text-overflow:ellipsis;display:block;max-width:100%}
+ .touch .layout-c .overview .story-key {top:5px;left:7px;font-size:9px;padding:3px 5px}
+ .touch .layout-c .overview .overview-today .dial-data {width:36px}
+}
+@media(min-width:560px) and (orientation:landscape) and (max-height:337px) {
+ .touch .layout-c .overview .ov-insignia .seal {left:28%;opacity:.28}
+ .touch .layout-c .overview .overview-person {align-content:center;background:linear-gradient(90deg,#171911b5,transparent 74%)}
+ .touch .layout-c .overview .overview-portrait>.art {inset:0 -12% 0 13%}
+ .touch .layout-c .overview .overview-portrait>.art img {object-position:center 9%}
+ .touch .layout-c .overview .overview-schedule {gap:2px}
+ .touch .layout-c .overview .overview-event {gap:1px}
+}
+@media(max-width:899px) {
+ :root:not(.touch) .overview .deploy.long kbd {display:none}
+}
+.touch #app.layout-c:has(.overview) {position:relative}
+.ov-position {position:absolute;right:calc(var(--safeR) * .39);width:2px;pointer-events:none;background:var(--hair)}
+.ov-position>i {display:block;position:absolute;top:0;left:0;width:100%;background:var(--ink);opacity:.58}
+.touch .system-dock .touch-stat:hover:enabled {background:var(--hover)}
+.touch .system-dock .touch-stat:focus-visible {outline-offset:-2px}
+.touch .layout-c .overview button:focus-visible {outline-offset:-2px}
+
+
+/* A single, named System control sits next to the Bunker wordmark on a phone.
+   Only the small presence light and downward chevron are decorative. */
+.system-trigger,.touch .touch-header .system-trigger {
+ width:auto;min-width:0;display:inline-flex;align-items:center;gap:.62em;padding:0 .85em;height:2.9em;
+ font:500 1em var(--face);text-transform:none;letter-spacing:.045em;color:var(--ink)
+}
+.system-trigger>.icon,.touch .touch-header .system-trigger .icon {transform:rotate(90deg);width:.98em;height:.98em;flex:none}
+.system-trigger>.dot,.touch .ov-host .system-trigger>.dot {width:6px;height:6px;flex:none;border:0;box-shadow:0 0 5px color-mix(in srgb,var(--accent),transparent 56%);background:var(--accent)}
+.touch .touch-header .system-trigger {padding:0 .32em;gap:7px;font-size:13px;min-height:44px;white-space:nowrap;height:44px}
+.touch .ov-host .system-trigger>span {font:500 13px var(--face);letter-spacing:.025em}
+.touch .ov-host .system-trigger .icon {width:13px;height:13px}
+.touch .view-home .ov-host:has(.system-trigger) {gap:9px}
+.touch .view-home .ov-host:has(.system-trigger)>i {width:9px}
+.touch .view-home .ov-host:has(.system-trigger)>.emblem {width:20px;height:20px}
+@media(max-width:395px) {
+ .touch .view-home .ov-host:has(.system-trigger) {gap:7px}
+ .touch .view-home .ov-host:has(.system-trigger)>i {display:none}
+ .touch .view-home .ov-host:has(.system-trigger)>span {font-size:14px;letter-spacing:.13em}
+ .touch .ov-host .system-trigger {gap:5px}
+}
+@media(max-width:359px) {
+ .touch .view-home .ov-host:has(.system-trigger) {gap:4px}
+ .touch .view-home .ov-host:has(.system-trigger)>.emblem {display:none}
+ .touch .view-home .ov-host:has(.system-trigger)>span {font-size:13px;letter-spacing:.09em}
+ .touch .ov-host .system-trigger {padding-inline:2px;gap:4px}
+ .touch .view-home.layout-c .touch-header:has(.system-trigger) .actions button {width:40px}
+}
+@media(max-width:328px) {
+ .touch .view-home .ov-host .system-trigger .dot {display:none}
+}
+dialog:has(.sys-card) {
+ width:min(425px,calc(100vw - 36px));position:fixed;inset:var(--sys-below,72px) auto auto var(--sys-from-left,calc(50vw - 212px));margin:0;
+ max-height:calc(100dvh - var(--sys-below,72px) - 22px);padding:0 24px 11px;border:0;
+ outline:0;box-shadow:0 14px 43px -10px #0008,0 0 0 1px var(--rule);
+ background-image:repeating-linear-gradient(90deg,transparent 0 3px,#6b654f09 3px 4px),repeating-linear-gradient(0deg,transparent 0 3px,#7069550a 3px 4px);
+ color:var(--ink);overflow:auto;scrollbar-width:thin
+}
+dialog:has(.sys-card)::backdrop {background:#0a0a075e;backdrop-filter:blur(2px)}
+dialog:has(.sys-card) .dialoghead {padding:4px 0;margin:0;border-bottom:1px solid var(--rule);min-height:54px}
+dialog:has(.sys-card) .dialoghead h2 {text-transform:uppercase;display:flex;align-items:center;gap:.8em;font:600 17px var(--face);letter-spacing:.15em}
+dialog:has(.sys-card) .dialoghead h2::before {content:"";width:.56em;height:.56em;background:currentColor;transform:rotate(45deg);margin-left:.17em}
+dialog:has(.sys-card) .dialoghead button {height:44px;width:44px;margin-right:-12px}
+.sys-place {display:flex;align-items:center;gap:.85em;padding-block:13px;color:var(--sub);font:12px var(--mono);letter-spacing:.035em}
+.sys-place span {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.sys-place small {font:inherit;margin-left:auto}
+.sys-place .icon {display:block;width:1.25em;height:1.25em}
+.sys-line {position:relative;display:flex;align-items:center;gap:10px;border-top:1px solid var(--hair);min-height:74px;padding-block:8px}
+.sys-line:hover {background:linear-gradient(90deg,transparent,var(--fill) 40%,transparent)}
+.sys-name,.sys-name small,.sys-act {display:flex;align-items:center}
+.sys-name {gap:15px;min-width:0;margin-right:auto}
+.sys-name>.icon {width:23px;height:23px;flex:none;color:var(--ink2)}
+.sys-name b {font:500 16px/1.3 var(--face);letter-spacing:.03em}
+.sys-name small {font:12px/1.35 var(--mono);color:var(--sub);gap:.55em;margin-top:4px;overflow-wrap:anywhere}
+.sys-line .info {z-index:1;margin-inline:5px}
+.sys-act {font:500 14px var(--face);color:var(--ink);min-height:44px;min-width:91px;justify-content:flex-end;gap:.5em}
+.sys-act .icon {width:15px;height:15px}
+.sys-act::before {content:'';position:absolute;inset:0}
+.sys-act:hover:enabled {background:none}
+.sys-act:focus-visible {outline:1px solid var(--focus);outline-offset:2px}
+.sys-act:focus-visible::before {background:var(--fill)}
+.touch dialog:has(.sys-card) {inset:var(--sys-below,62px) var(--safeR) auto var(--safeL);width:auto;margin:0 auto;max-width:465px;padding:0 19px 10px;max-height:calc(100dvh - var(--sys-below,62px) - env(safe-area-inset-bottom) - 18px)}
+.touch dialog:has(.sys-card) .dialoghead {padding-block:4px;min-height:50px}
+.touch .sys-line {min-height:76px}
+.touch .sys-act {min-width:86px}
+.touch .sys-line .info {margin-inline:6px}
+@media(max-width:385px) {
+ .touch dialog:has(.sys-card) {padding-inline:15px}
+ .sys-line {gap:6px}
+ .sys-name {gap:10px}
+ .sys-name b {font-size:15px}
+ .sys-name small {font-size:11px}
+ .sys-name>.icon {width:18px;height:18px}
+ .touch .sys-act {font-size:13px;min-width:76px;gap:5px}
+}
+@media(max-width:344px){
+ .touch dialog:has(.sys-card) {padding-inline:13px}
+ .sys-name {gap:7px}
+ .sys-line .sys-name>.icon {display:none}
+ .touch .sys-line .info {margin-inline:5px}
+}
+@media(max-height:570px) {
+ dialog:has(.sys-card),.touch dialog:has(.sys-card) {inset:0;max-height:calc(100dvh - 18px);width:min(420px,87vw);margin:auto;padding:0 18px 7px}
+ dialog:has(.sys-card) .dialoghead,.touch dialog:has(.sys-card) .dialoghead {min-height:42px;padding-block:0}
+ .sys-place {padding-block:7px;font-size:11px}
+ .sys-line,.touch .sys-line {min-height:clamp(48px,15.3dvh,67px);padding:3px 0}
+ .sys-name small {margin-top:2px}
+ .sys-name b {font-size:15px}
+ .sys-act {min-height:42px}
+}
+@media(max-height:341px) {
+ .sys-place {display:none}
+ .sys-line,.touch .sys-line {min-height:53px}
+}
+@keyframes slide-system {from{opacity:0;transform:translateY(-9px)}to{opacity:1;transform:translateY(0)}}
+@media(prefers-reduced-motion:no-preference){dialog[open]:has(.sys-card){animation:slide-system .22s cubic-bezier(.22,.68,.27,1)}}
+
+/* Direct variant. The three buttons are siblings of the profile button. */
+.ov-player {min-width:0;min-height:0;position:relative;isolation:isolate;container-type:inline-size}
+.ov-player .overview-portrait {height:100%;width:100%}
+.ov-player .overview-person {padding-right:48%;max-width:100%}
+.ov-player .overview-person b {max-width:100%;text-overflow:ellipsis;overflow:hidden}
+.ov-direct {position:absolute;right:3.5%;bottom:5%;display:flex;align-items:stretch;gap:1px;color:#f6f1db;background:#17191195;z-index:2}
+.ov-direct button,.touch .ov-direct button {min-height:47px;min-width:44px;display:flex;align-items:center;flex-direction:column;justify-content:center;gap:5px;padding:4px 7px;letter-spacing:.02em;font:11px/1.1 var(--face);position:relative;color:inherit}
+.ov-direct button+button::before {position:absolute;content:'';width:1px;top:15%;bottom:15%;left:-1px;background:#efe5ba4d}
+.ov-direct button:hover:enabled {background:#e6ddb239}
+.ov-direct button .icon,.overview .ov-direct .icon:last-child {display:block;width:17px;height:17px;flex:none}
+.ov-direct button:focus-visible {outline:1px solid #faedb5;outline-offset:-2px}
+@media(orientation:portrait),(max-width:559px){
+ .touch .ov-player {flex:none;width:100%;aspect-ratio:1.61;min-height:175px;max-height:311px}
+ .touch .ov-direct {right:4%;bottom:7%}
+ .touch .ov-direct button {min-width:48px;min-height:53px}
+ .touch .overview .ov-player .overview-person {padding-right:51%;width:100%}
+ .touch .overview .ov-player .overview-person b {max-width:100%;font-size:clamp(21px,6.9vw,32px)}
+}
+@container(max-width:290px){
+ .ov-player .ov-direct {right:3%;bottom:5%}
+ .ov-direct button,.touch .ov-direct button {min-height:42px;min-width:39px;font-size:10px;padding-inline:4px;gap:4px}
+ .ov-direct button .icon,.touch .ov-direct button .icon {width:15px;height:15px}
+}
+@container(max-width:221px){
+ .ov-direct button,.touch .ov-direct button {min-height:36px;min-width:33px;padding-inline:2px}
+ .ov-direct button span {display:none}
+ .ov-player .ov-direct {bottom:8%;right:3%}
+}
+@container(max-width:181px){
+ .ov-direct button,.touch .ov-direct button {min-width:28px;min-height:31px}
+ .ov-direct button .icon,.touch .ov-direct button .icon {width:13px;height:13px}
+}
+
+
+/* Keep names separate from direct actions on short, narrow landscape cards. */
+@container(max-width:255px){
+ .touch .ov-player .ov-direct {left:0;bottom:0;right:0;min-height:44px;background:linear-gradient(transparent,#131410ce 19%)}
+ .touch .ov-player .ov-direct button {min-height:44px;min-width:0;flex:1;padding:3px 2px 2px;font-size:10px;gap:2px}
+ .touch .ov-player .ov-direct button span {display:inline}
+ .touch .ov-player .ov-direct button .icon {width:15px;height:15px}
+ .touch .layout-c .overview .ov-player .overview-person {align-self:flex-end;align-content:end;height:auto;padding:24px 10px 46px;background:linear-gradient(16deg,#141411e6 21%,transparent 86%)}
+ .touch .layout-c .overview .ov-player .overview-person b {font-size:19px;max-width:100%}
+ .touch .layout-c .overview .ov-player .overview-person small {font-size:10px}
+ .touch .ov-player .overview-portrait>.art {bottom:20px}
+}
+@container(max-width:195px){
+ :root:not(.touch) .overview .ov-player .overview-person {padding-inline-start:5px}
+ :root:not(.touch) .overview .ov-player .overview-person b {font-size:14px}
+ :root:not(.touch) .overview .ov-player .overview-person small {font-size:9px;letter-spacing:.05em}
+}
+@media (orientation:landscape) and (max-height:344px) {
+ .touch .layout-c .overview .ov-player .overview-person {padding:16px 8px 46px}
+ .touch .layout-c .overview .ov-player .overview-person b {font-size:16px}
+}
+.ov-player .overview-portrait > .art > .av-marker {inset:1.1em 1.1em auto auto}
+.ov-player .ov-direct {isolation:isolate}
+.sys-act {position:static}
+.sys-line .info::before {inset:-.8em}
+.touch .view-home .ov-host .system-trigger .dot {border:0}

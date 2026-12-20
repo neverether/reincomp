@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; frame-src 'self' file: blob:; img-src data: file: blob:; media-src data: blob: file:; connect-src data: blob:; base-uri 'none'; form-action 'none'">
+  <title>Bunker · Design study</title>
+  <link href="study.css" rel="stylesheet">
+</head>
+<body>
+  <header>
+    <button id="menu" aria-label="Show program list" aria-controls="library" aria-expanded="false">
+      <svg viewBox="0 0 24 24"><path d="M3 5h18M3 12h18M3 19h18"/></svg>
+    </button>
+    <a class="study-logo" href="#launchers/overview">
+      <svg viewBox="0 0 56 56" aria-hidden="true">
+        <path d="M28 1 55 28 28 55 1 28Z" stroke="none" fill="currentColor"/>
+        <g transform="translate(-10 -5) scale(.76)" fill="none" stroke="#1d1e1a" stroke-width="5.6" stroke-linejoin="round">
+          <path d="M46.5 49 33 60m20.5-11L67 60M50 38.5l7 7-7 7-7-7Z"/>
+          <path d="M50 25 54.5 38h-9ZM50 57l4 4-4 4-4-4Z" fill="#1d1e1a" stroke="none"/>
+        </g>
+      </svg>
+      <span>Bunker <small>Study · R3</small></span>
+    </a>
+    <div class="totals"></div>
+    <nav class="spotlight" aria-label="Updated programs"><a href="#archive/home">Archive</a><a href="#costumes/ownership-all">Costumes</a><a href="#patcher/content">Content</a><a href="#decks/build-attack">Deck Builder</a><a href="#compare/home" class="across" title="Compare A on phone and desktop">A · Devices</a></nav>
+    <div class="tools">
+      <div class="tone" role="group" aria-label="Preview palette">
+        <button id="light" aria-label="Paper" title="Paper palette"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.5"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></svg><span>Paper</span></button>
+        <button id="dark" aria-label="Graphite" title="Graphite palette"><svg viewBox="0 0 24 24"><path d="M21 14A9.1 9.1 0 0 1 10 3 9.2 9.2 0 1 0 21 14Z"/></svg><span>Graphite</span></button>
+      </div>
+      <select aria-label="Preview size" id="viewport">
+        <option value="fit">Fit to window</option>
+        <option value="640x360">640 × 360</option>
+        <option value="800x450">800 × 450</option>
+        <option value="960x520">960 × 520</option>
+        <option value="1280x800">1280 × 800</option>
+        <option value="1440x900">1440 × 900</option>
+        <option value="1920x1080">1920 × 1080</option>
+      </select>
+      <button id="motion" aria-label="Pause motion" title="Pause motion"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="3"/></svg></button>
+      <button id="focus" aria-pressed="false" title="Hide the library" aria-label="Focus on the preview">
+        <svg viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6M3 15v6h6"/></svg>
+      </button>
+      <a id="open" class="go" target="_blank" rel="noopener"><span>Open</span> <svg viewBox="0 0 24 24"><path d="M4 20 20 4M6 4h14v14"/></svg></a>
+    </div>
+  </header>
+  <aside id="library">
+    <label class="search">
+      <svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+      <input id="search" type="search" placeholder="Find a sub-tab" aria-label="Find a program or sub-tab" autocomplete="off" spellcheck="false">
+      <kbd>/</kbd>
+    </label>
+    <nav id="programs" aria-label="Launchers and Pod Programs"></nav>
+  </aside>
+  <main>
+    <section class="toolbar">
+      <h1 id="current"></h1>
+      <select id="section" aria-label="Sub-tab group"></select>
+      <span class="spacer"></span>
+      <span id="position"></span>
+      <div class="pager">
+        <button id="prev" aria-label="Previous example" title="Previous example (left arrow)"><svg viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button>
+        <button id="next" aria-label="Next example" title="Next example (right arrow)"><svg viewBox="0 0 24 24"><path d="M4 12h16M13 5l7 7-7 7"/></svg></button>
+      </div>
+    </section>
+    <nav id="subtabs" aria-label="Examples in this group"></nav>
+    <div id="stage">
+      <div id="frame"></div>
+    </div>
+    <section class="caption">
+      <div><span id="dimensions"></span><span id="mode">Interactive preview</span></div>
+      <p id="note" aria-live="polite"></p>
+      <button id="reset" title="Reload this example"><svg viewBox="0 0 24 24"><path d="M5 8a8 8 0 1 1 0 8M5 3v5h5"/></svg><span>Reset</span></button>
+    </section>
+  </main>
+  <section id="compare" hidden aria-label="A across devices">
+    <div class="cross-top">
+      <a href="#launchers/launcher" class="to-study" aria-label="Back to Bunker study"><svg viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg> Bunker <small>R3</small></a>
+      <h1><span>A</span> Launcher</h1>
+      <div class="cross-actions">
+        <div class="tone home-style" role="group" aria-label="Preview a launcher"><button data-home-style="a" title="A · Launcher" aria-label="A · Launcher">A</button><button data-home-style="c" title="C · Overview" aria-label="C · Overview">C</button></div>
+        <div class="tone" aria-label="Preview theme" role="group"><button id="paper">Paper</button><button id="graphite">Graphite</button></div>
+        <button id="move" aria-label="Pause motion"></button>
+        <button id="reload-layout" aria-label="Reset previews" title="Reset previews"><svg viewBox="0 0 24 24"><path d="M5 8a8 8 0 1 1 0 8M5 3v5h5"/></svg></button>
+      </div>
+    </div>
+    <div class="cross-bar">
+      <label>Screen <select id="scene" aria-label="Choose a screen"></select></label>
+      <label>Phone <select id="phone-os" aria-label="Phone platform"><option value="android">Android</option><option value="ios">iOS</option></select></label>
+      <label>Desktop <select id="pc-os" aria-label="Desktop platform"><option value="windows">Windows</option><option value="linux">Linux</option></select></label>
+      <div class="cross-views" role="group" aria-label="View">
+        <button data-stage="all" title="Compare all sizes"><svg viewBox="0 0 24 24"><path d="M2 2h6v20H2ZM12 2h10v8H12Zm0 12h10v8H12Z"/></svg>Compare</button>
+        <button data-stage="phone" title="Focus on the phone"><svg viewBox="0 0 24 24"><path d="M6 2h12v20H6Zm4 17h4"/></svg>Phone</button>
+        <button data-stage="desktop" title="Focus on the desktop"><svg viewBox="0 0 24 24"><path d="M2 3h20v14H2ZM12 17v4M7 21h10"/></svg>Desktop</button>
+      </div>
+    </div>
+    <div id="devices"></div>
+    <div class="cross-tip"><div class="review-variants" role="group" aria-label="System access"><b>System</b><button data-system-view="overview">Header</button><button data-system-view="system">Open panel</button><button data-system-view="shortcuts">Direct</button><button data-system-view="bar">Old bar</button></div><span>Tap a screen to try it. Expand a phone and rotate it to keep your place.</span><a href="#patcher/content">Browse all programs <svg viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a></div>
+  </section>
+  <script src="catalog.js"></script>
+  <script src="views.js"></script>
+  <script src="archive-views.js"></script>
+  <script src="study.js"></script>
+</body>
+</html>

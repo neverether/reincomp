@@ -1,0 +1,263 @@
+
+/* Costumes keep the selected portrait and its actions within reach while the roster scrolls. */
+#app:has(.tailor-body) {height:100dvh}
+#app .sheet:has(.tailor-body) {flex:1;gap:clamp(6px,1.7dvh,20px);padding:clamp(6px,1.95dvh,24px) 0}
+.tailor-body {flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:min(2vw,35px)}
+.tailor-filter {display:grid;align-items:center;grid-template-columns:1fr 22% 26%;gap:1.3em}
+.tailor-filter .tabs {border:0;padding:0;gap:1.8em;min-width:0;line-height:1}
+.tailor-filter .tabs button {gap:.52em;line-height:1.6;min-height:2.8em;padding:.35em .18em;border-bottom:1px solid var(--hair)}
+.tailor-filter .tabs button small {font:.86em var(--mono);color:var(--sub)}
+.tailor-filter .tabs button.active {border-bottom-color:currentColor}
+.sheet .tailor-filter :is(select,.search) {width:100%;max-width:none;height:2.72em}
+.tailor-filter .search input {min-width:0}
+.tailor-filter .tailor-group {min-width:0}
+.tailor-catalog,.tailor-preview {display:flex;flex-flow:column;min-height:0;min-width:0}
+.tailor-index,.tailor-density,.tailor-gauge,.tailor-batch,.tailor-act,.tailor-stats,.tailor-variants,.tailor-kin,.tailor-none {display:flex;align-items:center}
+.tailor-index {gap:1.2em;min-height:2.5em;margin-bottom:.57em;flex:none}
+.tailor-index .go-shelves {font-weight:600;gap:.6em;min-height:2.35em}
+.tailor-index .go-shelves .icon:last-child {width:.75em}
+.tailor-index .meta {font-size:.84em;letter-spacing:.01em;white-space:nowrap}
+.tailor-index>.meta {margin-left:auto}
+.tailor-gauge {gap:.5em;width:30%;min-width:0}
+.tailor-gauge .segments {height:.5em;flex:1}
+.tailor-density {border:1px solid var(--hair)}
+.tailor-density button {width:2.75em;height:2.3em}
+.tailor-density button svg {width:1.18em}
+.tailor-density button[aria-pressed=true]:hover {background:var(--ink)}
+.tailor-catalog .tailor-scroll {padding:3px .4em 4px 3px;margin-left:-3px;scroll-padding:3px;overscroll-behavior:contain;container-type:inline-size}
+.tailor-grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(clamp(92px,8.6vw,154px),1fr));gap:clamp(6px,.77vw,12px)}
+.tailor-grid.dense {grid-template-columns:repeat(auto-fill,minmax(clamp(64px,5.7vw,94px),1fr));gap:5px}
+.tailor-item {min-width:0;position:relative;align-self:stretch;isolation:isolate}
+.tailor-item .art-choice {display:flex;width:100%;height:100%;flex-direction:column;gap:0;background:var(--tile);text-align:center;border:1px solid var(--hair)}
+.tailor-item .tailor-face {width:100%;aspect-ratio:1.19;position:relative;display:block;overflow:hidden;background:radial-gradient(ellipse at 48% 32%,#d7ceae,#797360)}
+.tailor-item .art {display:block;position:absolute;inset:0}
+.tailor-item .art img {object-fit:cover;object-position:50% 2%}
+.tailor-face::after {content:"";position:absolute;inset:0;background:linear-gradient(transparent 62%,#19170cc2);pointer-events:none}
+.tailor-face .stars {position:absolute;bottom:.21em;left:.44em;font-size:.75em;z-index:1;color:#ffdf93;letter-spacing:.06em;text-shadow:0 1px 3px #15150d}
+.tailor-item .art-choice>b {width:100%;line-height:1.14;font-size:.83em;font-weight:550;letter-spacing:.008em;padding:.33em .22em;min-height:2.78em;flex:1;display:grid;align-content:center;overflow-wrap:anywhere}
+.tailor-item.selected .art-choice,.tailor-item.selected .art-choice:hover {background:var(--ink);color:var(--paper);outline:1px solid var(--ink);outline-offset:1px}
+.tailor-tick,.tailor-owned {position:absolute;right:0;top:0;display:flex;justify-content:center;align-items:center}
+.tailor-tick {width:2.5em;height:2.5em;cursor:pointer}
+.sheet .tailor-item input[type=checkbox] {appearance:none;background:#202017a1;border:1px solid #fff9e5;outline:1px solid #18180f70;width:1.25em;height:1.25em;font-size:1em;display:grid;place-content:center}
+.sheet .tailor-item input:focus-visible {outline:2px solid var(--focus)}
+.sheet .tailor-item input:checked {background:var(--sage)}
+.sheet .tailor-item input:checked::before {content:'✓';color:var(--paper);font-weight:700}
+.tailor-owned {right:.46em;top:.45em;font-size:.92em;width:1.55em;height:1.55em;color:#f3ffe0;background:#28301de6;pointer-events:none}
+.tailor-item.picked .art-choice {box-shadow:inset 0 0 0 2px var(--sage)}
+.tailor-grid.dense .art-choice>b {display:none}
+.tailor-grid.dense .tailor-face {aspect-ratio:1}
+.tailor-grid.dense .tailor-face .stars {font-size:.69em}
+.tailor-preview.scroll.inspector {border:0;padding:0;gap:clamp(7px,1.45dvh,18px);overflow-y:auto}
+.tailor-poster {display:flex;align-items:center;flex:1 0 auto;padding-block:.55em;min-height:9.2em;overflow:hidden;position:relative;isolation:isolate;background:radial-gradient(ellipse at 65% 28%,#ada58b,#484437 58%,#26241a);color:#f5f0d9}
+.tailor-scene,.tailor-scene img {position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.tailor-scene {opacity:.65;filter:sepia(.14) saturate(.7);z-index:-3}
+.tailor-poster::before {position:absolute;content:"";inset:0;background:linear-gradient(90deg,#151713dc,#14150e6e 36%,transparent 76%),linear-gradient(0deg,#19180dbf 0%,transparent 34%);z-index:-1;pointer-events:none}
+.tailor-poster>.compass {position:absolute;inset:3% -1% 0 auto;height:94%;width:77%;color:#fff7cf;opacity:.45;z-index:-2}
+.tailor-poster .art.tailor-hero {position:absolute;inset:3% -3% 2% 25%;z-index:-1;filter:drop-shadow(0 4px 5px #0d0e0c75)}
+.tailor-hero img {object-fit:contain;object-position:60% center}
+.tailor-label {position:relative;flex:none;left:6%;width:52%;text-shadow:0 1px 5px #16150f,0 0 14px #191910}
+.tailor-label small {letter-spacing:.16em;font:1em var(--mono);text-transform:uppercase}
+.tailor-label h2 {font:normal clamp(24px,2.6vw,48px)/1.06 Georgia,serif;letter-spacing:.002em;margin:.15em 0 .18em;overflow-wrap:anywhere}
+.tailor-label .stars {font-size:.92em;color:#ffdf96;letter-spacing:.1em}
+.tailor-label p {color:inherit;line-height:1.25;font-size:.85em;margin:.4em 0}
+.tailor-label .tailor-book {margin-top:.9em;color:#fff9e6;background:#1b1b16a8;border:1px solid #e7e0c777;font-weight:550;font-size:.9em;padding:.56em .93em;gap:.5em}
+.tailor-label .tailor-book:hover {color:#211f18;background:#efe8cf}
+.tailor-state {position:absolute;right:5%;bottom:6%;text-align:right;font-size:.86em;font-weight:600;line-height:1.5;text-shadow:0 1px 3px #101008,0 0 7px #101008}
+.tailor-state small {display:block;font:.95em var(--mono)}
+.tailor-stats {gap:1em;flex:none;justify-content:space-between}
+.tailor-stats small {font-size:.77em;color:var(--sub);letter-spacing:.05em;white-space:nowrap}
+.tailor-stats>small {line-height:1;font-size:1em}
+.tailor-stats>span {flex:1;display:grid;grid-template-columns:auto auto;align-items:baseline;gap:.25em;min-width:0}
+.tailor-stats b {font:1.06em var(--mono);text-align:right}
+.tailor-stats .segments {grid-column:1/-1;height:.3em}
+.tailor-variants {gap:.6em;padding-top:.55em;border-top:1px solid var(--hair)}
+.tailor-character {gap:.4em;font-size:.85em;font-weight:600;white-space:nowrap;max-width:45%}
+.tailor-character .icon {width:.77em}
+.tailor-kin.scroll {gap:.31em;flex:1;min-width:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;padding:2px 1px 5px}
+.tailor-kin button {flex:none;width:2.82em;height:3em;background:var(--hover);position:relative}
+.tailor-kin button.active {outline:1px solid var(--ink);outline-offset:1px}
+.tailor-kin button i {position:absolute;right:0;bottom:0;background:#171a13cd;color:#e4f2cc;font:normal .76em var(--face)}
+.tailor-kin .art {width:100%;height:100%}
+.tailor-act {gap:.5em}
+.sheet .tailor-act button {flex:1;line-height:1.16;gap:.4em;padding:.45em .22em;min-height:2.8em;font-size:.93em;overflow-wrap:anywhere}
+.tailor-act button .icon {width:.76em}
+.tailor-batch {gap:1em;min-height:3em;flex:none;padding:.52em .8em;background:var(--fill);border-top:1px solid var(--hair)}
+.tailor-batch span {font:.94em var(--mono);white-space:nowrap}
+.tailor-batch span small {font-size:.92em;color:var(--sub)}
+.tailor-batch button[data-control=pick-missing] {margin-left:auto}
+.tailor-batch .link {font-size:.9em;min-height:2.8em}
+.tailor-none {flex:1;grid-column:1/-1;flex-direction:column;gap:1em;padding:1.5em;justify-content:center}
+.tailor-none .compass {width:48%;max-height:16em;opacity:.4}
+.shelf-item .desc {display:flex;align-items:baseline;gap:.5em;flex-wrap:wrap}
+@media (prefers-reduced-motion:no-preference){
+  .tailor-item .art img {transition:transform .26s cubic-bezier(.16,.7,.35,1)}
+  .tailor-item .art-choice:hover .art img {transform:scale(1.045)}
+  .new-reading .tailor-hero {animation:reveal-reading .25s ease-out}
+}
+
+@media (max-height:625px),(max-width:980px) {
+ .tailor-filter .tabs {gap:1.2em}
+ .tailor-grid {grid-template-columns:repeat(auto-fill,minmax(clamp(76px,9.5vw,122px),1fr))}
+ .tailor-variants,.tailor-stats>small {display:none}
+ .tailor-label h2 {font-size:clamp(20px,2.2vw,35px)}
+ .tailor-hero.tailor-hero img {object-position:70% center}
+ .tailor-label .tailor-book {margin-top:.23em}
+ .tailor-index {gap:.75em;margin-bottom:.3em}
+ .tailor-gauge {width:22%}
+ .sheet .tailor-act button {font-size:.86em}
+ .tailor-batch {gap:.75em}
+ .tailor-batch .strong,.sheet .tailor-batch .minor {padding-inline:.88em}
+}
+@media(max-height:490px),(max-width:790px) {
+ #app .sheet:has(.tailor-body) {gap:6px;padding-block:5px}
+ .tailor-filter {grid-template-columns:minmax(0,1fr) 21% 24%;gap:.65em}
+ .tailor-filter .tabs {gap:.85em}
+ .tailor-filter .tabs button {gap:.29em;min-height:2.3em}
+ .tailor-filter .tabs button small {font-size:.8em}
+ .tailor-index {min-height:2.1em}
+ .tailor-index .go-shelves {min-height:2em;gap:.33em}
+ .tailor-gauge {display:none}
+ .tailor-preview.scroll.inspector {gap:6px}
+ .tailor-density button {width:2.62em;height:2.18em}
+ .tailor-item .art-choice>b {font-size:.81em}
+ .tailor-stats {gap:.6em}
+ .tailor-stats b {font-size:.9em}
+ .tailor-stats .segments {height:3px}
+ .tailor-filter .tabs button {font-size:.96em}
+ .tailor-label {left:5%;width:59%}
+ .tailor-label h2 {font-size:clamp(17px,2.45vw,25px)}
+ .tailor-label small,.tailor-state,.tailor-label .stars {font-size:.78em}
+ .tailor-label p,.tailor-state small {display:none}
+ .tailor-label .tailor-book {display:flex;font-size:.88em;padding:.4em .6em;min-height:2.4em}
+ .sheet .tailor-act button {min-height:2.95em;padding:.18em;letter-spacing:.005em}
+ .sheet .tailor-act button .icon {display:none}
+ .tailor-batch {gap:.8em;padding:3px 6px;min-height:2.9em}
+ .tailor-batch span small {display:none}
+ .tailor-batch .strong,.sheet .tailor-batch .minor {min-height:2.65em;font-size:.92em;padding:.36em .76em}
+ .sheet .tailor-filter :is(select,.search) {min-height:2.42em;height:2.42em}
+ .tailor-poster {min-height:8em}
+}
+@media (max-height:355px) and (orientation:landscape),(max-width:720px) and (orientation:landscape) {
+ .tailor-stats {display:none}
+ .tailor-filter .tabs {gap:.65em}
+ .tailor-filter .tabs button small {display:none}
+ .tailor-filter .search .icon {display:none}
+ .tailor-batch .strong,.sheet .tailor-batch .minor {font-size:.85em;padding-inline:.5em}
+ .tailor-batch {gap:.6em}
+ .tailor-index .meta {font-size:.81em}
+ .tailor-act {gap:.23em}
+ .sheet .tailor-act button {font-size:.84em}
+ .tailor-label {width:64%}
+ .tailor-state {font-size:.76em;bottom:5%}
+}
+@media (orientation:portrait) and (max-width:1000px),(max-width:560px) {
+ #app .sheet:has(.tailor-body) {gap:7px;padding:5px 0 6px}
+ .tailor-filter {grid-template-columns:minmax(0,.85fr) minmax(0,1fr);gap:7px}
+ .tailor-filter .tabs {grid-column:1/-1;justify-content:space-between;width:100%;gap:4px;border:none;padding:0}
+ .tailor-filter .tabs button {font-size:14px;flex:1;min-height:39px;gap:.42em;padding:0;white-space:nowrap}
+ .tailor-filter .tabs button small {display:inline}
+ .sheet .tailor-filter :is(select,.search) {height:40px;font-size:14px;min-width:0}
+ .tailor-filter .search input {font-size:16px}
+ .tailor-filter .search .icon {width:16px}
+ .tailor-filter .search kbd {display:none}
+ .tailor-body {display:flex;flex-direction:column-reverse;gap:8px}
+ .tailor-preview.scroll.inspector {flex:none;display:grid;grid-template-columns:1fr;gap:7px;max-height:42dvh;min-height:0;padding-right:0}
+ .tailor-preview:has(.tailor-none) {display:none}
+ .tailor-catalog {flex:1;gap:0}
+ .tailor-poster {min-height:clamp(118px,20dvh,270px)}
+ .tailor-label {left:5%;width:54%}
+ .tailor-label h2 {font-size:clamp(22px,3.1dvh,38px);margin:.1em 0}
+ .tailor-label p {display:none}
+ .tailor-label small {font-size:13px}
+ .tailor-label .stars,.tailor-state {font-size:12px}
+ .tailor-label .tailor-book {display:flex;font-size:13px;min-height:36px;padding:4px 10px;gap:7px;margin-top:4px}
+ .tailor-poster .art.tailor-hero {left:34%;right:0}
+ .tailor-stats {gap:1em}
+ .tailor-stats>span {gap:3px}
+ .tailor-stats b {font-size:14px}
+ .tailor-variants {display:none}
+ .tailor-act {gap:5px}
+ .sheet .tailor-act button {min-height:39px;font-size:13px;padding:4px;letter-spacing:0}
+ .tailor-act .icon {display:none}
+ .tailor-index {min-height:38px;gap:10px;margin-bottom:4px}
+ .tailor-index .go-shelves {font-size:14px;min-height:38px;gap:.36em}
+ .tailor-index .meta {font-size:12px}
+ .tailor-gauge {display:none}
+ .tailor-density button {height:35px;width:40px}
+ .tailor-density button svg {width:17px}
+ .tailor-grid {grid-template-columns:repeat(auto-fill,minmax(clamp(69px,19vw,115px),1fr));gap:5px}
+ .tailor-grid.dense {grid-template-columns:repeat(auto-fill,minmax(clamp(47px,13vw,78px),1fr));gap:4px}
+ .sheet .tailor-catalog .tailor-scroll {padding:3px 3px 4px;margin:0 -3px}
+ .tailor-item .art-choice>b {font-size:11px;min-height:2.8em;line-height:1.1;padding:3px 2px}
+ .tailor-item .tailor-face {aspect-ratio:1.1}
+ .tailor-face .stars,.tailor-grid.dense .tailor-face .stars {font-size:10px}
+ .tailor-tick {width:34px;height:34px}
+ .tailor-owned {font-size:11px}
+ .tailor-batch {display:grid;grid-template-columns:1fr auto 1fr;gap:5px;padding:0;background:none;min-height:0}
+ .tailor-batch span {font-size:13px}
+ .tailor-batch span small {display:none}
+ .tailor-batch .link {font-size:13px;min-height:32px;padding:0 4px}
+ .tailor-batch button[data-control=pick-missing] {grid-column:3;justify-self:end}
+ .tailor-batch .strong,.sheet .tailor-batch .minor {min-height:41px;font-size:13px;padding:6px;letter-spacing:.01em}
+ .tailor-batch .minor {grid-column:1/3}
+ .tailor-batch .strong {grid-column:3}
+ .tailor-batch:has([data-control=clear-picked]) {grid-template-columns:auto 1fr 1fr}
+ .tailor-batch:has([data-control=clear-picked]) .link {white-space:nowrap}
+}
+@media (max-height:740px) and (orientation:portrait) {
+ .tailor-filter .tabs button {min-height:34px}
+ .tailor-poster {min-height:clamp(104px,18dvh,138px)}
+ .tailor-label h2 {font-size:19px}
+ .tailor-label .stars,.tailor-state small,.tailor-stats {display:none}
+ .tailor-batch .strong,.sheet .tailor-batch .minor {min-height:37px}
+}
+@media(max-width:355px){
+ .tailor-filter .tabs button {font-size:12px}
+ .tailor-index .go-shelves .icon:last-child {display:none}
+ .tailor-index .meta,.tailor-batch span,.tailor-batch .link {font-size:11px}
+ .tailor-label {font-size:12px}
+ .tailor-grid {grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+
+.touch #app:has(.tailor-body) {height:100dvh;max-height:100dvh}
+#app .sheet-costumes:has(.tailor-body) {min-height:0}
+#app .tailor-scroll {min-height:0;flex:1 1 0}
+.tailor-catalog .tailor-scroll {container-name:shelf}
+.tailor-kin.scroll {scrollbar-width:none}
+.tailor-kin.scroll:hover {scrollbar-width:thin}
+.tailor-label h2 {text-wrap:balance}
+@media (min-width:1001px) {
+ .tailor-grid {grid-template-columns:repeat(auto-fill,minmax(clamp(95px,7.6vw,140px),1fr))}
+ .tailor-item .art-choice>b {font-size:.81em}
+ .tailor-item .tailor-face {aspect-ratio:1.22}
+ .tailor-grid.dense .tailor-face {aspect-ratio:1}
+}
+@media(max-height:490px) and (orientation:landscape){
+ .tailor-item .tailor-face {aspect-ratio:1.34}
+ .tailor-item .art-choice>b {font-size:.79em}
+ .tailor-grid {gap:5px}
+ .tailor-grid.dense .tailor-face {aspect-ratio:1}
+}
+@media(max-width:500px) and (min-height:741px) {
+ .tailor-stats>small {display:block;font-size:12px}
+ .tailor-stats {gap:.7em}
+ .tailor-poster {min-height:clamp(128px,18dvh,160px)}
+ .tailor-label h2 {font-size:clamp(20px,2.85dvh,28px)}
+ .tailor-item .tailor-face {aspect-ratio:1.23}
+ .tailor-grid.dense .tailor-face {aspect-ratio:1}
+}
+@media(max-width:365px) {
+ .tailor-batch button[data-control=pick-missing] {font-size:11.8px}
+ .tailor-batch {gap:2px}
+ .tailor-batch .strong,.sheet .tailor-batch .minor {padding-inline:2px}
+}
+
+.tailor-item .tailor-tick {max-width:45%;max-height:45%}
+.tailor-grid.dense .tailor-tick {width:min(45%,34px);height:min(45%,34px)}
+#app .sheet .tailor-grid.dense input[type=checkbox] {width:clamp(14px,1vw,18px);height:clamp(14px,1vw,18px)}
+@media(max-height:615px) and (orientation:portrait){
+ .touch .tailor-filter .tabs button {min-height:31px}
+ .tailor-poster {min-height:98px}
+ .tailor-grid:not(.dense) .tailor-item .tailor-face {aspect-ratio:1.42}
+ .tailor-index {min-height:34px}
+}

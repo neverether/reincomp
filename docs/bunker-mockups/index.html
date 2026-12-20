@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' file: data: blob:; media-src 'self' file: data: blob:; connect-src data: blob:; form-action 'none'; base-uri 'none'">
+  <title>Bunker · re[in]comp · Design study</title>
+  <link href="bunker.css" rel="stylesheet">
+  <link href="programs.css" rel="stylesheet">
+  <link href="visuals.css" rel="stylesheet">
+  <link href="mobile.css" rel="stylesheet">
+  <link href="costumes.css" rel="stylesheet">
+  <link href="archive.css" rel="stylesheet">
+  <link href="overview.css" rel="stylesheet">
+</head>
+<body>
+  <!-- Bunker's emblem, using the geometry in android/tools/bunker_icon.py.
+       Copyright (c) 2026 veritr1x. See ../../LICENSE (MIT). -->
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="emblem" viewBox="28 23 44 44">
+      <path fill="currentColor" d="M50 25 54.5 38h-9ZM50 57l4 4-4 4-4-4Z"/>
+      <path fill="none" stroke="currentColor" stroke-width="5.6" stroke-linejoin="round"
+            d="M46.5 49 33 60m20.5-11L67 60M50 38.5l7 7-7 7-7-7Z"/>
+    </symbol>
+  </svg>
+  <!-- Pad diagrams from Bunker web/templates/controller.html, © 2026 veritr1x, MIT. -->
+  <template id="xbox">
+    <svg viewBox="0 0 300 190" role="img" data-pad="xbox" aria-label="A controller with this topic&#39;s buttons lit">
+      <rect x="64" y="4" width="38" height="14" rx="6" class="idle" data-key="lt"/>
+      <rect x="198" y="4" width="38" height="14" rx="6" class="idle" data-key="rt"/>
+      <rect x="50" y="24" width="66" height="12" rx="6" class="idle" data-key="lb"/>
+      <rect x="184" y="24" width="66" height="12" rx="6" class="idle" data-key="rb"/>
+      <path class="idle" d="M70 42 H230 C262 42 276 76 282 120 C287 160 270 182 250 176 C232 170 222 148 200 148 H100 C78 148 68 170 50 176 C30 182 13 160 18 120 C24 76 38 42 70 42 Z"/>
+      <circle cx="150" cy="60" r="8" class="idle"/><path class="mark" d="M146 56 l8 8 M154 56 l-8 8"/>
+      <circle cx="84" cy="84" r="15" class="idle" data-key="stick"/><circle cx="84" cy="84" r="8" class="mark" data-invert="stick"/>
+      <path class="idle" data-key="dpad" d="M102.5 119.5 h9 v-9 h9 v9 h9 v9 h-9 v9 h-9 v-9 h-9 z"/>
+      <circle cx="184" cy="124" r="15" class="idle" data-key="aim"/><circle cx="184" cy="124" r="8" class="mark" data-invert="aim"/>
+      <circle cx="226" cy="69" r="8.5" class="idle" data-key="y"/><text x="226" y="72.4" class="glyph" data-invert="y">Y</text>
+      <circle cx="211" cy="84" r="8.5" class="idle" data-key="x"/><text x="211" y="87.4" class="glyph" data-invert="x">X</text>
+      <circle cx="241" cy="84" r="8.5" class="idle" data-key="b"/><text x="241" y="87.4" class="glyph" data-invert="b">B</text>
+      <circle cx="226" cy="99" r="8.5" class="idle" data-key="a"/><text x="226" y="102.4" class="glyph" data-invert="a">A</text>
+      <circle cx="136" cy="84" r="5" data-centre="left" class="idle" data-key="launcher"/>
+      <circle cx="164" cy="84" r="5" data-centre="right" class="idle" data-key="menu"/>
+    </svg>
+  </template>
+  <template id="playstation">
+    <svg viewBox="0 0 300 190" role="img" data-pad="playstation" aria-label="A controller with this topic&#39;s buttons lit">
+      <rect x="62" y="4" width="40" height="15" rx="7" class="idle" data-key="lt"/>
+      <rect x="198" y="4" width="40" height="15" rx="7" class="idle" data-key="rt"/>
+      <rect x="52" y="24" width="62" height="10" rx="5" class="idle" data-key="lb"/>
+      <rect x="186" y="24" width="62" height="10" rx="5" class="idle" data-key="rb"/>
+      <path class="idle" d="M66 40 H234 C254 40 266 58 274 96 C282 134 288 168 270 178 C252 186 238 160 226 142 H74 C62 160 48 186 30 178 C12 168 18 134 26 96 C34 58 46 40 66 40 Z"/>
+      <rect x="112" y="46" width="76" height="44" rx="8" class="surface idle"/>
+      <rect x="100" y="50" width="6" height="12" rx="3" data-centre="left" class="idle" data-key="menu"/>
+      <rect x="194" y="50" width="6" height="12" rx="3" data-centre="right" class="idle" data-key="launcher"/>
+      <path class="idle" d="M72 66 h12 v10 l-6 6 l-6 -6 z"/>
+      <path class="idle" d="M96 78 v12 h-10 l-6 -6 l6 -6 z"/>
+      <path class="idle" data-key="dpad" d="M72 102 h12 v-10 l-6 -6 l-6 6 z"/>
+      <path class="idle" data-key="dpad" d="M60 78 v12 h10 l6 -6 l-6 -6 z"/>
+      <circle cx="222" cy="69" r="8.5" class="idle" data-key="y"/><path class="mark" data-invert="y" d="M222 64.2 l4.6 7.8 h-9.2 z"/>
+      <circle cx="207" cy="84" r="8.5" class="idle" data-key="x"/><rect x="203.2" y="80.2" width="7.6" height="7.6" class="mark" data-invert="x"/>
+      <circle cx="237" cy="84" r="8.5" class="idle" data-key="b"/><circle cx="237" cy="84" r="4.3" class="mark" data-invert="b"/>
+      <circle cx="222" cy="99" r="8.5" class="idle" data-key="a"/><path class="mark" data-invert="a" d="M218.6 95.6 l6.8 6.8 M225.4 95.6 l-6.8 6.8"/>
+      <circle cx="118" cy="122" r="15" class="idle" data-key="stick"/><circle cx="118" cy="122" r="8" class="mark" data-invert="stick"/>
+      <circle cx="182" cy="122" r="15" class="idle" data-key="aim"/><circle cx="182" cy="122" r="8" class="mark" data-invert="aim"/>
+      <circle cx="150" cy="124" r="5" class="idle"/>
+    </svg>
+  </template>
+  <div id="app"></div>
+  <dialog id="overlay" aria-labelledby="dialogTitle"></dialog>
+  <output id="toast" aria-live="polite"></output>
+  <script src="catalog.js"></script>
+  <script src="growth.js"></script>
+  <script src="schedule.js"></script>
+  <script src="visuals.js"></script>
+  <script src="views.js"></script>
+  <script src="programs.js"></script>
+  <script src="mobile.js"></script>
+  <script src=".local/library.js"></script>
+  <script src=".local/models.js"></script>
+  <script src=".local/viewer-lib.js"></script>
+  <script src="archive-views.js"></script>
+  <script src="archive-refs.js"></script>
+  <script src="archive.js"></script>
+  <script src="bunker.js"></script>
+</body>
+</html>

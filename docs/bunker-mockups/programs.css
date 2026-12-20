@@ -1,0 +1,267 @@
+/* Pod Programs use the existing launcher palette, marks and type scale. */
+.stepper,.pod-picker,.sheet,.toolbar,.split,.stock,.compact,.command,.command>div,
+.record,.row-control,.datum,.tick,.scale,.slot,.timeline,.fraction {display:flex;align-items:center}
+.stepper {gap:1em;font:.85em var(--mono);color:var(--ink2);margin-left:1.5em}
+.stepper button {width:2.55em;height:2.55em}
+.stepper button:last-child .icon {width:1em}
+.pod-picker {display:grid;grid-template-columns:repeat(2,1fr);gap:.25em .8em}
+.pod-picker button {justify-content:flex-start;min-height:2.65em;padding:.45em .7em;border-bottom:1px solid var(--hair)}
+#overlay:has(.pod-picker) {width:min(45em,94vw)}
+#app:has(.sheet) {height:100vh;height:100dvh}
+.sheet {
+  align-items:stretch;flex-direction:column;min-height:0;gap:clamp(12px,3.3vh,50px);
+  padding-block:clamp(14px,3.5vh,50px);border-bottom:1px solid var(--rule);
+}
+.sheet .toolbar {gap:1em;justify-content:space-between;flex:none;min-height:2.8em}
+.sheet .toolbar>.search {max-width:31%}
+.sheet .toolbar>.tabs {min-width:0;overflow-x:auto;scrollbar-width:thin;padding:0 .25em 2px;border:0;gap:1.8em}
+.sheet .toolbar>.tick,.sheet .toolbar>.row-control {width:auto;flex:none;border-bottom:0}
+.sheet .toolbar>.row-control select {max-width:none}
+.sheet .toolbar>.tabs button {flex:none;border-bottom:1px solid var(--hair);padding-inline:.2em}
+.sheet .toolbar>.tabs button.active {border-bottom-color:var(--ink)}
+.sheet .tabs button {font-size:1em}
+.split {align-items:stretch;min-height:0;flex:1;gap:var(--gap)}
+.scroll {flex:1;min-width:0;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--rule) transparent;padding:.25em .6em .5em .24em}
+.scroll.inspector {flex:0 0 37%;border-left:1px solid var(--hair);padding-left:var(--gap)}
+.even .inspector {flex-basis:49%}
+.reverse .inspector {flex-basis:55%}
+.sheet .pane+.pane {margin-top:2.1em}
+.sheet .label {margin-bottom:1em}
+.pane h3 {font-size:1.48em;font-weight:500;margin:.86em 0 .58em;letter-spacing:.015em;line-height:1.25}
+.pane p {margin-top:1.15em;color:var(--sub)}
+.sheet .record,.sheet .row-control,.sheet .datum,.sheet .tick,.sheet .scale,.sheet .slot,.sheet .timeline {
+  min-height:clamp(40px,7vh,86px);padding:.42em .55em;width:100%;border-bottom:1px solid var(--hair);gap:1em;
+}
+.sheet .record {justify-content:flex-start;text-align:left;background:transparent;color:var(--ink)}
+.sheet .record.selected,.sheet .record.selected:hover {background:var(--ink);color:var(--paper)}
+.sheet .record.selected:hover {background:var(--ink2)}
+.sheet .record .icon:last-child {width:.96em;height:.96em;flex-shrink:0}
+.sheet .record:focus-visible {outline-offset:-2px}
+.sheet .record .desc {flex:1;min-width:0}
+.sheet .record b {font-weight:600}
+.sheet .record .desc small {display:block;margin-top:.18em;color:var(--sub);font-size:.87em}
+.sheet .meta,.sheet .score,.sheet .fraction,.sheet .total {font:normal .9em/1.3 var(--mono);letter-spacing:.055em;color:var(--sub)}
+.sheet .score {font-size:1.2em}
+.sheet .record.selected :is(.meta,small,.score,.fraction) {color:inherit}
+.sheet .fraction {gap:1em;white-space:nowrap;width:38%;justify-content:flex-end}
+.sheet .total {font-size:1.12em;color:var(--ink)}
+.sheet :is(.datum,.row-control) {justify-content:space-between}
+.sheet .datum span {color:var(--sub)}
+.sheet .datum b {font-weight:600;text-align:right}
+.sheet .tick,input[type="checkbox"] {cursor:pointer}
+.sheet input[type="checkbox"],dialog .tick input {margin:0;width:1.18em;height:1.18em;accent-color:var(--accent);flex:none}
+.sheet input[type=number],dialog input[type=number] {width:7.2em;min-width:0;padding:.44em .64em;background:var(--fill);font:1em var(--mono);border:1px solid var(--rule);text-align:right}
+.sheet select,dialog .row-control select {padding:.42em .64em;max-width:57%;width:auto;min-width:38%}
+.sheet .row-control,.sheet .tick {font-weight:500}
+.sheet .compact {flex-wrap:wrap;gap:.6em}
+.sheet .pane>.compact,.sheet .pane>.minor,.sheet .pane+.tick {margin-top:1.1em}
+.sheet .compact .row-control {width:auto;border:0;padding:0;min-height:0}
+.sheet .compact .row-control select {max-width:none}
+.sheet .minor,dialog .minor {border:1px solid var(--rule);padding:.55em 1.05em;min-height:2.55em;font-weight:500;letter-spacing:.018em}
+.sheet .command {justify-content:space-between;background:var(--fill);padding:.84em 1.2em;gap:1.2em;flex:none}
+.sheet .command>span {color:var(--ink2);font-size:.91em;max-width:55%}
+.sheet .command>div {gap:.8em;flex:none}
+.sheet .command .strong {font-weight:600;min-width:9em;letter-spacing:.045em;min-height:2.65em}
+.sheet .danger {color:var(--focus);border-color:currentColor}
+.stock {gap:.8em;padding-left:.66em}
+.sheet .stock .record {flex:1;min-height:clamp(30px,5.8vh,62px);padding-block:.2em}
+.sheet .inspector>.row-control+.pane {margin-top:.7em}
+.sheet .inspector .pane+.tick {margin-top:.42em}
+.sheet .timeline.days {min-height:2em}
+.sheet .stock input:checked+.record:not(.selected) {background:var(--hover)}
+.sheet .stock .record .desc {display:flex;align-items:center;justify-content:space-between;gap:.6em}
+.sheet .stock .record .desc small {font-family:var(--mono);margin:0;letter-spacing:.025em;white-space:nowrap}
+.sheet .stock .record>.meta {min-width:5em;text-align:right}
+.sheet progress {height:.48em;border:none;background:var(--hair);min-width:25px;flex:1}
+.sheet progress::-webkit-progress-bar {background:transparent}
+.sheet progress::-webkit-progress-value {background:var(--accent)}
+.sheet .selected progress {background:var(--paper)}
+.sheet .selected progress::-webkit-progress-value {background:var(--rule)}
+.sheet .scale b {width:4.2em;text-align:right;font-family:var(--mono)}
+.sheet .scale>span {width:5.3em;white-space:nowrap}
+.sheet .scale:last-of-type {margin-bottom:0}
+.sheet .inspector .scale {min-height:clamp(28px,7vh,78px)}
+.sheet-gift .pane:has(.record:nth-of-type(7)) .record {min-height:clamp(30px,5.75vh,62px);padding-block:.2em}
+.sheet .scale {gap:.6em}
+.sheet .timeline {display:grid;grid-template-columns:30% repeat(7,1fr);gap:0}
+.sheet .days {text-align:center;min-height:2.2em;font:.87em var(--mono);color:var(--sub)}
+.sheet .days b {font-weight:400}
+.track {height:.86em;background:var(--ink2);border-inline:3px solid var(--paper);position:relative}
+.track::before,.track::after {position:absolute;content:"";height:1.3em;width:2px;top:-.22em;background:var(--ink)}
+.track::before {left:-3px}
+.track::after {right:-3px}
+.period0 {grid-column:2/6}
+.period1 {grid-column:4/9;background:repeating-linear-gradient(-55deg,var(--ink2) 0 2px,transparent 2px 4px)}
+.period2 {grid-column:2/8}
+.period3 {grid-column:5/9;background:var(--rule)}
+.period4 {grid-column:3/7}
+.vertical-tabs {display:grid;margin:1em 0}
+.vertical-tabs button {justify-content:flex-start;padding:.85em 1em;border-bottom:1px solid var(--hair)}
+.sheet .slot .row-control {min-height:0;padding:0;border:0;flex:1}
+.sheet .slot .row-control select {width:62%;max-width:65%}
+.sheet .slot input {width:5em}
+dialog .row-control,dialog .tick {gap:1em;min-height:3.1em;border-bottom:1px solid var(--hair)}
+dialog .row-control {justify-content:space-between}
+dialog .sim {font:.83em/1.4 var(--mono);color:var(--sub)}
+@media (min-height:710px) {
+  .sheet:not(:has(.toolbar)) .split {margin-top:2vh}
+  .sheet-language .record,.sheet-mods .record,.sheet-users .record {min-height:9vh}
+
+}
+@media (max-width:1100px), (max-height:670px) {
+  .sheet {gap:1em;padding-block:1.25em}
+  .sheet .toolbar>.tabs {gap:1.2em}
+  .sheet .label {margin-bottom:.6em}
+  .sheet .pane+.pane {margin-top:1.35em}
+  .sheet .record,.sheet .row-control,.sheet .datum,.sheet .tick,.sheet .scale,.sheet .slot,.sheet .timeline {min-height:clamp(36px,8.35vh,56px);padding:.38em .43em;gap:.72em}
+  .sheet .timeline {gap:0}
+  .sheet .command {padding:.65em .9em}
+  .sheet .command>span {max-width:50%}
+  .sheet .minor {padding:.5em .82em}
+  .sheet .record .desc small {font-size:.86em}
+  .sheet .record .meta {font-size:.87em}
+  .sheet .scroll.inspector {flex-basis:39%}
+  .sheet .even .inspector {flex-basis:49%}
+  .sheet .reverse .inspector {flex-basis:55%}
+  .sheet .pane h3 {font-size:1.35em}
+  .sheet .compact {gap:.45em}
+  .sheet select,.sheet input[type=number] {padding:.38em .5em}
+  .sheet .toolbar>.search {max-width:27%}
+  .sheet .toolbar>.search input {font-size:.95em}
+  .sheet .stock .record .desc small {font-size:.78em}
+  .sheet .inspector .row-control select {font-size:.94em}
+}
+@media (max-width:850px), (max-height:480px) {
+  .sheet {gap:.7em;padding-block:.8em}
+  .sheet .toolbar>.tabs {gap:.94em}
+  .sheet .toolbar .tabs button {padding-block:.56em}
+  .sheet .toolbar>.search kbd,.sheet .stock .record .desc small,.sheet .stock .record .icon,.sheet .record .fraction progress {display:none}
+  .sheet .record,.sheet .row-control,.sheet .datum,.sheet .tick,.sheet .scale,.sheet .slot,.sheet .timeline {min-height:36px;padding:.35em .4em;gap:.52em}
+  .sheet .timeline {gap:0}
+  .sheet .pane .label {margin-bottom:.52em}
+  .sheet .command {padding:.5em .7em}
+  .sheet .command .strong {padding:.48em .92em;min-width:7em}
+  .sheet .pane h3 {font-size:1.16em}
+  .sheet .stock .record>.meta {min-width:0}
+  .stock {gap:.5em;padding-left:.24em}
+  .sheet .fraction {width:auto}
+  .sheet .pane+.pane {margin-top:.92em}
+  .sheet .minor {font-size:.94em}
+  .sheet .slot input {width:4em}
+  .sheet .record .desc small {font-size:.85em}
+  .sheet .toolbar {min-height:2em;gap:.8em}
+  .stepper {margin-left:.3em}
+  .sheet .timeline>span {font-size:.9em}
+}
+@media (max-width:760px) {
+  header:has(.programs) .utility span {display:none}
+  .sheet .toolbar {font-size:.92em}
+  .sheet .toolbar>.tabs {gap:.88em}
+  .sheet .toolbar>.search {max-width:25%}
+  .sheet .record .desc {overflow-wrap:anywhere}
+  .sheet .command {font-size:.92em;gap:.6em}
+  .sheet .command>span {max-width:46%}
+  .sheet .toolbar>.compact {flex-wrap:nowrap}
+  .sheet .toolbar>.compact .row-control {font-size:0}
+  .sheet .toolbar>.compact .row-control select {font-size:12px}
+}
+@media (min-width:621px) and (max-height:650px) {
+  .sheet {gap:9px;padding-block:11px}
+  .sheet .timeline,.sheet-story .record,.sheet-gift .record,.sheet-missions .record {min-height:clamp(29px,7.35vh,42px);padding-block:.25em}
+  .sheet-decks .record {padding-block:.15em}
+  .sheet-decks .record .desc small {margin-top:.06em}
+  .sheet-weapons .inspector :is(.tick,.row-control,.datum) {min-height:35px}
+  .sheet .pane h3 {margin:.6em 0 .42em}
+  .sheet .pane>.compact {margin-top:.7em}
+  .sheet-memoirs .vertical-tabs {margin:.5em 0}
+  .vertical-tabs button {padding-block:.56em}
+}
+@media (max-height:425px) {
+  .sheet {padding-block:4px;gap:5px}
+  .sheet-decks .record .desc small {display:none}
+  .sheet-memoirs .scroll:first-child select {max-width:76%;font-size:.94em}
+  .sheet .row-control,.sheet .tick,.sheet .scale,.sheet .slot,.sheet .record,.sheet .datum,.sheet .timeline {min-height:29px;padding-block:.24em}
+  .sheet .command {padding:.36em .72em}
+  .sheet .pane p,.sheet .pane h3 {margin-block:.55em}
+  .sheet .pane h3 {font-size:1.08em}
+  .sheet .record .desc small {font-size:.85em}
+}
+@media (max-width:620px), (orientation:portrait) and (max-width:820px) {
+  #app:has(.sheet) {height:auto}
+  .sheet .split {display:block}
+  .sheet .scroll.inspector {margin-top:1em;padding-left:.24em;border:none}
+  .sheet .toolbar,.sheet .command {flex-wrap:wrap}
+  .sheet .toolbar>.tabs,.sheet .toolbar>.search,.sheet .command>span {max-width:100%;width:100%}
+  .sheet .command>div {flex-wrap:wrap}
+  .sheet .record,.sheet .row-control,.sheet .datum,.sheet .tick {min-height:44px}
+  .sheet .toolbar>.tabs {gap:1.25em}
+  .sheet .command {position:sticky;bottom:0;background:var(--paper);border-top:1px solid var(--rule)}
+  .stepper {gap:.3em}
+  header:has(.programs) h1 {font-size:1em}
+  .sheet .record .desc small {max-width:88%}
+}
+
+/* The view picker and nested editor navigation. */
+.view-picker,.inner-back,.sample-links button,.mini-head,.segmented,.chipline,.sumline,
+.command .count,.hint-row,.inline-fields,.view-status {display:flex;align-items:center}
+.view-picker {font:.86em var(--mono);padding:.6em .8em;gap:.7em;border-left:1px solid var(--hair)}
+.view-picker .icon,.sample-links .icon {width:.94em}
+#overlay:has(.sample-index){width:min(47em,95vw)}
+.sample-index {display:grid;gap:1.1em;margin-top:1em}
+.sample-links {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:1em}
+.sample-index section .label {margin-bottom:.32em}
+.sample-links button {justify-content:space-between;min-height:2.65em;text-align:left;padding:.5em .68em;border-bottom:1px solid var(--hair)}
+.sheet .inner-back {font-weight:600;min-height:2.5em;padding:0 .65em}
+.sheet .inner-back .icon {width:1.2em}
+.sheet .inspector .selection h3 {margin-top:.5em}
+.sheet .chipline {gap:.55em;flex-wrap:wrap}
+.sheet .chipline button,.segmented button {font-size:.95em;padding:.45em .8em;border:1px solid var(--hair)}
+.segmented button+button {border-left:0}
+.sheet .sumline,.sheet .hint-row {justify-content:space-between;gap:1.1em}
+.sheet .sumline {margin-top:1.15em;color:var(--ink2);font-size:.91em;line-height:1.5}
+.sheet .sumline b {font:600 1.18em var(--mono);color:var(--ink)}
+.sheet .pane .note {font-size:.9em;color:var(--sub)}
+.sheet .signal {color:var(--focus)}
+.sheet textarea {resize:none;display:block;background:var(--fill);font:1em/1.42 var(--mono);color:inherit;border:1px solid var(--rule);padding:.65em .88em;width:100%;height:100%}
+.sheet .pane .gauge {display:block;width:100%;margin-block:.75em}
+.sheet .timeline button {justify-content:start;text-align:left}
+.sheet-mods .inspector .record,.sheet-language .record {padding-inline:.72em}
+.sheet-mods .inspector:has(.no-results) .record {min-height:clamp(30px,6.2vh,60px)}
+.controller.all-keys .pad .field {width:100%;gap:.3em;font-size:.96em}
+.controller.all-keys .pad .field select {width:42%}
+.controller.all-keys .pad {gap:1em}
+.all-keys .binding-rows {overflow-y:auto;max-height:47vh;padding:3px;scrollbar-width:thin;scrollbar-color:var(--rule) transparent}
+.all-keys .binding-rows button {min-height:clamp(32px,5.9vh,56px)}
+.controller .tabs {font-size:.95em;gap:.4em}
+.controller .tabs button {letter-spacing:.01em}
+.controller .pad #padTitle {text-align:center}
+@media(max-width:850px),(max-height:470px){
+  .controller .tabs {font-size:.9em;gap:.25em}
+  .controller.all-keys .pad .field {font-size:.9em}
+  .controller.all-keys .pad svg {max-height:34vh}
+  .sheet .inner-back {padding-inline:.25em}
+  .view-picker {margin-left:0}
+}
+@media(max-width:705px){
+  .controller .tabs {font-size:.82em}
+  .view-picker {gap:.2em;padding-inline:.45em}
+  .view-picker .icon {display:none}
+  .controller.all-keys .pad .field {font-size:.82em}
+}
+@media(max-width:620px){
+  footer:has(.view-picker){flex-wrap:wrap;padding-block:.5em}
+  .sample-links {grid-template-columns:1fr}
+}
+
+.controller.all-keys {--key-height:clamp(28px,5.18vh,62px)}
+.controller.all-keys .binding-rows {max-height:calc(11 * var(--key-height) + 6px)}
+.controller.all-keys .binding-rows button {min-height:var(--key-height)}
+.sheet-mods .pane:has(.no-results) {display:grid;grid-template-columns:1fr 1fr;column-gap:.5em}
+.sheet-mods .pane:has(.no-results) :is(h2,p){grid-column:1/-1}
+.sheet-mods .inspector:has(.no-results) .record {min-height:clamp(36px,8.1vh,65px);font-size:.96em}
+@media(max-height:480px){
+ .controller.all-keys .binding-rows {max-height:calc(8 * var(--key-height) + 6px)}
+}
+@media(max-height:400px){
+ .controller.all-keys .binding-rows {max-height:calc(6 * var(--key-height) + 6px)}
+}
