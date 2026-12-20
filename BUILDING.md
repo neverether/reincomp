@@ -104,38 +104,10 @@ also uses the native compiler and shares its object cache between releases.
 ### Game code for Windows on ARM (experimental)
 
 On Windows on ARM an x64 process can load ARM64EC code, so the translated game
-can run natively beside the emulated x64 Unity player. The pieces below build
-and link; nothing has been run on an ARM device yet, and the portable EXE is
-not packaged from them.
-
-Use llvm-mingw 20250826 or later (LLVM 21+): MinGW GCC and LLVM 18 cannot
-target ARM64EC. Its `arm64ec-w64-mingw32-g++` builds the host layer with
-`build/build.py --compile-only --embedded-player --cxx`, and
-`runtime-host.cpp` and the adapter with the same flags as the x64 player.
-
-```sh
-node recompiler/native/emit-ir.mjs <kit>/windows game.apk <native-tools> <ir> 12
-python recompiler/native/compile_ir.py --ir <ir> --clang <llvm-mingw>/bin/arm64ec-w64-mingw32-clang.exe --out <objects>
-python recompiler/native/link_ir.py --recipe <kit>/windows/link/runtime-link.json --host <host-build>/host \
-    --ir <ir> --objects <objects> --cxx <llvm-mingw>/bin/arm64ec-w64-mingw32-g++.exe \
-    --x64-builtins <chkstk.S.obj> --out <link>
-```
-
-`emit-ir.mjs` runs where the native tools do (Linux) and keeps the kit's shard
-plan, with the State-based poll options in place of the x86-64 TEB reads: about
-21 GB of IR for Global. `compile_ir.py` makes the 4,749 objects and
-`link_ir.py` links `GuestRuntime.dll`. lld does not apply `--wrap` to ARM64EC
-symbols and has no `--defsym`, so `link_ir.py` renames the wrapped symbols in
-the objects instead. The player methods, zlib and the Rust field interpreter
-stay x86-64 objects in the ARM64EC images and run emulated; they need
-`chkstk.S.obj` from llvm-mingw's `libclang_rt.builtins-x86_64.a`. Link
-`GameAssembly.dll` with `-lpthread` and llvm-mingw's
-`libclang_rt.builtins-aarch64.a` ahead of the field interpreter, whose own
-128-bit helpers would otherwise answer for the ARM64EC code. llvm-mingw has no
-`xinput9_1_0` import library: make one with its `dlltool` for `EngineCalls.dll`.
-
-Not done for this target: the liveness edge that `routeLiveness` patches into
-x86-64 shards (the original walkers run), and the post-link helper inliner.
+can be native ARM code beside the emulated x64 Unity player. With llvm-mingw
+the host layer and all shards compile and the player's DLLs link for ARM64EC;
+nothing has been run on an ARM device, and `build/portable.py` still builds
+x64 only. See [the Windows on ARM build steps](docs/windows-on-arm.md).
 
 ## Linux
 
