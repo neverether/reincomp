@@ -145,11 +145,13 @@ int CreatePrivateDirectory(const fs::path &path) {
   };
   static const SecurityApi api;
   if(!api.open||!api.query||!api.sid||!api.descriptor)return 95;
-  // Filesystems that ignore security descriptors cannot satisfy this contract.
   wchar_t volume[MAX_PATH];DWORD flags=0;
   if(!GetVolumePathNameW(path.parent_path().c_str(),volume,MAX_PATH)||
      !GetVolumeInformationW(volume,nullptr,0,nullptr,nullptr,&flags,nullptr,0))return DirectoryError(GetLastError());
-  if(!(flags&FILE_PERSISTENT_ACLS))return 95;
+  // exFAT and FAT32 keep no owner or ACL for anything stored on them, so a
+  // descriptor would be ignored. The person chose that volume for the whole
+  // install; refusing here left the game without its storage folders.
+  if(!(flags&FILE_PERSISTENT_ACLS))return CreateDirectoryW(path.c_str(),nullptr)?0:DirectoryError(GetLastError());
   struct Handle {HANDLE value=nullptr;~Handle(){if(value)CloseHandle(value);}} token;
   if(!api.open(GetCurrentProcess(),TOKEN_QUERY,&token.value))return DirectoryError(GetLastError());
   DWORD size=0;
