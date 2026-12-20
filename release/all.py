@@ -128,6 +128,8 @@ class Release:
             'CHROME': str(Path(self.machine['edge'])), 'CONTAINER': self.container,
         }
         for source in sorted(PIPELINE.iterdir()):
+            if not source.is_file():        # __pycache__ from running a script in place
+                continue
             text = source.read_text(encoding='utf-8')
             for key, value in values.items():
                 text = text.replace(f'@{key}@', value)
