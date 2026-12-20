@@ -16,7 +16,7 @@ enum Button : uint32_t {
 };
 enum Capability : uint32_t {
     Movement=1, Animation=2, Costume=4, Overlay=8, MeshSwap=16, Speed=32, Image=64,
-    HudLayout=128
+    HudLayout=128, Swap=256
 };
 enum class Drive : uint32_t { Stock, Move, Stop };
 // The game's own field HUD elements a program may hide or move: the Mama menu
@@ -25,10 +25,18 @@ enum class Drive : uint32_t { Stock, Move, Stop };
 enum HudElement : unsigned { MamaButton, AccessButton };
 constexpr unsigned hudElements = 2;
 enum class Placement : uint32_t { Stock, Hide, Offset };
+// Progress of the latest swap request, reported in Input.swapState.
+// Unknown: no playable actor in the master data for that id.
+enum class SwapState : uint32_t { Idle, Working, Done, Unknown, Failed };
+// Output.swap names a costume id, or with this bit an ActorId directly, for a
+// character the master data has as an actor but not as a costume.
+constexpr uint32_t swapActor = 0x80000000u;
 
 // The original layout. Players still run packs without "abi": 2 with it.
 namespace v1 {
 constexpr uint32_t version = 0x31484752u; // RGH1
+// An RGH1 guest is given only the first 144 bytes of Input.
+constexpr unsigned inputSize = 144;
 struct Widget {
     float x=0, y=0, width=220, height=52;
     uint32_t color=0x242620ef, button=0;
@@ -65,6 +73,10 @@ struct Hud {
 // A nonzero speed sets the actor's movement speed in meters per second while
 // it moves. Zero returns movement to the playing clip's own speed. hud is
 // indexed by HudElement.
+// A swap value that is nonzero and differs from the previous frame's asks to
+// play as the character of that costume id (EntityMCostume), or of swapActor
+// plus an ActorId, in place, keeping position and facing. Input.swap and
+// Input.swapState report the outcome.
 struct Output {
     uint32_t abi=version;
     Drive drive=Drive::Stock;
@@ -72,9 +84,10 @@ struct Output {
     uint32_t level=0, animation=0, costume=0, count=0;
     float speed=0;
     Hud hud[hudElements]{};
+    uint32_t swap=0;
     Widget widgets[maxWidgets]{};
 };
-static_assert(sizeof(Hud)==12 && sizeof(Widget)==108 && sizeof(Output)==924, "game-v2 layout");
+static_assert(sizeof(Hud)==12 && sizeof(Widget)==108 && sizeof(Output)==928, "game-v2 layout");
 } // namespace v2
 
 #ifdef REINCOMP_GAME_V1
@@ -94,9 +107,13 @@ struct Input {
     float pointerX=0, pointerY=0;
     uint32_t animation=0, costume=0, unavailable=0, maxLevel=0;
     char actor[64]{};
+    // RGH2 only: the latest swap request, as the guest sent it, and its progress.
+    // A request made while another is Working is refused and not queued.
+    uint32_t swap=0;
+    SwapState swapState=SwapState::Idle;
     bool chord(uint32_t mask) const {
         return (held & mask)==mask && (pressed & mask)!=0;
     }
 };
-static_assert(sizeof(Input)==144, "game input layout");
+static_assert(sizeof(Input)==152 && __builtin_offsetof(Input,swap)==v1::inputSize, "game input layout");
 } // namespace reincomp::game
