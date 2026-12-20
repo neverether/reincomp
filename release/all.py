@@ -3,8 +3,11 @@
 
     python release/all.py VERSION            run every stage that has not passed yet
     python release/all.py VERSION --list     show the stages and what each took
-    python release/all.py VERSION --redo STAGE [STAGE ...]   run these again, and all after them
+    python release/all.py VERSION --redo STAGE [STAGE ...]   run these again, and all that wait for them
     python release/all.py VERSION --only STAGE [STAGE ...]   run just these
+    python release/all.py VERSION --serial   one stage at a time
+
+Stages that do not depend on each other run side by side.
 
 VERSION must be launcher/VERSION of the commit being released; the Bunker version comes from
 bunker.lock.json. Everything a release makes goes into one folder on the release drive,
@@ -84,7 +87,7 @@ class Release:
             log.write(('\n$ ' + ' '.join(map(str, args)) + '\n').encode())
             log.flush()
             env = {**__import__('os').environ, 'PYTHONUTF8': '1', 'PYTHONIOENCODING': 'utf-8',
-                   'PYTHONDONTWRITEBYTECODE': '1'}
+                   'PYTHONDONTWRITEBYTECODE': '1', 'PYTHONUNBUFFERED': '1'}
             code = subprocess.run([str(a) for a in args], cwd=cwd, env=env, stdout=log, stderr=subprocess.STDOUT,
                                   stdin=subprocess.DEVNULL).returncode
         if code:
@@ -98,6 +101,7 @@ class Release:
     def linux(self, stage, script, *args):
         """A stage script inside the container."""
         command = ' '.join(['bash', f'{self.inside}/src/{script}', *args])
+        self.call(stage, ['docker', 'start', self.container])     # it may have been stopped since setup
         self.call(stage, ['docker', 'exec', self.container, 'bash', '-c', command])
 
     def powershell(self, stage, script, *args):
@@ -112,6 +116,7 @@ class Release:
             raise SystemExit('Commit or set aside the changes to tracked files first: the release is built from HEAD')
         for folder in (self.src, self.logs, self.state):
             folder.mkdir(parents=True, exist_ok=True)
+        self.call(stage, ['docker', 'start', self.container])
         values = {
             'VERSION': self.version, 'BUNKER': self.bunker, 'COMMIT': self.commit, 'RUN': self.name,
             'VERSION_RE': self.version.replace('.', r'\.'), 'BUNKER_RE': self.bunker.replace('.', r'\.'),
@@ -189,29 +194,97 @@ class Release:
                     '--publish-dir', self.out/'publish', cwd=self.checkout)
 
     def stages(self):
-        """Every stage in the order it runs. A stage needs all the stages before it."""
+        """Every stage: (name, what runs it, what it waits for).
+
+        A stage starts as soon as everything it waits for is there, so stages that do not depend
+        on each other run side by side. "stage@text" waits only until that stage's log shows
+        the text, for a stage that needs just the early part of another one's work.
+        """
+        linux, power = self.linux, self.powershell
         return [
-            ('setup', self.setup),
-            ('windows-global', self.windows_global),
-            ('linux-init', lambda s: self.linux(s, 'init230.sh')),
-            ('linux-server-global', lambda s: self.linux(s, 'qa-server.sh')),
-            ('linux-assembly-global', lambda s: self.linux(s, 'lassembly.sh')),
-            ('jp-host', lambda s: self.python(s, self.src/'jp-host.py')),
-            ('jp-native', self.jp_native),
-            ('linux-server-jp', lambda s: self.linux(s, 'qa-server-jp.sh')),
-            ('linux-assembly-jp', lambda s: self.linux(s, 'lassembly-jp.sh')),
-            ('linux-test-global', lambda s: self.linux(s, 'linux130b.sh')),
-            ('linux-test-jp', lambda s: self.linux(s, 'linux130jp.sh')),
-            ('windows-test-global', lambda s: self.powershell(s, 'qa-win.ps1', '-Region', 'global')),
-            ('windows-test-jp', lambda s: self.powershell(s, 'qa-win.ps1', '-Region', 'jp')),
-            ('tested', lambda s: self.desktop(s, 'tested', self.version, 'windows', 'linux')),
-            ('pack', lambda s: self.desktop(s, 'pack', self.version)),
-            ('jp-candidate', self.jp_candidate),
-            ('site', self.site),
-            ('offline', self.offline),
-            ('offline-test', self.offline_test),
-            ('jp-pages', self.jp_pages),
+            ('setup', self.setup, ()),
+            ('windows-global', self.windows_global, ('setup',)),
+            # The container's checkout is compared with the ABI the Global build generates first.
+            ('linux-init', lambda s: linux(s, 'init230.sh'), ('windows-global@Previous kit',)),
+            ('linux-server-global', lambda s: linux(s, 'qa-server.sh'), ('linux-init',)),
+            ('linux-assembly-global', lambda s: linux(s, 'lassembly.sh'), ('linux-init',)),
+            # The JP host build starts from the Global build's downloads and Go caches.
+            ('jp-host', lambda s: self.python(s, self.src/'jp-host.py'), ('windows-global@Native:',)),
+            ('jp-native', self.jp_native, ('jp-host', 'linux-init')),
+            ('linux-server-jp', lambda s: linux(s, 'qa-server-jp.sh'), ('linux-server-global',)),
+            ('linux-assembly-jp', lambda s: linux(s, 'lassembly-jp.sh'), ('linux-init',)),
+            ('linux-test-global', lambda s: linux(s, 'linux130b.sh'),
+             ('windows-global', 'linux-server-global', 'linux-assembly-global')),
+            ('linux-test-jp', lambda s: linux(s, 'linux130jp.sh'), ('jp-host', 'linux-server-jp', 'linux-assembly-jp')),
+            ('windows-test-global', lambda s: power(s, 'qa-win.ps1', '-Region', 'global'), ('windows-global',)),
+            ('windows-test-jp', lambda s: power(s, 'qa-win.ps1', '-Region', 'jp'), ('jp-native',)),
+            ('tested', lambda s: self.desktop(s, 'tested', self.version, 'windows', 'linux'),
+             ('windows-test-global', 'windows-test-jp', 'linux-test-global', 'linux-test-jp')),
+            ('pack', lambda s: self.desktop(s, 'pack', self.version), ('tested',)),
+            ('jp-candidate', self.jp_candidate, ('pack',)),
+            ('site', self.site, ('jp-candidate',)),
+            ('offline', self.offline, ('site',)),
+            ('offline-test', self.offline_test, ('offline',)),
+            ('jp-pages', self.jp_pages, ('offline-test',)),
         ]
+
+    def ready(self, need, running):
+        """Whether one thing a stage waits for is there."""
+        stage, _, text = need.partition('@')
+        if self.passed(stage):
+            return True
+        if not text or stage not in running:
+            return False
+        log = self.log_file(stage)
+        if not log.is_file():
+            return False
+        with log.open('rb') as f:
+            f.seek(running[stage])          # only what this attempt wrote
+            return text.encode() in f.read()
+
+    def run_all(self, serial=False):
+        """Run every stage that has not passed, side by side where they allow it. False if one failed."""
+        import threading
+        stages = self.stages()
+        waiting = [stage for stage in stages if not self.passed(stage[0])]
+        running, failed, finished = {}, {}, threading.Event()
+
+        def work(name, run):
+            start = time.monotonic()
+            try:
+                run(name)
+                (self.state/(name + '.json')).write_text(json.dumps(
+                    {'seconds': round(time.monotonic() - start, 1), 'finished': time.strftime('%Y-%m-%d %H:%M:%S')}))
+                print(time.strftime('%H:%M:%S'), f'passed   {name} ({time.monotonic() - start:.0f} s)', flush=True)
+            except BaseException as error:      # SystemExit carries the failed command's message
+                failed[name] = str(error)
+                print(time.strftime('%H:%M:%S'), f'FAILED   {name}', flush=True)
+            finally:
+                del running[name]
+                finished.set()
+
+        self.logs.mkdir(parents=True, exist_ok=True)
+        self.state.mkdir(parents=True, exist_ok=True)
+        while waiting or running:
+            if not failed:
+                for stage in list(waiting):
+                    name, run, needs = stage
+                    if (serial and running) or not all(self.ready(need, running) for need in needs):
+                        continue
+                    waiting.remove(stage)
+                    log = self.log_file(name)
+                    running[name] = log.stat().st_size if log.is_file() else 0
+                    print(time.strftime('%H:%M:%S'), f'started  {name}', flush=True)
+                    threading.Thread(target=work, args=(name, run), daemon=True).start()
+            if not running:
+                break                       # a failure, or stages that can never start
+            finished.wait(1)
+            finished.clear()
+        for name, message in failed.items():
+            print(f'\n{message}')
+        if waiting and not failed:
+            print('These stages wait for something that did not come:', ', '.join(stage[0] for stage in waiting))
+        return not failed and not waiting
 
     # -- bookkeeping ----------------------------------------------------------------------
     def passed(self, stage):
@@ -220,7 +293,7 @@ class Release:
 
     def report(self):
         total = 0
-        for stage, _ in self.stages():
+        for stage, *_ in self.stages():
             done = self.passed(stage)
             total += done['seconds'] if done else 0
             print(f'  {stage:24}', f'{done["seconds"]:7.0f} s' if done else '      -')
@@ -235,10 +308,11 @@ def main():
     parser.add_argument('--list', action='store_true')
     parser.add_argument('--redo', nargs='+', metavar='STAGE')
     parser.add_argument('--only', nargs='+', metavar='STAGE')
+    parser.add_argument('--serial', action='store_true', help='one stage at a time')
     a = parser.parse_args()
     release = Release(a.version, a.name, a.machine)
     stages = release.stages()
-    names = [name for name, _ in stages]
+    names = [stage[0] for stage in stages]
     for name in (a.redo or []) + (a.only or []):
         if name not in names:
             parser.error(f'no stage {name}; the stages are {", ".join(names)}')
@@ -246,26 +320,33 @@ def main():
         release.report()
         return
     if a.redo:
-        for name in names[min(names.index(n) for n in a.redo):]:
+        again = set(a.redo)
+        for name, _, needs in stages:       # and every stage that waits for one of them
+            if again & {need.partition('@')[0] for need in needs}:
+                again.add(name)
+        for name in again:
             (release.state/(name + '.json')).unlink(missing_ok=True)
     print(f'reincomp {release.version} on Bunker {release.bunker} from {release.commit[:12]} in {release.run}', flush=True)
-    for name, run in stages:
-        if a.only and name not in a.only:
-            continue
-        if not a.only and release.passed(name):
-            continue
-        print(time.strftime('%H:%M:%S'), name, flush=True)
+    begun = time.monotonic()
+    if a.only:
         release.logs.mkdir(parents=True, exist_ok=True)
-        start = time.monotonic()
-        run(name)
         release.state.mkdir(parents=True, exist_ok=True)
-        (release.state/(name + '.json')).write_text(json.dumps(
-            {'seconds': round(time.monotonic() - start, 1), 'finished': time.strftime('%Y-%m-%d %H:%M:%S')}))
-    print(time.strftime('%H:%M:%S'), 'every stage has passed' if not a.only else 'done')
+        for name, run, _ in stages:
+            if name in a.only:
+                print(time.strftime('%H:%M:%S'), name, flush=True)
+                start = time.monotonic()
+                run(name)
+                (release.state/(name + '.json')).write_text(json.dumps(
+                    {'seconds': round(time.monotonic() - start, 1), 'finished': time.strftime('%Y-%m-%d %H:%M:%S')}))
+        release.report()
+        return
+    ok = release.run_all(a.serial)
     release.report()
-    if not a.only:
-        print(f'Next: write the changelog section, commit it with the pins in {release.checkout}, then\n'
-              f'  python release/desktop.py publish {release.version} --files {release.out/"publish"}')
+    print(f'  this run took {(time.monotonic() - begun)/60:.1f} min by the clock')
+    if not ok:
+        raise SystemExit(1)
+    print(f'Every stage has passed. Next: write the changelog section, commit it with the pins in '
+          f'{release.checkout}, then\n  python release/desktop.py publish {release.version} --files {release.out/"publish"}')
 
 
 if __name__ == '__main__':

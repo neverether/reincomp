@@ -69,6 +69,9 @@ def find(hwnd,param):
    elif param and (program==exe or program.is_relative_to(root)):post(hwnd,0x10,0,0)
   close(handle)
  return True
+# -nosound leaves the Windows player with an open audio session: mute it for the whole test.
+quiet=subprocess.Popen(['pwsh','-NoProfile','-File',str(Path(__file__).with_name('mute-audio.ps1')),'-Root',str(slot)],
+                       stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=0x08000000)
 try:
  if not createProc(str(exe),C.create_unicode_buffer(args),None,None,False,0x08000000,None,str(slot),C.byref(si),C.byref(pi)):raise C.WinError(C.get_last_error())
  close(pi.hThread)
@@ -121,3 +124,4 @@ finally:
     print('Forced an isolated QA launcher to exit')
   close(pi.hProcess)
  closeDesk(desk)
+ quiet.kill()
