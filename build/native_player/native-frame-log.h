@@ -89,6 +89,7 @@ void desktop_header_tap(void *);
 }
 #include "desktop-pad.h"
 #include "desktop-focus.h"
+#include "desktop-automation.h"
 static void *bunkerApi(const char *name){
     return reinterpret_cast<void *>(GetProcAddress(GetModuleHandleW(L"GameAssembly.dll"),name));
 }
@@ -676,6 +677,7 @@ static void observePlayerFrame(){
         auto managed=reinterpret_cast<P>(invoke("il2cpp_string_new_utf16",path.c_str(),path.size()));
         screenshot(managed,1,1);
     }
+    desktop_automation::tick();
     static const bool navigate=std::getenv("REINCOMP_OPEN_SCREEN")!=nullptr;
     if(navigate)openRequestedScreen(actor?actor():0,id,log);
     if(now-window<std::chrono::seconds(5) || intervals.empty())return;
