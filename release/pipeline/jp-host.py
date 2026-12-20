@@ -13,13 +13,7 @@ data=json.loads((r/'machine.json').read_bytes())
 jpout=r/'japanese'
 work=jpout/'work-jp'
 work.mkdir(parents=True,exist_ok=True)
-old=r/'releases/@VERSION@/work'
-for name,sha in [pi.KIT,pi.NOTICES,ph.PROTOC]:
-    if not (work/name).exists():shutil.copy2(old/name,work/name)
-    assert pi.digest(work/name)==sha
-for name in ('go-mod-cache','go-build-cache','proto-tools'):
-    if not (work/name).exists():shutil.copytree(old/name,work/name)
-a=Namespace(**{key:Path(data[key]) for key in ('unity_player','llvm','cxx','go','node','edge')},apk=prior/'inputs/jp/game.apk',master=prior/'inputs/jp/20240405123139.bin.e',jobs=4)
+a=Namespace(**{key:Path(data[key]) for key in ('unity_player','llvm','cxx','go','node','edge')},apk=prior/'inputs/jp/game.apk',master=prior/'inputs/jp/20240405123139.bin.e',jobs=int(data.get('jobs',4)))
 assert game_regions.check_pair(a.apk,a.master)=='jp'
 abi=work/'generated/abi'
 generate(a.apk,a.unity_player,a.llvm,abi,None)

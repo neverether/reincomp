@@ -1,5 +1,6 @@
 """Build the project-owned components used by the portable Windows player."""
 from argparse import Namespace
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import io
 import hashlib
@@ -9,6 +10,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import threading
 from zipfile import ZipFile
 
 HERE = Path(__file__).resolve().parent
@@ -66,8 +68,10 @@ def build_go(bunker, work, go, game, region='global'):
     server = game.parent/'server/bunker-server.exe'
     server.parent.mkdir(parents=True, exist_ok=True)
     env_path = os.pathsep.join([str(protoc.parent),str(go.parent),os.environ['PATH']])
+    # Go's caches are safe to share between builds: REINCOMP_GO_CACHE keeps them across releases.
+    caches = Path(os.environ['REINCOMP_GO_CACHE']) if os.environ.get('REINCOMP_GO_CACHE') else work
     with environment(PATH=env_path, GOTOOLCHAIN='local', CGO_ENABLED='0', GOWORK='off',
-                     GOCACHE=work/'go-build-cache', GOMODCACHE=work/'go-mod-cache'):
+                     GOCACHE=caches/'go-build-cache', GOMODCACHE=caches/'go-mod-cache'):
         version = subprocess.check_output([go,'version'],text=True).strip()
         if version != 'go version go1.25.8 windows/amd64':
             raise ValueError('Expected Go 1.25.8 for Windows x64, found '+version)
@@ -100,34 +104,90 @@ def dependencies(windows, release):
                 shutil.copyfileobj(src,out)
 
 
+# The native step's builds do not depend on each other's outputs, so they run side by side.
+# Each output keeps the SOURCE_DATE_EPOCH it was released with: a thread's child processes
+# get that thread's environment instead of a change to os.environ, which all threads share.
+_thread = threading.local()
+
+
+class _ThreadEnvironment(subprocess.Popen):
+    def __init__(self, *args, **options):
+        if options.get('env') is None and getattr(_thread, 'env', None) is not None:
+            options['env'] = _thread.env
+        super().__init__(*args, **options)
+
+
+def _with_epoch(epoch, work):
+    def call():
+        _thread.env = {**os.environ, **({'SOURCE_DATE_EPOCH': epoch} if epoch else {})}
+        try:
+            work()
+        finally:
+            _thread.env = None
+    return call
+
+
 def build_native(a, work, bunker, release, abi):
     game = release/'game'
     host = work/'host-build'
     region = game_regions.check_pair(a.apk, a.master)
-    run(sys.executable,HERE/'build.py','--compile-only','--embedded-player','--apk',a.apk,'--cxx',a.cxx,'--out',host,'--jobs',a.jobs)
     flags = ['-std=c++17','-O2',*host_build.DEFINES,'-I'+str(host/'generated'),
              *['-I'+str(ROOT/p) for p in host_build.INCLUDES],'-Wa,-mbig-obj','-I'+str(abi),'-I'+str(NATIVE)]
     if region == 'jp':
         flags.append('-DREINCOMP_JP')
-    run(a.cxx,*flags,'-c',NATIVE/'runtime-host.cpp','-o',host/'host/runtime-host.o')
-    with environment(SOURCE_DATE_EPOCH='1795206585'):
+    original = release/'data/native/libil2cpp.so'
+    metadata = work/'global-metadata.dat'
+
+    def host_objects():
+        run(sys.executable,HERE/'build.py','--compile-only','--embedded-player','--apk',a.apk,'--cxx',a.cxx,'--out',host,'--jobs',a.jobs)
+
+    def runtime_host():
+        run(a.cxx,*flags,'-c',NATIVE/'runtime-host.cpp','-o',host/'host/runtime-host.o')
+
+    def engine_calls():
         run(a.cxx,*flags,'-shared','-static','-Wl,--image-base,0x387690000',NATIVE/'engine-calls.cpp',
             ROOT/'host/windows_shared_preferences.cpp','-lshlwapi','-lbcrypt','-ladvapi32','-lxinput9_1_0',
             '-ldinput8','-ldxguid','-lgdi32','-lhid','-o',game/'EngineCalls.dll')
-    with environment(SOURCE_DATE_EPOCH='1795206749'):
+
+    def fsr():
         compile_fsr(work,game,a.cxx,['-Wl,--image-base,0x1c6120000'],
                     'C__GitRepos_reincomp__fps_bench_windows_web_20261121_libvulkan_import.a')
-    with environment(SOURCE_DATE_EPOCH='1795227079'):
+
+    def resource_window():
         run(a.cxx,'-std=c++17','-O2','-static','-municode','-mwindows',NATIVE/'resource-window.cpp',
             ROOT/'host/bunker_view.cpp','-lole32','-luuid','-lcomdlg32','-lshell32','-o',game/'resource-window.exe')
-    with ZipFile(a.apk) as apk:
-        metadata = work/'global-metadata.dat'
-        metadata.write_bytes(apk.read('assets/bin/Data/Managed/Metadata/global-metadata.dat'))
-    run(release/'pods/python/python.exe','-I',NATIVE/'package_assets.py',a.apk,release,metadata,
-        *(['--jp'] if region == 'jp' else []))
-    original = release/'data/native/libil2cpp.so'
-    with environment(SOURCE_DATE_EPOCH='1795209980'):
+
+    def assets():
+        with ZipFile(a.apk) as apk:
+            metadata.write_bytes(apk.read('assets/bin/Data/Managed/Metadata/global-metadata.dat'))
+        run(release/'pods/python/python.exe','-I',NATIVE/'package_assets.py',a.apk,release,metadata,
+            *(['--jp'] if region == 'jp' else []))
+
+    def field_vm():
+        # compile_adapter runs the same command; built here first, it finds the library ready.
+        run('cargo', 'build', '--locked', '--release', '--manifest-path', ROOT/'host/field_vm/Cargo.toml',
+            '--target', 'x86_64-pc-windows-gnu', '--target-dir', work/'field-vm')
+
+    def adapter():
         compile_adapter(work,game,a.cxx,[*flags,'-DREINCOMP_VIEW_REVISION=1','-Wl,--image-base,0x2da8e0000'],original,bunker,abi)
+
+    game.mkdir(parents=True, exist_ok=True)
+    previous, subprocess.Popen = subprocess.Popen, _ThreadEnvironment
+    try:
+        with ThreadPoolExecutor(8) as pool:
+            start = lambda epoch, work: pool.submit(_with_epoch(epoch, work))
+            objects = start(None, host_objects)
+            first = [start('1795206749', fsr), start('1795227079', resource_window)]
+            needed = [start(None, assets), start('1795209980', field_vm)]
+            objects.result()        # the host build writes the generated headers these two include
+            after = [start(None, runtime_host), start('1795206585', engine_calls)]
+            for job in needed:
+                job.result()
+            after.append(start('1795209980', adapter))
+            for job in first + after:
+                job.result()
+    finally:
+        subprocess.Popen = previous
 
 
 def prepare_site(a, work, windows, bunker, release, verify=True):

@@ -1,5 +1,6 @@
 """Fetch and verify public build dependencies for the Global Windows release."""
 import hashlib
+import os
 import json
 import re
 from pathlib import Path
@@ -30,6 +31,12 @@ def download(folder, item, base_url=RELEASE):
     path = folder/name
     if path.is_file() and digest(path) == expected:
         return path
+    # A release machine keeps its downloads between builds (REINCOMP_DOWNLOADS): the checksum
+    # decides whether a kept file is used, exactly as for a fresh download.
+    kept = Path(os.environ['REINCOMP_DOWNLOADS'])/name if os.environ.get('REINCOMP_DOWNLOADS') else None
+    if kept and kept.is_file() and digest(kept) == expected:
+        shutil.copyfile(kept, path)
+        return path
     pending = path.with_suffix('.partial')
     req = urllib.request.Request(base_url+name, headers={'User-Agent':'reincomp-source-build'})
     print(f'Fetching {name}', flush=True)
@@ -38,6 +45,11 @@ def download(folder, item, base_url=RELEASE):
     if digest(pending) != expected:
         raise ValueError(f'Checksum mismatch for {name}')
     pending.replace(path)
+    if kept:
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        copy = kept.with_name(f'{kept.name}.{os.getpid()}.partial')
+        shutil.copyfile(path, copy)
+        copy.replace(kept)
     return path
 
 

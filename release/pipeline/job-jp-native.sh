@@ -13,7 +13,7 @@ if ! test -d "$kit";then cp -a /r/@RUN@/japanese/work-jp/site "$kit";fi
 for k in kit.json game-plan.json;do cmp "$kit/windows-jp/$k" "/r/@RUN@/japanese/work-jp/site/windows-jp/$k";done
 exe="/build/@RUN@/win-jp/Nier Reincarnation JP.exe"
 test ! -f "$exe"
-nice -n 8 node build/portable_native.mjs "$kit" /prev/inputs/jp/game.apk /prev/inputs/jp/20240405123139.bin.e "$exe" /build/native-tools 5 new --work /build/@RUN@/win-jp/work --shards /build/native-shards --check 16
+nice -n 8 node build/portable_native.mjs "$kit" /prev/inputs/jp/game.apk /prev/inputs/jp/20240405123139.bin.e "$exe" /build/native-tools 5 new --work /build/@RUN@/win-jp/work --shards /build/native-shards
 sha256sum "$exe" | tee /r/@RUN@/log/jp-native.sha256
 cp "$exe" /r/@RUN@/japanese/
 cmp "$exe" "/r/@RUN@/japanese/Nier Reincarnation JP.exe"

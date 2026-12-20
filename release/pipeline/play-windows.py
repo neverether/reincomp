@@ -44,10 +44,10 @@ def answer_prompts():
  if 'message' in names and 'title_text' in names and 'button_text' in names:
   said=[line for line in found.splitlines() if ' message:' in line][:1]
   ok,result=hook.run('tap','parts_button_positive_large',timeout=5)
-  print('Prompt',said,'->',result[:60],flush=True)
+  print(time.strftime('%H:%M:%S'),'Prompt',said,'->',result[:60],flush=True)
  elif 'date_text' in names and 'awaken_rank_text' in names:
   ok,result=hook.run('call',LOGIN_BONUS,'Skip',timeout=5)
-  print('Prompt login bonus -> Skip',result[:40],flush=True)
+  print(time.strftime('%H:%M:%S'),'Prompt login bonus -> Skip',result[:40],flush=True)
 class SI(C.Structure):
  _fields_=[('cb',W.DWORD),('lpReserved',W.LPWSTR),('lpDesktop',W.LPWSTR),('lpTitle',W.LPWSTR),
  ('dwX',W.DWORD),('dwY',W.DWORD),('dwXSize',W.DWORD),('dwYSize',W.DWORD),('dwXCountChars',W.DWORD),('dwYCountChars',W.DWORD),
@@ -101,7 +101,7 @@ try:
  if route=='Portal':target=root/'game/bridge-native.png'
  start=time.monotonic()
  begin=time.time()-2
- print('Isolated launcher',pi.pid,flush=True)
+ print(time.strftime('%H:%M:%S'),'Isolated launcher',pi.pid,flush=True)
  arrived=False
  while time.monotonic()-start<510:
   if wait(pi.hProcess,1000)==0:break

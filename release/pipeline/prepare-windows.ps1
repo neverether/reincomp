@@ -41,6 +41,17 @@ $port=if($jp){39290}else{38690}
 [IO.File]::WriteAllText("$data/launcher.json",(@{updates=$false;autoInstall=$false;newDesign=$true;theme='dark';assetPort=$port}|ConvertTo-Json))
 python -B "$PSScriptRoot/restore-win.py" $Region $slot
 if($LASTEXITCODE){throw "Could not restore isolated checkpoint"}
+# The game data a first start downloads and converts is kept on the release drive, so a test
+# starts with it in place. Delete cache/test-data to test the first-start downloads again.
+$kept="$R/../cache/test-data/$Region"
+if(Test-Path "$kept/octo"){
+ foreach($pair in @(@("$kept/octo","$data/storage/files/octo"),@("$kept/desktop-bundles-v2","$data/desktop-bundles-v2"))){
+  robocopy $pair[0] $pair[1] /E /MT:16 /NFL /NDL /NJH /NJS /NP |Out-Null
+  if($LASTEXITCODE -ge 8){throw "Could not copy the kept game data"}
+ }
+ $global:LASTEXITCODE=0
+ "Started from the kept game data in $kept"
+}
 [IO.File]::WriteAllText("$slot/source.sha256",$SHA)
 "Prepared $Region game in $slot"
 Get-ChildItem $slot -File -Filter 'Nier*'|ForEach-Object{"$($_.Name) $($_.Length)"}

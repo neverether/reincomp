@@ -87,7 +87,10 @@ class Release:
             log.write(('\n$ ' + ' '.join(map(str, args)) + '\n').encode())
             log.flush()
             env = {**__import__('os').environ, 'PYTHONUTF8': '1', 'PYTHONIOENCODING': 'utf-8',
-                   'PYTHONDONTWRITEBYTECODE': '1', 'PYTHONUNBUFFERED': '1'}
+                   'PYTHONDONTWRITEBYTECODE': '1', 'PYTHONUNBUFFERED': '1',
+                   # Downloads and Go's caches are kept on the release drive between releases.
+                   'REINCOMP_DOWNLOADS': str(self.drive/'cache/downloads'),
+                   'REINCOMP_GO_CACHE': str(self.drive/'cache/go')}
             code = subprocess.run([str(a) for a in args], cwd=cwd, env=env, stdout=log, stderr=subprocess.STDOUT,
                                   stdin=subprocess.DEVNULL).returncode
         if code:
@@ -208,8 +211,7 @@ class Release:
             ('linux-init', lambda s: linux(s, 'init230.sh'), ('windows-global@Previous kit',)),
             ('linux-server-global', lambda s: linux(s, 'qa-server.sh'), ('linux-init',)),
             ('linux-assembly-global', lambda s: linux(s, 'lassembly.sh'), ('linux-init',)),
-            # The JP host build starts from the Global build's downloads and Go caches.
-            ('jp-host', lambda s: self.python(s, self.src/'jp-host.py'), ('windows-global@Native:',)),
+            ('jp-host', lambda s: self.python(s, self.src/'jp-host.py'), ('setup',)),
             ('jp-native', self.jp_native, ('jp-host', 'linux-init')),
             ('linux-server-jp', lambda s: linux(s, 'qa-server-jp.sh'), ('linux-server-global',)),
             ('linux-assembly-jp', lambda s: linux(s, 'lassembly-jp.sh'), ('linux-init',)),
@@ -218,12 +220,17 @@ class Release:
             ('linux-test-jp', lambda s: linux(s, 'linux130jp.sh'), ('jp-host', 'linux-server-jp', 'linux-assembly-jp')),
             ('windows-test-global', lambda s: power(s, 'qa-win.ps1', '-Region', 'global'), ('windows-global',)),
             ('windows-test-jp', lambda s: power(s, 'qa-win.ps1', '-Region', 'jp'), ('jp-native',)),
+            # The Japanese EXE is built once more with 16 shards and the link compared against the
+            # browser tools. It runs beside the game tests, which do not wait for it.
+            ('jp-native-check', lambda s: linux(s, 'job-jp-native-check.sh'), ('jp-native',)),
+            # Packing and the files built from it wait for the Global tests only, so they overlap
+            # with the Japanese Windows test. The release is ready only when every stage has passed.
             ('tested', lambda s: self.desktop(s, 'tested', self.version, 'windows', 'linux'),
-             ('windows-test-global', 'windows-test-jp', 'linux-test-global', 'linux-test-jp')),
+             ('windows-test-global', 'linux-test-global')),
             ('pack', lambda s: self.desktop(s, 'pack', self.version), ('tested',)),
-            ('jp-candidate', self.jp_candidate, ('pack',)),
+            ('jp-candidate', self.jp_candidate, ('pack', 'jp-native', 'linux-test-jp')),
             ('site', self.site, ('jp-candidate',)),
-            ('offline', self.offline, ('site',)),
+            ('offline', self.offline, ('site',)),          # the builders carry the site
             ('offline-test', self.offline_test, ('offline',)),
             ('jp-pages', self.jp_pages, ('offline-test',)),
         ]
