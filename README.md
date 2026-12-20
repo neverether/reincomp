@@ -18,6 +18,8 @@ You'll need your own **original 3.7.1 ARM64 APK**, its matching master data and 
    <a name="play-the-tar-on-linux"></a>**[Linux](docs/linux-web-builder.md)** — Extract the TAR and run `./Play.sh` in the extracted folder. The first launch downloads and verifies the runtime.
 3. In Bunker, choose your Android resource dump and select **Deploy**. After setup, you can play offline.
 
+Some antivirus programs flag the Windows EXE as a trojan. This is a false positive that is common for unsigned Go programs.
+
 Keep Global and Japanese builds in separate folders. Each has its own saves and settings.
 
 <a name="controls"></a>
