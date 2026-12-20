@@ -181,7 +181,8 @@ const words={
   'size.kb':{{ t('launcher.size.kb',n='__N__')|tojson }},
   'size.mb':{{ t('launcher.size.mb',n='__N__')|tojson }},
   'menu.display':{{ t('launcher.menu.display',mode='__MODE__')|tojson }},
-  'main.update_available':'re[in]comp __VERSION__ is available.'
+  'main.update_available':'re[in]comp __VERSION__ is available.',
+  'update.installing':'Installing the update…'
 };
 const number=new Intl.NumberFormat(document.documentElement.lang||'en',{maximumFractionDigits:1});
 // Bunker supplies the same document on desktop and mobile. It receives no
@@ -193,6 +194,8 @@ let overview=el('overview');
 const design=el('new-design');
 const hostButtons=new Map([['files','choose'],['options','more'],['server','server-ports'],['deploy','deploy']]);
 const programs=new Map([['programs','/'],['archive','/bunker/archive']]);
+const updateButtons=new Map([['update-install','install-update'],['update-builder','update-builder'],
+  ['update-notes','release-notes'],['update-later','later'],['update-skip','skip']]);
 for(const page of ['users','items','story','patcher','missions','decks','costumes','weapons','display','backups'])programs.set(page,'/'+page);
 let filesReady=false,serviceBusy=false,requestingStop=false;
 let revision='', pending, loaded=false, previousStatus='', refreshOnReturn=false;
@@ -205,7 +208,8 @@ function syncOverview(target=overview){
     dark:document.documentElement.dataset.theme==='dark',canPlay:!el('deploy').disabled,
     canChoose:!el('choose').hidden&&!el('choose').disabled,canEdit,canArchive:canEdit,
     files:el('files').textContent,server:el('server').textContent,save:el('save').textContent,
-    index:el('archive-index').textContent,notice:notification.hidden?'':el('message').textContent
+    index:el('archive-index').textContent,notice:notification.hidden?'':el('message').textContent,
+    update:overviewUpdate()
   };
   const key=JSON.stringify(status);
   if(target===overview){
@@ -213,6 +217,26 @@ function syncOverview(target=overview){
     previousStatus=key;
   }
   target.contentWindow.postMessage({type:'bunker-status',status},'*');
+}
+// A Bunker overview that answers ready with updates:true shows the update
+// offer and the install progress itself. Older ones keep the dialog below.
+function overviewUpdates(){return loaded&&!overview.hidden&&overview.dataset.updates==='1'}
+let offer=null, updating=null;
+function offerShown(){return !!offer&&!postponed&&settings?.skipped!==latest}
+function overviewUpdate(){
+  if(updating)return {title:updating.message||words['update.installing'],progress:updating.progress,working:true};
+  // available keeps the overview's Update icon while Later has put the offer away.
+  if(!offer||settings?.skipped===latest)return null;
+  if(postponed)return {available:true};
+  return {available:true,title:offer.title,detail:offer.detail,actions:{
+    install:offer.portable?el('install-update').textContent:'',builder:offer.portable?'':el('update-builder').textContent,
+    notes:el('release-notes').textContent.replace(/\s*›$/,''),later:el('later').textContent,skip:el('skip').textContent}};
+}
+// Show the offer where the player looks: in the overview when it can, else
+// in the original dialog.
+function presentOffer(){
+  if(!offerShown()||overviewUpdates()){if(release.open)release.close();syncOverview();return}
+  if(!release.open)release.showModal();
 }
 function cancelPending(){
   if(!pending)return;
@@ -228,7 +252,9 @@ function resetOverview(){
   overview.hidden=true;
   terminal.hidden=false;
   overview.removeAttribute('srcdoc');
+  delete overview.dataset.updates;
   reveal();
+  presentOffer();
 }
 function present(){
   const next=pending.frame;
@@ -251,10 +277,12 @@ function present(){
   overview.hidden=false;
   reveal();
   syncOverview();
+  presentOffer();
 }
 async function showOverview(s){
   filesReady=s.ready;
-  const home=design&&settings?.newDesign&&!s.updating&&!settings.serverHost;
+  const home=design&&settings?.newDesign&&(!s.updating||overviewUpdates())&&!settings.serverHost;
+  if(loaded&&home&&s.updating)return;
   // The server intentionally omits the overview while it shuts down. Keep
   // the current frame and disable its actions until a fresh state arrives.
   if(loaded&&home&&s.ready&&s.services&&s.busy)return;
@@ -330,6 +358,7 @@ window.addEventListener('message',e=>{
   const name=e.data.action;
   if(pending?.frame&&e.source===pending.frame.contentWindow){
     if(name==='ready'){
+      pending.frame.dataset.updates=e.data.updates===true?'1':'';
       syncOverview(pending.frame);
       if(!e.data.waitForStatus)present();
     }else if(name==='painted')present();
@@ -338,6 +367,14 @@ window.addEventListener('message',e=>{
   if(e.source!==overview.contentWindow)return;
   if(!loaded||overview.hidden||document.querySelector('dialog[open]'))return;
   if(name==='dismiss-notice')dismissNotice();
+  else if(name==='update-show'){
+    // The overview's Update icon: the offer Later put away, back again.
+    if(offer&&!updating&&settings?.skipped!==latest){postponed=false;presentOffer()}
+  }
+  else if(updateButtons.has(name)){
+    const button=el(updateButtons.get(name));
+    if(offerShown()&&!updating&&!button.hidden&&!button.disabled)button.click();
+  }
   else if(programs.has(name))openProgram(programs.get(name));
   else if(hostButtons.has(name)){
     const button=el(hostButtons.get(name));
@@ -433,10 +470,13 @@ async function readState(){
     lastPaint=key;
   }
   fastPoll=s.busy||s.updating||(s.services&&!s.running)||(s.deployed&&!inGame);
+  const percent=s.updating&&s.message.match(/(\d+)%/);
+  const nextUpdating=s.updating?{message:s.message,progress:percent?Number(percent[1]):null}:null;
+  if(JSON.stringify(nextUpdating)!==JSON.stringify(updating)){updating=nextUpdating;if(updating)offer=null;syncOverview()}
   if(s.updating){pendingAuto=false;release.close()}
   if(pendingAuto&&!activeSession&&!el('install-update').disabled){
     pendingAuto=false;
-    if(!s.message.startsWith('Update failed:')){release.close();act('install-update')}
+    if(!s.message.startsWith('Update failed:')){release.close();offer=null;act('install-update')}
   }
   showOverview(s);
   reportConflict(blocked);
@@ -669,7 +709,7 @@ if(design)design.onclick=async()=>{
 };
 el('display-theme').onclick=()=>{closeOptions();el('theme-dialog').showModal()};
 for(const b of document.querySelectorAll('[data-theme-choice]'))b.onclick=()=>{el('theme-dialog').close();syncTheme({choice:b.dataset.themeChoice}).catch(e=>detail(e.message))};
-el('updates').onclick=async()=>{closeOptions();try{await prefs({updates:!settings.updates});if(settings.updates)await checkUpdate(false);else {release.close();update()}}catch(e){detail(e.message)}};
+el('updates').onclick=async()=>{closeOptions();try{await prefs({updates:!settings.updates});if(settings.updates)await checkUpdate(false);else {offer=null;presentOffer();update()}}catch(e){detail(e.message)}};
 async function checkUpdate(manual,startup=false){
   const controller=new AbortController();
   const waiting=startup&&!inGame;
@@ -680,7 +720,7 @@ async function checkUpdate(manual,startup=false){
     const {version,current,available,portable}=await r.json();
     if(!manual&&!settings.updates)return;
     if(!available){
-      pendingAuto=false;release.close();if(manual)notice(words['menu.check_updates'],'re[in]comp '+current+' is up to date.');return;
+      pendingAuto=false;offer=null;presentOffer();if(manual)notice(words['menu.check_updates'],'re[in]comp '+current+' is up to date.');return;
     }
     latest=version;
     el('install-update').hidden=!portable;
@@ -691,8 +731,9 @@ async function checkUpdate(manual,startup=false){
     const tag='v'+encodeURIComponent(version);
     el('release-notes').href='https://github.com/veritr1x/reincomp/releases/tag/'+tag;
     el('update-builder').href={% if linux %}'https://veritr1x.github.io/bunker/'{% else %}'https://github.com/veritr1x/reincomp/blob/'+tag+'/BUILDING.md#build-the-portable-exe'{% endif %};
-    if(postponed||settings.skipped===latest){pendingAuto=false;release.close();return}
-    if(!release.open)release.showModal();
+    offer={title:el('release-message').textContent,detail:el('installed-version').textContent,portable};
+    if(postponed||settings.skipped===latest){pendingAuto=false;presentOffer();return}
+    presentOffer();
     pendingAuto=portable&&!manual&&settings.autoInstall;
     if(pendingAuto)update();
   }catch(e){if(manual)notice(words['menu.check_updates'],e.message)}
@@ -704,14 +745,14 @@ el('check-updates').onclick=()=>{closeOptions();checkUpdate(true)};
 el('install-update').onclick=()=>{
   pendingAuto=false;
   if(activeSession&&!confirm(inGame?'Close the game, stop Lunar Tear, and install the update?':'Stop Lunar Tear and install the update?'))return;
-  release.close();
+  release.close();offer=null;syncOverview();
   act('install-update',activeSession?'install-update?stop=1':'install-update');
 };
 el('auto-install').onclick=async()=>{try{await prefs({autoInstall:!settings.autoInstall})}catch(error){detail(error.message)}};
-el('later').onclick=()=>{pendingAuto=false;postponed=true;release.close();update()};
+el('later').onclick=()=>{pendingAuto=false;postponed=true;presentOffer();update()};
 release.addEventListener('cancel',()=>{pendingAuto=false;postponed=true});
 release.onclick=e=>{if(e.target===release)el('later').click()};
-el('skip').onclick=async()=>{pendingAuto=false;try{await prefs({skipped:latest});release.close();update()}catch(e){notice(words['menu.check_updates'],e.message)}};
+el('skip').onclick=async()=>{pendingAuto=false;try{await prefs({skipped:latest});presentOffer();update()}catch(e){notice(words['menu.check_updates'],e.message)}};
 const initialPreferences=syncTheme().then(()=>{if(settings.updates)checkUpdate(false,true)}).catch(e=>{reveal();detail(e.message)});
 update();
 </script>

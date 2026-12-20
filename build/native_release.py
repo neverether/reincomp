@@ -745,6 +745,12 @@ def overview_overlay(source, work):
     if 'restTimer' not in (home/'home.js').read_text(encoding='utf-8'):
         overlay.update(patched_sources([home/'home.html', home/'home.js', home/'home.css'],
                                        NATIVE/'bunker-overview.patch', scratch))
+    # Bunker releases before the overview's own update banner. The launcher
+    # falls back to its dialog for a page that does not announce it.
+    if "send('update-'" not in (home/'home.js').read_text(encoding='utf-8'):
+        pages = [overlay.get(home/name, home/name) for name in ('home.html', 'home.js', 'home.css', 'page.go')]
+        updated = patched_sources(pages, NATIVE/'overview-updates.patch', scratch/'updates')
+        overlay.update({home/page.name: target for page, target in updated.items()})
     catalog = home/'catalog.go'
     code = catalog.read_text(encoding='utf-8')
     if 'missingCatalogue(data, tools)' not in code:

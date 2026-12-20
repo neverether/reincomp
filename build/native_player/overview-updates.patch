@@ -1,0 +1,195 @@
+diff --git a/home.css b/home.css
+--- a/home.css
++++ b/home.css
+@@ -89,8 +89,9 @@ header button {font-weight:600; font-size:.98em; min-height:44px; justify-conten
+ .arrow {transform:rotate(135deg);margin-top:-.25em;margin-right:0;transition:transform .18s}
+ #system[aria-expanded=true] .arrow {transform:translateY(.2em) rotate(-45deg)}
+ .notice-anchor {position:relative; height:0; flex:none; z-index:4}
++.notice-stack {position:absolute; top:12px; right:0; width:min(100%,31em); display:grid; gap:8px}
+ #notification {
+-  position:absolute; top:12px; right:0; width:min(100%,31em); max-height:35vh; max-height:35dvh;
++  max-height:35vh; max-height:35dvh;
+   display:flex; align-items:flex-start; gap:.7em; padding-left:.85em;
+   background:var(--surface); border:1px solid var(--line); border-left:3px solid var(--gold);
+   box-shadow:0 8px 28px #0003,0 2px 5px #0001; font:500 clamp(14px,.92em,19px)/1.45 var(--sans)
+@@ -101,6 +102,27 @@ header button {font-weight:600; font-size:.98em; min-height:44px; justify-conten
+   overflow-wrap:anywhere; white-space:pre-line; -webkit-user-select:text; user-select:text
+ }
+ #dismiss-notice {min-width:44px; min-height:46px; justify-content:center; color:var(--hint)}
++#update {
++  display:flex; align-items:flex-start; gap:.55em; padding:.1em .7em .6em;
++  background:var(--surface); border:1px solid var(--line); border-left:3px solid var(--green);
++  box-shadow:0 8px 28px #0003,0 2px 5px #0001; font:500 clamp(14px,.92em,19px)/1.45 var(--sans)
++}
++#update-icon {color:var(--green); position:relative}
++#update-icon::after {content:""; position:absolute; top:9px; right:8px; width:7px; height:7px; border-radius:50%; background:var(--green)}
++#update>svg {flex:none; width:1.2em; height:36px; fill:none; stroke:var(--green); stroke-width:1.8}
++.update-body {flex:1; min-width:0; display:grid; gap:.15em; padding-top:.5em}
++#update-title {font-weight:600; overflow-wrap:anywhere}
++#update-detail {color:var(--hint); font-size:var(--small); overflow-wrap:anywhere; white-space:pre-line}
++#update-detail:empty {display:none}
++.update-meter {display:block; height:3px; background:var(--line); margin:.25em 0 0}
++.update-meter i {display:block; height:100%; background:var(--green); transform-origin:left; transform:scaleX(var(--done,0)); transition:transform .3s ease-out}
++.update-actions {display:flex; flex-wrap:wrap; gap:.35em; margin-top:.3em}
++.update-actions button {
++  min-height:32px; padding:0 .75em; border:1px solid var(--line); font-size:var(--small);
++  letter-spacing:.08em; text-transform:uppercase; justify-content:center
++}
++.update-actions button.primary {background:var(--ink); color:var(--bg); border-color:var(--ink); font-weight:600}
++@media(hover:hover) {.update-actions button.primary:enabled:hover {background:var(--deploy-hover)}}
+ main {
+   display:grid; flex:1; min-height:0; overflow:auto; scrollbar-width:thin; scrollbar-color:var(--line) transparent;
+   grid-template-columns:minmax(0,1.2fr) minmax(0,1.44fr) minmax(0,1fr); grid-template-rows:minmax(190px,1.25fr) minmax(158px,1fr);
+diff --git a/home.html b/home.html
+--- a/home.html
++++ b/home.html
+@@ -14,6 +14,7 @@
+     <path fill="none" stroke="currentColor" stroke-width="5.6" stroke-linejoin="round" d="M46.5 49 33 60m20.5-11L67 60M50 38.5l7 7-7 7-7-7Z"/>
+   </symbol>
+   <symbol id="display" viewBox="0 0 24 24"><path d="M2 4h20v13H2zM12 17v4m-5 0h10"/></symbol>
++  <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 20h16"/></symbol>
+   <symbol id="options" viewBox="0 0 24 24"><path d="M2 7h4m5 0h11M2 17h11m5 0h4M6 5h5v4H6zm7 10h5v4h-5z"/></symbol>
+   <symbol id="light" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></symbol>
+   <symbol id="dark" viewBox="0 0 24 24">
+@@ -49,18 +50,35 @@
+     <div class="brand"><i><svg aria-hidden="true"><use href="#emblem"/></svg></i>BUNKER</div>
+     <span class="edition" hidden>re[in]comp</span>
+     <button id="system" aria-expanded="false" aria-controls="panel" aria-haspopup="dialog"><i class="dot"></i><span data-t="system"></span><i class="arrow"></i></button>
++    <button class="utility" id="update-icon" data-label="update" hidden><svg aria-hidden="true"><use href="#download"/></svg></button>
+     <button class="utility" data-go="display"><svg aria-hidden="true"><use href="#display"/></svg><span data-t="display"></span></button>
+     <button class="utility" data-go="options"><svg aria-hidden="true"><use href="#options"/></svg><span data-t="options"></span></button>
+     <button class="utility" data-go="theme" data-label="theme"><svg aria-hidden="true"><use id="sun" href="#light"/></svg></button>
+     <button class="utility" data-go="close" data-label="close" hidden><svg aria-hidden="true"><use href="#x"/></svg></button>
+   </header>
+-  <div class="notice-anchor">
++  <div class="notice-anchor"><div class="notice-stack">
+     <div id="notification" hidden>
+       <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v2m0 2v6"/></svg>
+       <p id="notice" role="status" aria-atomic="true"></p>
+       <button id="dismiss-notice" data-label="close"><svg aria-hidden="true"><use href="#x"/></svg></button>
+     </div>
+-  </div>
++    <section id="update" hidden aria-labelledby="update-title">
++      <svg aria-hidden="true"><use href="#download"/></svg>
++      <div class="update-body">
++        <strong id="update-title" role="status" aria-atomic="true"></strong>
++        <small id="update-detail"></small>
++        <span class="update-meter" id="update-meter" hidden role="progressbar" aria-valuemin="0" aria-valuemax="100"><i></i></span>
++        <span class="update-actions">
++          <button data-update="install" class="primary" hidden></button>
++          <button data-update="builder" class="primary" hidden></button>
++          <button data-update="notes" hidden></button>
++          <button data-update="later" hidden></button>
++          <button data-update="skip" hidden></button>
++          <button data-update="cancel" hidden></button>
++        </span>
++      </div>
++    </section>
++  </div></div>
+   <main>
+     <aside>
+       <div class="install-title">
+diff --git a/home.js b/home.js
+--- a/home.js
++++ b/home.js
+@@ -29,7 +29,8 @@
+   function send(name) {
+     // Only fixed button names leave the document. The hosts check each name
+     // and the current native control state before carrying out an action.
+-    if (frame) parent.postMessage({type:'bunker-home', action:name, waitForStatus:name==='ready'}, '*');
++    // updates:true tells a host this page shows its update offer and progress.
++    if (frame) parent.postMessage({type:'bunker-home', action:name, waitForStatus:name==='ready', updates:true}, '*');
+     else location.href = 'bunker-home://tap/' + name;
+   }
+ 
+@@ -256,6 +257,50 @@
+     if (frame) send('dismiss-notice');
+   }
+   byId('dismiss-notice').onclick = dismissNotice;
++  // A host that installs updates passes the offer or the running install
++  // as ready-made text: {title, detail, progress, working, actions:{name:label}}.
++  // While working only Cancel can be offered (a download that can stop).
++  // available:true (with or without the rest) shows the header's Update icon,
++  // also once Later put the offer away; the icon asks for it back (update-show).
++  // Only these action names leave the page, as update-<name>.
++  const updateBox = byId('update');
++  const updateActions = ['install','builder','notes','later','skip','cancel'];
++  for (const b of updateBox.querySelectorAll('[data-update]')) {
++    b.onclick = () => { if (state?.update?.actions?.[b.dataset.update]) send('update-' + b.dataset.update); };
++  }
++  let updateFocus;
++  const updateIcon = byId('update-icon');
++  updateIcon.onclick = () => {
++    if (!updateBox.hidden) updateBox.querySelector('.update-actions button:not([hidden])')?.focus();
++    else if (state?.update?.available) send('update-show');
++  };
++  function showUpdate(update) {
++    updateIcon.hidden = !update?.available || !!update.working;
++    const visible = !!update?.title;
++    if (visible && updateBox.hidden && !updateBox.contains(document.activeElement)) updateFocus = document.activeElement;
++    const restore = !visible && updateBox.contains(document.activeElement);
++    updateBox.hidden = !visible;
++    if (!visible) {
++      if (restore && updateFocus?.isConnected) updateFocus.focus({preventScroll:true});
++      return;
++    }
++    message('update-title', update.title);
++    message('update-detail', update.detail || '');
++    updateBox.classList.toggle('working', !!update.working);
++    const meter = byId('update-meter');
++    const progress = Number.isFinite(update.progress) ? Math.max(0, Math.min(100, update.progress)) : null;
++    meter.hidden = progress === null;
++    if (progress !== null) {
++      meter.style.setProperty('--done', progress / 100);
++      meter.setAttribute('aria-valuenow', String(Math.round(progress)));
++    }
++    for (const name of updateActions) {
++      const b = updateBox.querySelector('[data-update="'+name+'"]');
++      const text = update.actions?.[name] || '';
++      b.hidden = !text;
++      if (text && b.textContent !== text) b.textContent = text;
++    }
++  }
+   document.addEventListener('keydown',e=>{
+     if (e.repeat || e.altKey || e.ctrlKey || e.metaKey || e.defaultPrevented) return;
+     if (isOpen()) {
+@@ -278,6 +323,11 @@
+       }
+       return;
+     }
++    if (e.key==='Escape' && !updateBox.hidden && state?.update?.actions?.later && !state.update.working && !e.isComposing && !e.shiftKey) {
++      e.preventDefault();
++      send('update-later');
++      return;
++    }
+     if (e.key==='Escape' && !notification.hidden && !e.isComposing && !e.shiftKey) {
+       e.preventDefault();
+       dismissNotice();
+@@ -301,6 +351,7 @@
+   window.bunkerStatus = function(next) {
+     // A dismissed notice must stay dismissed through identical status polls.
+     if (next.notice !== state?.notice) showNotice(next.notice || '');
++    if (JSON.stringify(next.update || null) !== JSON.stringify(state?.update || null)) showUpdate(next.update);
+     state = next;
+     visibility();
+     const dark = next.dark === true;
+@@ -341,6 +392,7 @@
+   };
+   window.bunkerBack = function() {
+     if (isOpen()) dismiss();
++    else if (!updateBox.hidden && state?.update?.actions?.later && !state.update.working) send('update-later');
+     else if (!notification.hidden) dismissNotice();
+     else return false;
+     return true;
+diff --git a/page.go b/page.go
+--- a/page.go
++++ b/page.go
+@@ -87,7 +87,7 @@ func document(p profile, t *bunkertext.Texts) (string, error) {
+ 		"chooseFiles": "launcher.main.choose_files_hint", "guest": "launcher.overview.guest",
+ 		"start": "launcher.overview.start", "choose": "launcher.main.choose", "deckHint": "launcher.overview.deck_hint",
+ 		"modify": "launcher.overview.modify", "motion": "launcher.overview.motion",
+-		"resume": "launcher.overview.resume", "theme": "launcher.overview.theme",
++		"resume": "launcher.overview.resume", "theme": "launcher.overview.theme", "update": "launcher.main.update",
+ 	}
+ 	for key, id := range labels {
+ 		labels[key] = t.T(id, nil)
