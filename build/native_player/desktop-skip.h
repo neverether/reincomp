@@ -211,7 +211,7 @@ static void press(Action action,int width,int height){
     if(skipping && ready && !std::strcmp(selected,"none") && !openDialogs()){
         static P cls=type("Dark.View.HeadUpDisplay.Mission","RecollectionMenuAction");
         static auto find=reinterpret_cast<P(*)(P)>(registry.at("UnityEngine.Object::FindObjectsOfType"));
-        P items=cls?find(il2cpp_type_get_object(il2cpp_class_get_type(cls))):nullptr;
+        P items=cls && find?find(il2cpp_type_get_object(il2cpp_class_get_type(cls))):nullptr;
         const size_t total=items?size_t(invoke("il2cpp_array_length",items)):0;
         static P kernel=type("Dark","KernelGameplay");
         P box=nullptr;

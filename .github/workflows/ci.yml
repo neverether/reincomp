@@ -226,6 +226,8 @@ jobs:
           "$RUNNER_TEMP/field-handheld"
           g++ -std=c++17 -O2 -pthread build/native_player/tests/pad-native-game.cpp -o "$RUNNER_TEMP/pad-native-game"
           "$RUNNER_TEMP/pad-native-game"
+          g++ -std=c++17 -O2 -pthread build/native_player/tests/pad-native-icall.cpp -o "$RUNNER_TEMP/pad-native-icall"
+          "$RUNNER_TEMP/pad-native-icall"
       - name: Test Linux scene lighting, HDR conversion and SDR fallback
         run: |
           sudo apt-get update

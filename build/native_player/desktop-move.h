@@ -36,7 +36,7 @@ static int count(const char *ns,const char *name,P &first){
     static auto find=reinterpret_cast<P(*)(P)>(registry.at("UnityEngine.Object::FindObjectsOfType"));
     first=nullptr;
     P cls=type(ns,name);
-    P items=cls?find(il2cpp_type_get_object(il2cpp_class_get_type(cls))):nullptr;
+    P items=cls && find?find(il2cpp_type_get_object(il2cpp_class_get_type(cls))):nullptr;
     int n=items?int(invoke("il2cpp_array_length",items)):0;
     if(n)std::memcpy(&first,static_cast<const char *>(items)+il2cpp_array_object_header_size(),sizeof(first));
     return n;

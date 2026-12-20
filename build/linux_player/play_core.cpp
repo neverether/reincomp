@@ -65,6 +65,8 @@ void *resolve(const char *name) {
     };
     for (const auto &e:entries)
         if (!std::strcmp(e.name,name)) return reinterpret_cast<void *>(e.entry);
+    // Unity's internal calls, for the game side that asks for them by name (pad-native-game.h's registry).
+    if (!std::strcmp(name,"il2cpp_resolve_icall")) return reinterpret_cast<void *>(il2cpp_resolve_icall);
     return nullptr;
 }
 }

@@ -42,7 +42,8 @@ static std::string nameOf(P object){
 static P all(const char *ns,const char *name){
     static auto find=reinterpret_cast<P(*)(P)>(registry.at("UnityEngine.Object::FindObjectsOfType"));
     P cls=type(ns,name);
-    return cls?find(il2cpp_type_get_object(il2cpp_class_get_type(cls))):nullptr;
+    // No internal call (a resolver without il2cpp_resolve_icall): nothing found, never a call through null.
+    return cls && find?find(il2cpp_type_get_object(il2cpp_class_get_type(cls))):nullptr;
 }
 static int length(P array){return array?int(invoke("il2cpp_array_length",array)):0;}
 static P at(P array,int i){

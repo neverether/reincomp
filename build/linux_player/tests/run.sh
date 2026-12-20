@@ -92,6 +92,13 @@ g++ -std=c++17 -O2 -Wall -Wextra "$here/../../native_player/tests/pad-native.cpp
 "$out/pad_native"
 g++ -std=c++17 -O2 -Wall -Wextra -pthread "$here/../../native_player/tests/pad-native-game.cpp" -o "$out/pad_native_game"
 "$out/pad_native_game"
+# The game side looks its objects up through Unity's internal calls: the player's resolver must give them
+# (1.3.0 and 1.4.0 did not, and died at address 0 with a controller connected), and a resolver that does
+# not must find nothing.
+grep -q 'strcmp(name,"il2cpp_resolve_icall")' "$here/../play_core.cpp" ||
+    { echo "FAIL play_core.cpp's resolver does not offer il2cpp_resolve_icall"; exit 1; }
+g++ -std=c++17 -O2 -Wall -Wextra -pthread "$here/../../native_player/tests/pad-native-icall.cpp" -o "$out/pad_native_icall"
+"$out/pad_native_icall"
 g++ -std=c++17 -O2 -Wall -Wextra -pthread -I"$core" "$here/../../native_player/tests/mobile-pad.cpp" -o "$out/mobile_pad"
 "$out/mobile_pad"
 # The free camera: the controls both desktop players share, and Bunker's camera code is built in and called.
