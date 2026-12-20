@@ -57,9 +57,10 @@ int main() {
     assert(refusal(package("RGH2",std::vector<Bytes>(5,png(1,1,maxImageBytes))))=="Invalid game overlay image");
     assert(refusal(package("RGH2",std::vector<Bytes>(5,png(512,512))))=="Invalid game overlay image");
     // The largest legal package must fit the player's read limit
-    // (game_runtime.h: 512 KiB module, images, then 16 KiB for the header).
-    size_t header=4+64+8+16*128+8*(4+8*132)+4+maxImages*4;
-    assert(header<=16384);
+    // (game_runtime.h: 512 KiB module, images, the clip bundle, then 32 KiB
+    // for the header). 64 clips, each with a pack flag in the RGHB section.
+    size_t header=4+64+8+64*128+8*(4+8*132)+4+maxImages*4+4+64+4;
+    assert(header<=32768);
 
     // An RGH1 frame becomes the current one with no speed, images or swap, and
     // the game's HUD left alone.
