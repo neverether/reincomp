@@ -335,6 +335,7 @@ int main(int argc,char **argv) {
     assert(!r.refresh({},bridge));
     assert(positions[&mamaButton].y==250 && ours.empty() && !handles);
     assert(r.refresh(argv[1],bridge));
+    r.pack.clipBundle.clear();  // the pack's clip bundle stays loaded by design; its own section tests it
     // A field without the HUD yet: one search, then 30 frames before the next.
     hudPresent=false;
     tick(LB|Down);int searched=searches;
