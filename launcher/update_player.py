@@ -2,6 +2,7 @@
 import contextlib
 import hashlib
 import hmac
+import http.client
 import http.server
 import json
 import mimetypes
@@ -16,6 +17,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.error
 import urllib.request
 
 
@@ -25,12 +27,42 @@ LIMIT = 4 * 1024**3
 CHUNK = 1024**2
 
 
+FETCH_ATTEMPTS = 4
+
+
 def fetch(base, name, limit, digest=None):
-    with urllib.request.urlopen(base + name, timeout=90) as response:
-        data = response.read(limit + 1)
-    if len(data) > limit or (digest and hashlib.sha256(data).hexdigest() != digest):
-        raise ValueError("Release file failed verification: " + name)
-    return data
+    """Download one release file, retrying a dropped connection.
+
+    http.client returns a short body without an error when the connection
+    closes early, so a cut-off download is caught by its length. Only a
+    complete download with the wrong checksum fails verification."""
+    problem = None
+    for attempt in range(FETCH_ATTEMPTS):
+        if attempt:
+            time.sleep(2 * attempt)
+        try:
+            with urllib.request.urlopen(base + name, timeout=90) as response:
+                declared = response.headers.get("Content-Length")
+                data = response.read(limit + 1)
+        except urllib.error.HTTPError as error:
+            if error.code < 500:
+                raise ValueError(f"Could not download {name}: HTTP {error.code}") from error
+            problem = f"Could not download {name}: HTTP {error.code}"
+            continue
+        except (OSError, http.client.HTTPException) as error:
+            problem = f"Could not download {name}: {error}"
+            continue
+        if len(data) > limit:
+            raise ValueError("Release file failed verification: " + name)
+        if declared and declared.isdigit() and len(data) < int(declared):
+            problem = (f"The download of {name} was cut off ({len(data)} of {declared} bytes). "
+                       "Check your connection and retry.")
+            continue
+        if digest and hashlib.sha256(data).hexdigest() != digest:
+            problem = "Release file failed verification: " + name
+            continue
+        return data
+    raise ValueError(problem)
 
 
 def edge_path():

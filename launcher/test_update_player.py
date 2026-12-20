@@ -321,5 +321,60 @@ class BrowserJobTest(unittest.TestCase):
                 time.sleep(.05)
 
 
+class FetchTest(unittest.TestCase):
+    """A dropped connection must be retried, not reported as a tampered file."""
+    body = os.urandom(256 * 1024)
+
+    def serve(self, plan):
+        import http.server
+        import socketserver
+        served = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                kind = plan[min(len(served), len(plan) - 1)]
+                served.append(kind)
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(FetchTest.body)))
+                self.end_headers()
+                if kind == "cut":
+                    self.wfile.write(FetchTest.body[:1000])
+                    self.close_connection = True
+                elif kind == "corrupt":
+                    self.wfile.write(b"x" + FetchTest.body[1:])
+                else:
+                    self.wfile.write(FetchTest.body)
+
+        server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Handler)
+        server.daemon_threads = True
+        import threading
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return f"http://127.0.0.1:{server.server_address[1]}/", served
+
+    def fetch(self, plan):
+        from update_player import fetch
+        base, served = self.serve(plan)
+        with patch("update_player.time.sleep"):
+            return fetch(base, "part", 1024**2, hashlib.sha256(self.body).hexdigest()), served
+
+    def test_retries_a_cut_off_download(self):
+        data, served = self.fetch(["cut", "cut", "ok"])
+        self.assertEqual(data, self.body)
+        self.assertEqual(served, ["cut", "cut", "ok"])
+
+    def test_reports_a_connection_that_keeps_dropping(self):
+        with self.assertRaisesRegex(ValueError, r"was cut off \(1000 of 262144 bytes\)"):
+            self.fetch(["cut"])
+
+    def test_still_rejects_a_complete_file_with_the_wrong_checksum(self):
+        with self.assertRaisesRegex(ValueError, "^Release file failed verification: part$"):
+            self.fetch(["corrupt"])
+
+
 if __name__ == "__main__":
     unittest.main()
