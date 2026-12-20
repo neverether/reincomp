@@ -357,24 +357,32 @@ static void applyBunkerEffects(){
 // started at the standard levels while Settings showed the saved ones. On
 // Android every OnApplicationPause applies them again (WindowSystemRoot), and
 // a phone pauses and resumes often; this player never pauses until it closes.
-// Apply them once more shortly after the title screen starts, as Settings'
-// Confirm does.
+// Apply them again as Settings' Confirm does: a couple of frames after the
+// AudioManager exists, long before the title music, then at a few later
+// points in case the mixer was still loading, the last once the title screen
+// is up. Each pass sets the same levels, so a repeat changes nothing.
 static void applySavedVolume(){
-    static int attempts=0;
-    static auto next=std::chrono::steady_clock::time_point{};
-    const auto now=std::chrono::steady_clock::now();
-    if(attempts>=10 || !titleStarted.time_since_epoch().count() || now<titleStarted+std::chrono::seconds(2) || now<next)return;
-    ++attempts;
-    next=now+std::chrono::seconds(1);
+    using Clock=std::chrono::steady_clock;
+    static int passes=0;
+    static int frames=0;
+    static Clock::time_point seen{};
+    if(passes>=5)return;
     static P manager=desktop_skip::type("Dark.Audio","AudioManager");
     static P field=[]{
         P parent=manager?il2cpp_class_get_parent(manager):nullptr;  // MonoBehaviourSingleton<AudioManager>
         return parent?il2cpp_class_get_field_from_name(parent,"_instance"):P{};
     }();
+    if(!field){passes=5;return;}
     P instance=nullptr;
-    if(field)invoke("il2cpp_field_static_get_value",field,&instance);
-    if(!instance)return;  // not created yet: try again in a second
-    attempts=10;
+    invoke("il2cpp_field_static_get_value",field,&instance);
+    if(!instance)return;  // not created yet: look again next frame
+    const auto now=Clock::now();
+    if(seen==Clock::time_point{})seen=now;
+    ++frames;
+    const bool title=titleStarted.time_since_epoch().count() && now>=titleStarted+std::chrono::milliseconds(500);
+    const bool due[]={frames>=3,frames>=15,now>=seen+std::chrono::seconds(1),now>=seen+std::chrono::seconds(3),title};
+    if(!due[passes])return;
+    ++passes;
     // The BGM level the mixer has, before and after, for the player's logs.
     static P mixerField=manager?il2cpp_class_get_field_from_name(manager,"_audioMixerManager"):nullptr;
     P mixer=nullptr;
@@ -386,8 +394,9 @@ static void applySavedVolume(){
     };
     const float before=bgm();
     const bool applied=desktop_skip::call(manager,instance,"ApplyVolumeSettings",{});
-    std::fprintf(stderr,"Audio: saved volume settings %s after the title screen (BGM mixer level %.2f -> %.2f)\n",
-                 applied?"applied":"could not be applied",before,bgm());
+    std::fprintf(stderr,"Audio: saved volume settings %s, pass %d, %lld ms after the AudioManager (BGM mixer level %.2f -> %.2f)\n",
+                 applied?"applied":"could not be applied",passes,
+                 static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(now-seen).count()),before,bgm());
 }
 // A zero target leaves the normal desktop frame limiter in control.
 static int desktopIdleTarget(int fps,int &interval,bool shortcut){

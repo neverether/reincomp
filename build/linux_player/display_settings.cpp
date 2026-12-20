@@ -147,16 +147,15 @@ void applyFieldStep(int fps) {
 // The saved BGM, sound effect and voice volumes. AudioManager.Awake applies
 // them before Unity's AudioMixer takes changes, so the game started at the
 // standard levels while Settings showed the saved ones. Android applies them
-// again on every OnApplicationPause; this player never pauses. Apply them once
-// more a few seconds after the AudioManager exists, as Settings' Confirm does.
+// again on every OnApplicationPause; this player never pauses. Apply them
+// again as Settings' Confirm does: a couple of frames after the AudioManager
+// exists, long before the title music, then at a few later points in case the
+// mixer was still loading. Each pass sets the same levels.
 static void applySavedVolume() {
     using Clock=std::chrono::steady_clock;
-    static bool done=false;
-    static Clock::time_point seen{},next{};
-    if (done) return;
-    const auto now=Clock::now();
-    if (now<next) return;
-    next=now+std::chrono::seconds(1);
+    static int passes=0,frames=0;
+    static Clock::time_point seen{};
+    if (passes>=4) return;
     static P manager=[]{
         size_t count=0;
         P *assemblies=il2cpp_domain_get_assemblies(il2cpp_domain_get(),&count);
@@ -169,16 +168,19 @@ static void applySavedVolume() {
         return parent?il2cpp_class_get_field_from_name(parent,"_instance"):P{};
     }();
     static P apply=manager?il2cpp_class_get_method_from_name(manager,"ApplyVolumeSettings",0):nullptr;
-    if (!field || !apply) { done=true; return; }
+    if (!field || !apply) { passes=4; return; }
     P instance=nullptr;
     il2cpp_field_static_get_value(field,&instance);
-    if (!instance) return;
+    if (!instance) return;  // not created yet: look again next frame
+    const auto now=Clock::now();
     if (seen==Clock::time_point{}) seen=now;
-    if (now<seen+std::chrono::seconds(3)) return;
-    done=true;
+    ++frames;
+    const bool due[]={frames>=3,frames>=15,now>=seen+std::chrono::seconds(1),now>=seen+std::chrono::seconds(3)};
+    if (!due[passes]) return;
+    ++passes;
     P error=nullptr;
     il2cpp_runtime_invoke(apply,instance,nullptr,&error);
-    std::fprintf(stderr,"Audio: saved volume settings %s\n",error?"could not be applied":"applied");
+    std::fprintf(stderr,"Audio: saved volume settings %s, pass %d\n",error?"could not be applied":"applied",passes);
 }
 
 void setLinuxSupersample(int percent);
