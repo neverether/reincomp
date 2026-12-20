@@ -106,7 +106,7 @@ std::string stamp() {
         std::error_code error;
         const auto size=std::filesystem::file_size(name,error);
         const auto time=std::filesystem::last_write_time(name,error).time_since_epoch().count();
-        text+=", "+std::filesystem::path(name).filename().string()+" "+std::to_string(size)+" "+std::to_string(time);
+        text+=", "+std::filesystem::path(name).filename().string()+" "+std::to_string(size)+" "+std::to_string(static_cast<long long>(time));
     }
     return text;
 }
