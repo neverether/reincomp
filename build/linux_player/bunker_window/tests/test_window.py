@@ -567,6 +567,11 @@ def main():
     joystick(1, 6, 1)
     check("pad: the Bunker button closes the pane", view.expect(r"^visible 0$", 10))
     joystick(1, 6, 0)
+    pad_log = (Path(data) / "bunker-pad.log").read_text(errors="replace") if (Path(data) / "bunker-pad.log").exists() else ""
+    check("pad log: bunker-pad.log has the pane, the controller it took and what made it active",
+          all(line in pad_log for line in ("pane shown: reading controllers", "js0 \"\" accepted", "js0 \"\" active: the first controller found",
+                                           "js0 moves the cursor: right stick", "js0 scrolls the page", "pane hidden"))
+          and pad_log.count("pane shown") >= 2, pad_log[-800:])
     check("hide: the window over the game is gone", wait(lambda: not shown("^Bunker$"), 10))
     game_out.expect("^focus in$", 5)
     time.sleep(0.5)

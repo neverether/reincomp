@@ -3,6 +3,7 @@
 // wheels and virtual devices. Only map controls advertised by a gamepad.
 #include "pad.h"
 #include <errno.h>
+#include <stdarg.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,14 +18,41 @@ typedef struct {
     signed char axes[ABS_CNT], buttons[KEY_MAX - BTN_MISC + 1];
     unsigned blocked;
     Pad state;
+    // For the pane's controller log: what the device is and what last used it.
+    char name[128];
+    unsigned char axis_count, button_count;
+    signed char cause_axis, cause_button;
+    int cause_value;
 } PadDevice;
 
+// note, when set, receives one line for each device accepted, skipped or
+// gone and for each switch of the active controller, at most PAD_NOTES a
+// second. The game leaves it unset; the Bunker pane writes the lines to a log.
+enum { PAD_NOTES = 20 };
 typedef struct {
     PadDevice devices[PAD_SLOTS];
     int active;
     double next_scan;
     bool started;
+    void (*note)(const char *line);
+    unsigned skipped;     // slots whose refusal was noted, until they change
+    int budget, dropped;
 } PadPool;
+
+#ifdef __GNUC__
+__attribute__((format(printf, 2, 3)))
+#endif
+static inline void pad_note(PadPool *pool, const char *format, ...) {
+    if (!pool->note) return;
+    if (pool->budget <= 0) { ++pool->dropped; return; }
+    --pool->budget;
+    char line[256];
+    va_list args;
+    va_start(args, format);
+    vsnprintf(line, sizeof line, format, args);
+    va_end(args);
+    pool->note(line);
+}
 
 static inline bool pad_layout(PadDevice *d, const unsigned char *axes, unsigned n,
                               const unsigned short *buttons, unsigned m) {
@@ -99,6 +127,7 @@ static inline bool pad_identify(PadDevice *d, int fd, const char *test_name) {
     if (test_name && fstat(fd, &info) == 0 && S_ISFIFO(info.st_mode)) {
         // Only explicit test pipes lack kernel capability maps.
         d->sony = pad_bunker_button(test_name) == 9;
+        snprintf(d->name, sizeof d->name, "%s", test_name);
         memset(d->axes, -1, sizeof d->axes);
         memset(d->buttons, -1, sizeof d->buttons);
         for (int i = 0; i < 8; ++i) d->axes[i] = i;
@@ -109,6 +138,9 @@ static inline bool pad_identify(PadDevice *d, int fd, const char *test_name) {
     if (ioctl(fd, JSIOCGNAME(sizeof name - 1), name) < 0 ||
         ioctl(fd, JSIOCGAXES, &n) < 0 || ioctl(fd, JSIOCGBUTTONS, &m) < 0 ||
         ioctl(fd, JSIOCGAXMAP, axes) < 0 || ioctl(fd, JSIOCGBTNMAP, buttons) < 0) return false;
+    snprintf(d->name, sizeof d->name, "%s", name);
+    d->axis_count = n;
+    d->button_count = m;
     d->sony = pad_bunker_button(name) == 9;
     return pad_layout(d, axes, n, buttons, m);
 }
@@ -121,6 +153,7 @@ static inline bool pad_device_event(PadDevice *d, struct js_event e) {
         if (key < 0 || (initial && e.value)) return false;
         e.number = key;
         pad_event(&d->state, &e);
+        if (e.value) { d->cause_button = (signed char)key; d->cause_axis = -1; }
         return e.value != 0;
     }
     if (kind != JS_EVENT_AXIS || e.number >= ABS_CNT) return false;
@@ -139,12 +172,17 @@ static inline bool pad_device_event(PadDevice *d, struct js_event e) {
     if ((d->blocked & bit) || initial) return false;
     e.number = axis;
     pad_event(&d->state, &e);
-    if (trigger || axis >= 6) return away;
-    // Small fluctuations inside the stick dead zone must not switch pads.
-    int base = axis < 2 ? 0 : 3;
-    int zone = base ? 8689 : 7849;
-    double x = d->state.axis[base], y = d->state.axis[base + 1];
-    return x*x + y*y > zone*zone;
+    bool used;
+    if (trigger || axis >= 6) used = away;
+    else {
+        // Small fluctuations inside the stick dead zone must not switch pads.
+        int base = axis < 2 ? 0 : 3;
+        int zone = base ? 8689 : 7849;
+        double x = d->state.axis[base], y = d->state.axis[base + 1];
+        used = x*x + y*y > zone*zone;
+    }
+    if (used) { d->cause_axis = (signed char)axis; d->cause_value = e.value; d->cause_button = -1; }
+    return used;
 }
 
 static inline void pad_pool_close(PadPool *pool) {
@@ -165,16 +203,38 @@ static inline PadDevice *pad_pool_read(PadPool *pool, double now, const char *fo
         for (int i = 0; i < PAD_SLOTS; ++i) pool->devices[i].fd = -1;
     }
     bool scan = now >= pool->next_scan;
-    if (scan) pool->next_scan = now + 1;
+    if (scan) {
+        pool->next_scan = now + 1;
+        if (pool->dropped) {
+            pool->budget = 1;
+            pad_note(pool, "(%d more controller lines left out)", pool->dropped);
+            pool->dropped = 0;
+        }
+        pool->budget = PAD_NOTES;
+    }
     int first = -1;
     for (int i = 0; i < (single ? 1 : PAD_SLOTS); ++i) {
         PadDevice *d = &pool->devices[i];
+        bool opened = false;
         if (d->fd < 0 && scan) {
             char path[4096];
             if (!single && snprintf(path, sizeof path, "%s/js%d", folder, i) >= (int)sizeof path) continue;
             int fd = open(single ? single : path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
-            if (fd < 0) continue;
-            if (!pad_identify(d, fd, test_name)) { close(fd); d->fd = -1; continue; }
+            if (fd < 0) { pool->skipped &= ~(1u << i); continue; }
+            if (!pad_identify(d, fd, test_name)) {
+                if (!(pool->skipped & (1u << i)))
+                    pad_note(pool, "js%d \"%s\" skipped: not a gamepad (%u axes, %u buttons; needs X/Y and A/B)",
+                             i, d->name, d->axis_count, d->button_count);
+                pool->skipped |= 1u << i;
+                close(fd);
+                d->fd = -1;
+                continue;
+            }
+            pool->skipped &= ~(1u << i);
+            opened = true;
+            d->cause_axis = d->cause_button = -1;
+            pad_note(pool, "js%d \"%s\" accepted (%u axes, %u buttons%s)", i, d->name,
+                     d->axis_count, d->button_count, d->sony ? ", Sony layout" : "");
         }
         if (d->fd < 0) continue;
         struct js_event e;
@@ -182,15 +242,27 @@ static inline PadDevice *pad_pool_read(PadPool *pool, double now, const char *fo
         bool used = false;
         while ((count = read(d->fd, &e, sizeof e)) == sizeof e)
             if (pad_device_event(d, e)) used = true;
+        if (opened && d->blocked)
+            pad_note(pool, "js%d starts with axes 0x%x off centre: ignored until they return", i, d->blocked);
         if (count >= 0 || (errno != EAGAIN && errno != EINTR)) {
+            pad_note(pool, "js%d \"%s\" gone", i, d->name);
             close(d->fd);
             d->fd = -1;
             if (pool->active == i) pool->active = -1;
             continue;
         }
         if (first < 0) first = i;
+        if (used && pool->active != i) {
+            if (d->cause_axis >= 0)
+                pad_note(pool, "js%d \"%s\" active: axis %d moved to %d", i, d->name, d->cause_axis, d->cause_value);
+            else
+                pad_note(pool, "js%d \"%s\" active: button %d pressed", i, d->name, d->cause_button);
+        }
         if (used) pool->active = i;
     }
-    if (pool->active < 0) pool->active = first;
+    if (pool->active < 0 && first >= 0) {
+        pool->active = first;
+        pad_note(pool, "js%d \"%s\" active: the first controller found", first, pool->devices[first].name);
+    }
     return pool->active < 0 ? NULL : &pool->devices[pool->active];
 }

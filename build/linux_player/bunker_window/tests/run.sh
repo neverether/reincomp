@@ -18,6 +18,7 @@ docker run --rm --platform linux/amd64 --shm-size=1g -v "$repo":/src:ro -v "$out
     gcc -O1 /src/build/linux_player/bunker_window/tests/fake_game.c -o /out/fake_game -lX11
     cd /src/build/linux_player/bunker_window
     gcc -Wall -Wextra tests/test_pad.c -o /tmp/test_pad -lm && /tmp/test_pad
+    gcc -Wall -Wextra tests/test_pad_log.c -o /tmp/test_pad_log -lm && /tmp/test_pad_log
     gcc -std=c11 -D_GNU_SOURCE -O2 -Wno-deprecated-declarations tests/test_cursor.c view.c \
         -o /tmp/test_cursor $(pkg-config --cflags --libs gtk+-3.0 webkit2gtk-4.1 x11 xfixes) -ldl -lm
     Xvfb :92 -screen 0 1024x768x24 -nolisten tcp &

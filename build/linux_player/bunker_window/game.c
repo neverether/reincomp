@@ -858,7 +858,22 @@ static struct {
     guint timer;
     gint64 last;
     gboolean disabled;
+    gboolean scrolling, aiming;  // for the log: a scroll or cursor run under way
 } pads;
+
+// What the pane does with controllers goes to <data>/bunker-pad.log, a new
+// file each start, which the launcher's log export includes (issue 33).
+static FILE *pad_log;
+
+static void pad_log_line(const char *line) {
+    if (!pad_log) return;
+    GDateTime *now = g_date_time_new_now_local();
+    char *stamp = g_date_time_format(now, "%H:%M:%S");
+    fprintf(pad_log, "%s.%03d %s\n", stamp, g_date_time_get_microsecond(now) / 1000, line);
+    fflush(pad_log);
+    g_free(stamp);
+    g_date_time_unref(now);
+}
 
 static void pads_reset(void) {
     if (pads.pool.started && pads.pool.active >= 0 &&
@@ -866,11 +881,13 @@ static void pads_reset(void) {
         view_pointer(g.pane, VIEW_CANCEL, 0, 0, 0);
     pad_pool_close(&pads.pool);
     pads.cursor = (PadCursor){0};
+    pads.scrolling = pads.aiming = FALSE;
     if (g.ring) gtk_widget_hide(g.ring);
     g.play_ring = FALSE;
 }
 
 static void pads_close(void) {
+    if (pads.timer) pad_log_line("pane hidden: controllers closed");
     pads_reset();
     if (pads.timer) g_source_remove(pads.timer);
     pads.timer = 0;
@@ -898,6 +915,20 @@ static gboolean pads_tick(gpointer unused) {
     GdkWindow *window = gtk_widget_get_window(g.overlay);
     gdk_window_get_device_position(window, gdk_seat_get_pointer(gdk_display_get_default_seat(gdk_window_get_display(window))), &px, &py, NULL);
     const PadStep step = pad_step(&device->state, &pads.cursor, dt, width, height, px / width, py / height);
+    // Each scroll or cursor run the controller starts is logged with the raw
+    // values that started it: a drifting stick shows as runs nobody made.
+    const Pad *raw = &device->state;
+    if (step.scroll && !pads.scrolling)
+        pad_note(&pads.pool, "js%d scrolls the page %s: left stick %d,%d, d-pad %d", pads.pool.active,
+                 step.scroll > 0 ? "down" : "up", raw->axis[PAD_LEFT_X], raw->axis[PAD_LEFT_Y], raw->axis[PAD_HAT_Y]);
+    double aim_x, aim_y;
+    pad_thumb(raw->axis[PAD_RIGHT_X], raw->axis[PAD_RIGHT_Y], 8689, &aim_x, &aim_y);  // as pad_step aims
+    const gboolean aiming = aim_x || aim_y;
+    if (aiming && !pads.aiming)
+        pad_note(&pads.pool, "js%d moves the cursor: right stick %d,%d", pads.pool.active,
+                 raw->axis[PAD_RIGHT_X], raw->axis[PAD_RIGHT_Y]);
+    pads.scrolling = step.scroll != 0 || (pads.scrolling && raw->fraction != 0);
+    pads.aiming = aiming;
     if (step.press) view_pointer(g.pane, VIEW_PRESS, step.x, step.y, 0);
     if (step.move) view_pointer(g.pane, VIEW_MOVE, step.x, step.y, 0);
     if (step.release) view_pointer(g.pane, VIEW_RELEASE, step.x, step.y, 0);
@@ -937,6 +968,8 @@ static void pads_open(void) {
         gtk_widget_set_opacity(g.ring, 1);
     }
     if (pads.timer) return;
+    pad_log_line("pane shown: reading controllers");
+    pads.pool.note = pad_log_line;
     pads.last = g_get_monotonic_time();
     pads.timer = g_timeout_add(16, pads_tick, NULL);
 }
@@ -953,6 +986,7 @@ static void game_line(const char *line) {
         char profile[8], mode[8], flag[9] = "";
         if (sscanf(line + 7, "%u %7s %7s %8s", &revision, profile, mode, flag) >= 3) {
             gboolean disabled = !strcmp(flag, "disabled");
+            if (disabled != pads.disabled) pad_log_line(disabled ? "gamepad input turned off" : "gamepad input turned on");
             if (disabled && !pads.disabled) pads_reset();
             pads.disabled = disabled;
             cursor_settings(revision, !strcmp(profile, "remote"), !strcmp(mode, "hidden"), !strcmp(mode, "always"));
@@ -1033,6 +1067,10 @@ gboolean game_start(const char *data, const char *state, const char *home, const
         return FALSE;
     }
     g.data = g_strdup(data);
+    char *pad_path = g_build_filename(data, "bunker-pad.log", NULL);
+    pad_log = fopen(pad_path, "we");
+    if (!pad_log) fprintf(stderr, "Bunker view: could not write %s (%s).\n", pad_path, g_strerror(errno));
+    g_free(pad_path);
     g.state = g_strdup(state);
     g.home = g_strdup(home);
     g.attached = attached;
