@@ -80,5 +80,34 @@ int main() {
     assert(collections==2);
     policy.finishedWalk(); frame();
     assert(collections==(desktop_pacing::deck()?3:2));
+
+    // An ordinary battle checks pressure synchronously before the fade
+    // even on High, with no preceding walk and no work queued for play.
+    load_gc::Policy battle;
+    const int before=collections;
+    reduced=false;
+    heap=267*MiB; used=heap-25*MiB;
+    load_gc::Policy::collectIfNeeded(api);
+    used=heap-7*MiB;
+    disabled=true;
+    load_gc::Policy::collectIfNeeded(api);
+    disabled=false; incremental=true;
+    load_gc::Policy::collectIfNeeded(api);
+    incremental=false;
+    battle.frame(144,[]{return true;},api);
+    assert(collections==before);
+    load_gc::Policy::collectIfNeeded(api);
+    assert(collections==before+1);
+    // Try Again within one minute, with a full heap. A pending field
+    // cooldown must neither skip this battle nor be reset by its check.
+    battle.next=load_gc::Policy::Clock::now()+std::chrono::minutes(1);
+    const auto deadline=battle.next;
+    used=heap-5*MiB;
+    load_gc::Policy::collectIfNeeded(api);
+    assert(collections==before+2 && battle.next==deadline);
+    queries=0;
+    battle.finishedWalk();
+    battle.frame(144,[]{return true;},api);
+    assert(!queries && collections==before+2);
     std::puts("PASS load GC: pressure, preset, collector mode and one-shot cleanup gates");
 }

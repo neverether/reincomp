@@ -4,6 +4,7 @@
 #include "../../host/pthread_host.h"
 #include "../../host/signal_host.h"
 #include "../../host/game_frame_rate.h"
+#include "../../host/load_gc.h"
 #include "../../host/jni_host.h"
 #include "../../host/filesystem.h"
 #include <windows.h>
@@ -211,11 +212,24 @@ extern "C" int __wrap__ZN6bunker7windows10SignalHost11BindCurrentEy(SignalHost *
 #include "sample-player-main.h"
 #include "field-metadata.h"
 #include "library-recall.h"
+#include "battle-cleanup.h"
 #include "field-load-queue.h"
 #include "story-work.h"
 #include "master-table-queries.h"
 #include "liveness-walk.h"
-#include "battle-cleanup.h"
+// A deferred asset scan no longer signals the adapter's post-walk policy.
+// Check once on the Unity thread before PlayOutAsync starts the fade. A
+// nested guest call preserves the loading continuation's collector roots.
+static void prepareBattleHeap() {
+    static const load_gc::Api gc{
+        [] { return bool(threads->Run(modules->Symbol(handle,"il2cpp_gc_is_disabled"))); },
+        [] { return bool(threads->Run(modules->Symbol(handle,"il2cpp_gc_is_incremental"))); },
+        [] { return int64_t(threads->Run(modules->Symbol(handle,"il2cpp_gc_get_used_size"))); },
+        [] { return int64_t(threads->Run(modules->Symbol(handle,"il2cpp_gc_get_heap_size"))); },
+        [](int generation) { threads->Run(modules->Symbol(handle,"il2cpp_gc_collect"),{addr_t(generation)}); }
+    };
+    load_gc::Policy::collectIfNeeded(gc);
+}
 #include "bunker-events.h"
 #include "external-mods.h"
 #include "real-time-battle.h"
@@ -370,8 +384,9 @@ extern "C" void __wrap__ZN6recomp21PublishGuestOverridesEv(){
             });
         else recomp::AddGuestDirectEntry(GAME_PC(830cfc3c),StartFollowPathRelease);
         const auto profile=std::getenv("REINCOMP_BENCH_PROFILE");
+        recomp::AddGuestDirectEntry(GAME_PC(83da6318),field_load_queue::canExecute);
         if(!profile || !std::strcmp(profile,"native-checkpoint-field")){
-            recomp::AddGuestDirectEntry(GAME_PC(83da6318),field_load_queue::canExecute);
+            field_load_queue::paceField=true;
             recomp::AddGuestDirectEntry(GAME_PC(83d8edcc),field_load_queue::prepare);
             recomp::AddGuestDirectEntry(GAME_PC(83d9921c),field_load_queue::paceInventory);
         }
@@ -437,6 +452,7 @@ extern "C" void __wrap__ZN6recomp21PublishGuestOverridesEv(){
                 }
             }
             if(p.pc==GAME_PC(8306e6d4)){
+                if(battle_cleanup::loadingOut())prepareBattleHeap();
                 loadingOut=GetTickCount64();
                 if(GetCurrentThreadId()==owner){
                     field_load_queue::loading=false;

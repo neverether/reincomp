@@ -53,11 +53,18 @@ struct Policy {
         if (!pending.load(std::memory_order_relaxed) ||
             !pending.exchange(false,std::memory_order_relaxed)) return;
         if (fps<60 || !reducedGraphics || !reducedGraphics()) return;
+        collectIfNeeded(api,fps==120 && desktop_pacing::deck(),&next);
+    }
+
+    // Only repeated liveness walks share a cooldown. The default battle
+    // loader already gates this check to one fade per battle, and a quick
+    // Try Again can fill the heap before a minute has elapsed.
+    static void collectIfNeeded(const Api &api,bool deck120=false,Clock::time_point *nextWalk=nullptr) {
         auto now=Clock::now();
-        if (now<next || api.disabled() || api.incremental()) return;
+        if ((nextWalk && now<*nextWalk) || api.disabled() || api.incremental()) return;
         const auto used=api.used(),heap=api.heap();
-        if (!needsCollection(used,heap,fps==120 && desktop_pacing::deck())) return;
-        next=now+std::chrono::minutes(1);
+        if (!needsCollection(used,heap,deck120)) return;
+        if (nextWalk) *nextWalk=now+std::chrono::minutes(1);
         api.collect(2);
         std::fprintf(stderr,"Load GC: %lld KiB used of %lld KiB, reclaimed %lld KiB in %.1f ms\n",
             (long long)(used/1024),(long long)(heap/1024),(long long)((used-api.used())/1024),

@@ -5,6 +5,7 @@ namespace field_load_queue {
 // Unity invokes the loading curtain and the Octo executor on the player thread.
 static bool loading;
 static bool titleLoad;
+static bool paceField;
 static int64_t prepareTicks;
 // Octo first enumerates cache shards and signals its startup waiter. Its next
 // loop inventories every asset directory for eviction. Foreground requests
@@ -60,6 +61,20 @@ static Memory *prepare(State &s, addr_t pc, Memory *memory) {
     return result;
 }
 extern "C" Memory *GAME_SUB(83da6318)(State &,addr_t,Memory *);
+static int64_t executorBudgetMicros(){
+    if(loading)return paceField?12000:0;
+    const auto loaded=loadingOut.load(std::memory_order_relaxed);
+    if(!loaded)return 0;
+    const auto now=GetTickCount64();
+    if(now-loaded<3000){
+        // Starting an async Octo request still reads and converts its bundle
+        // synchronously. Spread the first battle batch across the fade, even
+        // after the loading UI has disposed and the field actor is gone.
+        return battle_cleanup::defaultLoader?4000:0;
+    }
+    return paceField && now-actorUpdated.load(std::memory_order_relaxed)<500 &&
+           (actorConditions.load(std::memory_order_relaxed)&1)?750:0;
+}
 static Memory *canExecute(State &s,addr_t pc,Memory *memory){
     const auto caller=s.gpr.x30.qword;
     const auto executor=s.gpr.x0.qword;
@@ -67,16 +82,13 @@ static Memory *canExecute(State &s,addr_t pc,Memory *memory){
     if((caller!=GAME_PC(83da6ccc) && caller!=GAME_PC(83da6dec)) || s.gpr.pc.qword!=caller ||
        GetCurrentThreadId()!=owner)return result;
     static addr_t active=0;
-    static int64_t start=0;
+    static int64_t start=0,budgetMicros=0;
     static unsigned admitted=0;
     if(caller==GAME_PC(83da6ccc)){
         active=0;
-        const auto loaded=loadingOut.load(std::memory_order_relaxed);
-        const auto now=GetTickCount64();
         if(!s.gpr.x0.dword || field_metadata::read<int32_t>(executor+0x2c)<2)return result;
-        if(!loading && (!loaded || now-loaded<3000 ||
-           now-actorUpdated.load(std::memory_order_relaxed)>=500 ||
-           !(actorConditions.load(std::memory_order_relaxed)&1)))return result;
+        budgetMicros=executorBudgetMicros();
+        if(!budgetMicros)return result;
         // The first request always runs. Limit further admissions in the same
         // frame so the loading screen can still render and process input.
         active=executor;
@@ -87,7 +99,6 @@ static Memory *canExecute(State &s,addr_t pc,Memory *memory){
         if(!s.gpr.x0.dword || !field_metadata::read<int32_t>(executor+0x2c))return result;
         static auto frequency=[]{LARGE_INTEGER f;QueryPerformanceFrequency(&f);return f.QuadPart;}();
         LARGE_INTEGER at;QueryPerformanceCounter(&at);
-        const int64_t budgetMicros=loading?12000:750;
         if((at.QuadPart-start)*1000000<frequency*budgetMicros)return result;
         s.gpr.x0.qword=0;
         active=0;

@@ -78,6 +78,87 @@ int main() {
     };
     auto enter = [&] { recomp::probes.at(0x832d2bec)(s); };
     auto leave = [&] { recomp::entries.at(0x832d2738)(s, 0x832d2738, nullptr); };
+    auto startQuest = [&] {
+        s.gpr.x0.qword = 0x7000;
+        recomp::probes.at(0x834be68c)(s);
+    };
+    auto stopQuest = [&](addr_t loader, addr_t method = 0x834be7cc) {
+        s.gpr.x0.qword = loader;
+        recomp::probes.at(method)(s);
+    };
+    // The field disposes the same loading UI. A cancelled battle and a
+    // pre-initialize call on a worker must not arm a later field transition.
+    assert(!loadingOut());
+    request(afterLoadingDispose);
+    startQuest();
+    stopQuest(0x7000, 0x832cf8e0);
+    assert(!loadingOut());
+    current = 2;
+    startQuest();
+    current = owner;
+    assert(!loadingOut());
+    request(afterLoadingDispose);
+    assert(collections == 2 && !deferredScans);
+
+    startQuest();
+    request(afterLoadingDispose);  // Too early, unrelated cleanup.
+    current = 2;
+    assert(!loadingOut());
+    current = owner;
+    stopQuest(0x7777);  // Different loader.
+    assert(loadingOut() && !loadingOut());
+    request(afterWaveDispose);  // Only Big Hunt can defer a wave disposal.
+    s.gpr.pc.qword = 0;
+    request(afterLoadingDispose);
+    assert(collections == 4 && deferredScans == 1 && !s.gpr.x0.qword && s.gpr.pc.qword == afterLoadingDispose);
+    clockMs += 60000;
+    ServiceBattleCleanup();
+    assert(calls.log.empty());  // No maintenance flush in the middle of play.
+    stopQuest(0x7000);
+    assert(exitDeadline);
+    request(0x828ab2c4);  // Try Again and Done both release the scene.
+    assert(collections == 5 && !exitDeadline && !deferredScans);
+
+    startQuest();
+    assert(loadingOut());
+    physical = 3ull << 30;
+    request(afterLoadingDispose);
+    physical = 8ull << 30;
+    request(afterLoadingDispose);  // The opportunity was consumed under pressure.
+    assert(collections == 7 && !deferredScans);
+    stopQuest(0x7000);
+    startQuest();
+    assert(loadingOut());
+    request(afterLoadingDispose);
+    stopQuest(0x7000, 0x832cf8e0);
+    clockMs += 1000;
+    ServiceBattleCleanup();
+    ServiceBattleCleanup();
+    assert((calls.log == std::vector<addr_t>{cleanAsync, forgetTask}));
+    assert(!deferredScans && !exitDeadline);
+    calls.log.clear();
+
+    // Cancellation during the fade must not suppress the next menu scan.
+    startQuest();
+    assert(loadingOut());
+    stopQuest(0x7000, 0x832cf8e0);
+    request(afterLoadingDispose);
+    assert(collections == 8 && !deferredScans);
+
+    // A worker cannot consume the opportunity. A second main-thread
+    // request runs normally even if the same loader is still alive.
+    startQuest();
+    assert(loadingOut());
+    current = 2;
+    request(afterLoadingDispose);
+    current = owner;
+    request(afterLoadingDispose);
+    assert(collections == 9 && deferredScans == 1);
+    request(afterLoadingDispose);
+    stopQuest(0x7000);
+    assert(collections == 10 && !deferredScans && !exitDeadline);
+    collections = 0;
+
     request(afterWaveDispose);
     assert(collections == 1);
     enter();
