@@ -3,6 +3,34 @@
 What changed, newest first, by date and area. A release's heading comes
 above the dated sections it holds.
 
+## 1.7.0 (2026-12-21)
+
+### Desktop
+
+- **Zoom.** Hold Ctrl and turn the mouse wheel to pinch, on Windows and
+  Linux: the map, the 3D viewers and anything else that zooms with two
+  fingers zooms in and out, without a touch screen.
+- **Controller log on Linux.** The Bunker pane writes what it does with
+  controllers to `.reincomp/bunker-pad.log`, which the log export includes:
+  the controllers it took or skipped, which one is active and why, and each
+  scroll or cursor move with the stick values behind it. Attach it to a report
+  of ghost input in the pane
+  ([#33](https://github.com/veritr1x/reincomp/issues/33)).
+
+### Bunker 2.8.1
+
+- **Unlimited packs.** A new mod in Pod Programs › Mods › Items & shops lets
+  you buy packs priced in money again and again, also ones you could buy only
+  once, and brings back packs that already sold out.
+- **Update banner.** The overview's update banner is half the height, with
+  one solid button; **Later** is its close button and **What's new** a link.
+- **Missions and fixes.** Character quest missions whose quest is already
+  cleared count as done. The 10x summon ticket takes the ten-draw button, a
+  level-up adds the new maximum to stamina, an Anecdote's back arrow closes
+  the page, and replaced daily and pass windows close.
+- **Server.** Lunar Tear moves to its upstream main, with Bunker's Arena
+  season rules, mission engine and Anecdotes kept on top.
+
 ## 1.6.0 (2026-12-20)
 
 ### Bunker 2.7.0
