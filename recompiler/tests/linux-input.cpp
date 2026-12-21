@@ -9,7 +9,7 @@ namespace {
 int number=0,real=0;
 bool mouse=false,press=false,release=false,right=false,left=false,focused=true;
 bool rightButton=false;
-float mouseY=250;
+float mouseY=250,wheelY=0;
 bool control=false,letter=false,view=false,options=false;
 bool tapped=false;
 using bunker::desktop_touch::Touch;
@@ -35,6 +35,7 @@ int main() {
     reg("UnityEngine.Screen::get_height",[]{return 540;});
     reg("UnityEngine.Application::get_isFocused",[]()->uint8_t{return focused;});
     reg("UnityEngine.Input::get_mousePosition_Injected",[](float *p){p[0]=320;p[1]=mouseY;});
+    reg("UnityEngine.Input::get_mouseScrollDelta_Injected",[](float *p){p[0]=0;p[1]=wheelY;});
     reg("UnityEngine.Input::GetMouseButton",[](int i)->uint8_t{return i==1 ? rightButton : mouse;});
     auto clicked=reg("UnityEngine.Input::GetMouseButtonDown",[](int i)->uint8_t{return i==1 ? rightButton : press;});
     reg("UnityEngine.Input::GetKeyDownInt",[](int key)->uint8_t{return tapped && (key==306 || key=='b');});
@@ -59,6 +60,17 @@ int main() {
     ++number; focused=false; assert(touches(true)==1 && first().phase==Canceled);
     ++number; focused=true; right=false; real=1; mouse=true; assert(touches()==1 && first().id==8);
     ++number; real=0; assert(touches()==0);
+    // Ctrl and the wheel: two fingers that spread apart, then lift once the wheel rests.
+    auto at=[&](int i){state.gpr.x0.qword=i;state.gpr.x1.qword=reinterpret_cast<addr_t>(&contact);get(state);return contact;};
+    ++number; mouse=false; control=true; assert(touches()==0);
+    ++number; wheelY=1; assert(touches()==2 && at(0).phase==Began && at(1).phase==Began && at(0).id!=at(1).id);
+    const float opened=at(1).position.x-at(0).position.x;
+    wheelY=0; for (int i=0;i<3;++i) { ++number; assert(touches()==2); }
+    assert(at(1).position.x-at(0).position.x>opened);
+    int frames=0;
+    do { ++number; assert(++frames<40); } while (touches()==2 && at(0).phase!=Ended);
+    assert(at(1).phase==Ended);
+    ++number; control=false; assert(touches()==0);
     // The Bunker shortcut: one toggle per press, Unity's size on change, and no game input under the pane.
     struct Pane : BunkerViewPort {
         std::vector<std::string> sent; bool open=false;
@@ -149,5 +161,5 @@ int main() {
     ++number;assert(touches()==1 && first().phase==Canceled);
     ++number;assert(!touches(true));
     close(writer); unlink(device.c_str()); unlink(conf.c_str()); rmdir(folder);
-    std::puts("PASS native mouse taps, field-only WASD movement, focus cancellation, physical touchscreen priority, Bunker shortcut");
+    std::puts("PASS native mouse taps, Ctrl and wheel pinch, field-only WASD movement, focus cancellation, physical touchscreen priority, Bunker shortcut");
 }

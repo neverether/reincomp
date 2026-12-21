@@ -59,6 +59,32 @@ struct Contact {
         held=phase!=Ended && phase!=Canceled;
     }
 };
+// Ctrl and the wheel: a pinch made of two fingers on either side of the
+// pointer. Wheel up spreads them (zoom in), wheel down closes them. They lift
+// a few frames after the wheel rests, so the game ends its pinch.
+struct Pinch {
+    Contact first, second;
+    Point center{};
+    float spread=0, target=0;
+    int rest=0;
+    // size is the shorter side of the screen in pixels.
+    void sample(bool enabled,float notches,Point at,float size,float seconds,int firstId=0,int secondId=1){
+        if(enabled && notches){
+            if(!first.held){center=at;spread=target=size*.2f;}
+            target=std::clamp(target+notches*size*.06f,size*.03f,size*.45f);
+            rest=0;
+        }
+        const float step=std::fmax(size*2.f*seconds,1.f);
+        spread+=std::clamp(target-spread,-step,step);
+        bool hold=enabled && (first.held || notches);
+        if(hold && spread==target && ++rest>6)hold=false;
+        if(!enabled)rest=0;
+        const Point left{center.x-spread,center.y}, right{center.x+spread,center.y};
+        first.sample(firstId,hold,hold,!hold,!enabled,left,left,seconds);
+        second.sample(secondId,hold,hold,!hold,!enabled,right,right,seconds);
+    }
+    bool visible() const { return first.visible; }
+};
 inline Point thumb(int16_t x,int16_t y,float deadZone){
     float magnitude=std::hypot(float(x),float(y));
     if(magnitude<=deadZone)return {};

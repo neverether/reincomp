@@ -33,6 +33,9 @@ class LinuxDesktopInput {
     bool mirroredMouse=false,backgroundInput=false;
     // The mouse, the controller's A at its ring, and the movement stick (keys, left stick, D-pad).
     Contact pointer,padPointer,movement;
+    // Ctrl and the wheel: two fingers that pinch (desktop-touch.h).
+    bunker::desktop_touch::Pinch pinch;
+    bool wasFlying=false;
     bunker::desktop_touch::BattleMouse battleMouse;
     bunker::desktop_touch::BattleRing battleRing;
     BunkerViewPort *view=nullptr;
@@ -231,7 +234,22 @@ class LinuxDesktopInput {
             storyCovered=onStory(keys);
         }
         const bool inactive=(!focused && !backgroundPad) || covered || storyCovered;
+        // Ctrl and the wheel pinch where the game zooms with two fingers (the character and costume
+        // viewers, pictures). Free flight keeps Ctrl to sink.
+        {
+            const bool ready=focused && !inactive && !wasFlying && !mirroredMouse;
+            const bool ctrlWheel=ready && (key(305) || key(306));
+            const std::initializer_list<const Contact *> others{&pointer,&padPointer,&movement};
+            const int first=fingerFor(pinch.first,others);
+            int second=pinch.second.held ? pinch.second.touch.id : 0;
+            if (!pinch.second.held)
+                while (second==first || std::any_of(others.begin(),others.end(),[&](const Contact *o){
+                           return (o->held || o->visible) && o->touch.id==second; })) ++second;
+            pinch.sample(ready,ctrlWheel ? wheel[1] : 0,at,float(std::max(std::min(w,h),1)),dt,first,second);
+            if (ctrlWheel) wheel[0]=wheel[1]=0;
+        }
         const bool flying=fly(!inactive,pad,at,focused && held(1)!=0,wheel,dt);
+        wasFlying=flying;
 
         play_controller::Frame f;
         f.flying=flying;
@@ -239,8 +257,8 @@ class LinuxDesktopInput {
         // A page of the game's own (a notice) also lies over it: the controller is not for the game under it.
         f.covered=covered || storyCovered || page;
         f.mouse=at; f.wheel=wheel[1];
-        f.mouseUsed=pressed || button || released || down(1) || held(1) || up(1) || wheel[0] || wheel[1];
-        const int mouseId=fingerFor(pointer,{&padPointer,&movement});
+        f.mouseUsed=pressed || button || released || down(1) || held(1) || up(1) || wheel[0] || wheel[1] || pinch.visible();
+        const int mouseId=fingerFor(pointer,{&padPointer,&movement,&pinch.first,&pinch.second});
         // The automation hook's mouse is taken whatever the focus. Unity's own UI still ignores a touch
         // while the game's window is not in front.
         pointer.sample(mouseId,pressed,button,released,
@@ -264,7 +282,7 @@ class LinuxDesktopInput {
         lastBack=padBack; padBack=out.back;
         showRing(out);
 
-        const int padId=fingerFor(padPointer,{&pointer,&movement});
+        const int padId=fingerFor(padPointer,{&pointer,&movement,&pinch.first,&pinch.second});
         padPointer.sample(padId,false,out.tap,false,out.cancelTap || physical,out.at,out.at,dt);
         battleRing.sample(play.combat,battle && !out.coreCovered && !flying && pad.connected && !physical,
                           padPointer,w,h);
@@ -300,7 +318,7 @@ class LinuxDesktopInput {
         }
         bool resized=previousWidth!=w || previousHeight!=h;
         previousWidth=w; previousHeight=h;
-        const int stickId=fingerFor(movement,{&pointer,&padPointer});
+        const int stickId=fingerFor(movement,{&pointer,&padPointer,&pinch.first,&pinch.second});
         movement.sample(stickId,false,moving,false,inactive || physical || resized,origin,to,dt);
         if (movement.visible && movement.touch.phase!=bunker::desktop_touch::Stationary && movement.touch.phase!=bunker::desktop_touch::Moved)
             log("movement phase=%d position=%.0f,%.0f",int(movement.touch.phase),movement.touch.position.x,movement.touch.position.y);
@@ -388,7 +406,8 @@ public:
                 // Only the original field gesture collector should see the stick.
                 if (storyCovered) { s.gpr.x0.qword=0; return; }
                 bool field=s.gpr.x30.qword==GAME_PC(827da4f0);
-                s.gpr.x0.qword=physical+(!physical && pointer.visible)+(!physical && padPointer.visible)+(field && !physical && movement.visible);
+                s.gpr.x0.qword=physical+(!physical && pointer.visible)+(!physical && padPointer.visible)+2*(!physical && pinch.visible())+
+                               (field && !physical && movement.visible);
             };
         } else if (name=="UnityEngine.Input::GetTouch_Injected") {
             touch=reinterpret_cast<decltype(touch)>(fn);
@@ -398,7 +417,7 @@ public:
                 auto out=reinterpret_cast<Touch *>(s.gpr.x1.qword);
                 if (!physical && index>=0) {
                     // The movement-only contact is last, so both views give the others the same indices.
-                    for (const Contact *c:{&pointer,&padPointer,&movement}) {
+                    for (const Contact *c:{&pointer,&padPointer,&pinch.first,&pinch.second,&movement}) {
                         if (c->visible && index--==0) { *out=c->touch; return; }
                     }
                 }

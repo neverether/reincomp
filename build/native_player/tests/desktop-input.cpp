@@ -751,6 +751,28 @@ int main(){
     for(auto &s:scrolls)assert(s[0]==.125f && s[1]==.625f && s[3]==.25f);
     mouseWheel(.5f,.5f,WHEEL_DELTA*3);next();dashboardOpen=true;next();dashboardOpen=false;next();
     assert(scrolls.size()==4 && scrolls.back()[3]==-.25f);
+    // Ctrl and the wheel pinch: two fingers spread apart on wheel up, close on wheel down, and lift
+    // once the wheel rests. Lists don't scroll meanwhile.
+    scrolls.clear();windowsKey=VK_CONTROL;
+    assert(next()==0);
+    auto gap=[&]{return read(1).position.x-read(0).position.x;};
+    auto rests=[&]{int frames=0;while(next()==2 && read(0).phase!=Ended)assert(++frames<40);
+                   assert(read(1).phase==Ended);assert(next()==0);};
+    mouseWheel(.5f,.5f,WHEEL_DELTA);
+    assert(next()==2 && read(0).phase==Began && read(1).phase==Began && read(0).id!=read(1).id);
+    assert(read(0).position.y==read(1).position.y);
+    const float opened=gap();
+    for(int i=0;i<3;++i)assert(next()==2 && read(0).phase!=Began);
+    assert(gap()>opened);
+    rests();
+    mouseWheel(.5f,.5f,-2*WHEEL_DELTA);
+    assert(next()==2 && read(0).phase==Began);
+    const float closing=gap();
+    for(int i=0;i<4;++i)next();
+    assert(gap()<closing);
+    rests();
+    assert(scrolls.empty());
+    windowsKey=0;next();
     shown=desktop_pad::Field;next();
     // "Direct buttons" is the game side's to apply (it tells a controller it is in the field): a key
     // stands for its button whatever the screen, and in the field X keeps its own meaning.
@@ -917,6 +939,6 @@ int main(){
     keys['d']=true;next();assert(movement.held && !padPointer.held);
     keys.fill(false);sonyConnected=false;
     next();assert(launcherToggles==before);
-    std::puts("Native input passed: WASD/arrows, walk hold/toggle, auto-run shortcuts, mouse Back, touch, controller, focus, web pages, resize, triggers, A and Enter, B and Escape with the pop-up, lists.");
+    std::puts("Native input passed: WASD/arrows, walk hold/toggle, auto-run shortcuts, mouse Back, touch, controller, focus, web pages, resize, triggers, A and Enter, B and Escape with the pop-up, lists, Ctrl and wheel pinch.");
     return 0;
 }

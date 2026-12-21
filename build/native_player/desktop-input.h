@@ -92,11 +92,13 @@ static void (*mouseScroll)(float *);
 static void (*physicalTouch)(int,Touch *);
 static uint8_t (*mouseHeld)(int), (*mouseDown)(int), (*mouseUp)(int), (*keyHeld)(int), (*keyDown)(int);
 static Contact pointer, movement, padPointer;
+static bunker::desktop_touch::Pinch pinch;
 static int realCount;
 static std::vector<Touch> fingers;
 // The field HUD and DarkScrollRect both expect Android's primary finger ID
 // to be zero. Share the ID pool across devices for the lifetime of a press.
-static constexpr int64_t mouseFinger = int64_t{1} << 32, padFinger = mouseFinger + 1;
+static constexpr int64_t mouseFinger = int64_t{1} << 32, padFinger = mouseFinger + 1,
+                         pinchFingers[2] = {mouseFinger + 2, mouseFinger + 3};
 static std::vector<std::optional<int64_t>> fingerIds;
 static int fingerId(int64_t source) {
     auto slot = std::find(fingerIds.begin(), fingerIds.end(), source);
@@ -114,6 +116,7 @@ static void sampleFingers(void (*read)(int,Touch *)){
         if (!id) continue;
         if (*id == mouseFinger) { if (!pointer.held) id.reset(); }
         else if (*id == padFinger) { if (!padPointer.held) id.reset(); }
+        else if (*id == pinchFingers[0] || *id == pinchFingers[1]) { if (!pinch.first.held) id.reset(); }
         else if (std::none_of(fingers.begin(), fingers.end(), [&](const Touch &t) {
             return static_cast<uint32_t>(t.id) == *id;
         })) id.reset();
@@ -806,7 +809,19 @@ static void advance(){
     if(nativeWheel.steps)wheel[1]=focused?nativeWheel.steps:0;
     const bool mouseAction=button || mouseDown(0) || mouseUp(0) ||
                            mouseHeld(1) || mouseDown(1) || mouseUp(1) ||
-                           mouseHeld(2) || mouseDown(2) || mouseUp(2) || wheel[0] || wheel[1];
+                           mouseHeld(2) || mouseDown(2) || mouseUp(2) || wheel[0] || wheel[1] || pinch.visible();
+    // Ctrl and the wheel pinch where the game zooms with two fingers (the
+    // character and costume viewers, pictures). Free flight keeps Ctrl to sink.
+    {
+        const bool pinchReady=focused && !flying && !storyCovered;
+        const bool pinchWheel=pinchReady && GetAsyncKeyState(VK_CONTROL)<0;
+        pinch.sample(pinchReady,pinchWheel?wheel[1]:0,pos,float(std::max(std::min(w,h),1)),dt);
+        if(pinchWheel)wheel[0]=wheel[1]=0;
+        if(pinch.first.visible){
+            pinch.first.touch.id=fingerId(pinchFingers[0]);
+            pinch.second.touch.id=fingerId(pinchFingers[1]);
+        }
+    }
     if(sparseMouse){
         static Point lastHover{-1,-1};
         static int oldWidth=0,oldHeight=0;
@@ -1238,7 +1253,7 @@ static void count(State &s,void *){
     // contact to UGUI makes the full-screen HUD claim its pointer ID before
     // the original field gesture detector checks IsPointerOverGameObject.
     const bool fieldGestures=s.gpr.x30.qword==GAME_PC(827da4f0);
-    s.gpr.x0.qword=realCount+pointer.visible+padPointer.visible+(fieldGestures && movement.visible);
+    s.gpr.x0.qword=realCount+pointer.visible+padPointer.visible+2*pinch.visible()+(fieldGestures && movement.visible);
 }
 static void touch(State &s,void *fn){
     advance();
@@ -1252,7 +1267,7 @@ static void touch(State &s,void *fn){
         int synthetic=index-realCount;
         // Keep the movement-only contact last so both views use the same
         // indices for the physical fingers, mouse and controller pointer.
-        for(const auto *contact:{&pointer,&padPointer,&movement}){
+        for(const auto *contact:{&pointer,&padPointer,&pinch.first,&pinch.second,&movement}){
             if(contact->visible && synthetic--==0){
                 std::memcpy(reinterpret_cast<void *>(s.gpr.x1.qword),&contact->touch,sizeof(Touch));
                 return;
@@ -1299,7 +1314,7 @@ static Call bind(const char *keyName,void *fn){
         // can be deferred. Every other consumer sees physical mouse presence.
         if(sparseMouse && s.gpr.x30.qword==GAME_PC(83d27ba0)){
             advance();++mouseChecks;
-            if(!needMouse && !realCount && !pointer.visible && !padPointer.visible && !movement.visible){
+            if(!needMouse && !realCount && !pointer.visible && !padPointer.visible && !movement.visible && !pinch.visible()){
                 s.gpr.x0.qword=0;++idleChecks;return;
             }
         }
