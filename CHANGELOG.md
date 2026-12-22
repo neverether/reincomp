@@ -13,6 +13,23 @@ above the dated sections it holds.
   the upscaler that is running (FSR 4 and DLSS name what they fell back to)
   and the cap. A change applies to the running game.
 
+## 1.8.0 (2026-12-22)
+
+### Desktop
+
+- **Archive.** Preview weapons, poses, locations and objects in the 3D studio. Follow the timeline or open a costume to find its summons.
+- **Summon and quest filters.** Narrow the list in the game. Premium filters include characters, costume series and preferred weapons. Chapter and Event have their own options.
+- **First launch.** Windows and Linux builders can defer compilation to the first launch. Progress screens show how much work remains.
+- **Battle entry.** Reduced pauses when entering turn-based battles on Windows.
+
+### Bunker 2.9.0
+
+- **Daily Summons.** Use your five free daily summons from Premium or Mama’s Room. Both share one allowance. The banner disappears after the draw and returns at the next daily reset.
+- **All in One.** Turn on this optional mod in Pod Programs for free singles and ten-pulls in every content mode. All 280 costumes and 528 eligible weapons have equal chances.
+- **Returning content.** Restored missing summons, five reruns and Record events. Additional Japanese campaigns can be enabled individually. Corrected ticket pricing, elemental lineups and step artwork.
+- **Players.** Importing a save adds its players and keeps the current ones. The Players page also has a delete action.
+- **Gameplay.** Fixed lost items in Mama’s Room, friend support, Arena rankings and equipment, Hidden Story conditions and monthly pass rewards.
+
 ## 1.7.0 (2026-12-21)
 
 ### Desktop
