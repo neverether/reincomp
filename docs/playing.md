@@ -1,11 +1,78 @@
 # Playing on desktop
 
-[Setup](setup.md) · [Controls](#controls) · [Display](#display) · [Saves](#saves) · [Known issues](#known-issues)
+[Setup](setup.md) · [Archive](#archive) · [Controls](#controls) · [Display](#display) · [Saves](#saves) · [Known issues](#known-issues)
 
 Bunker 2.0 opens the new overview by default, even before you sign in.
 Press **Esc** to close a preview or go back one step. For the original
 layout, turn off **Options → Use new design**. To switch back, choose
 **⋮ → Use new design**. The launcher remembers your choice.
+
+## Archive
+
+Open **Archive → Characters** and choose a costume. **Summons** beside the
+stars lists draws that can award that exact costume. Search by banner, ID or
+date. **Featured** means a pickup, **Selection** covers restricted lineups and
+special slots, and **General pool** covers shared draws. Step numbers and
+ownership conditions appear beside the matching entries. Pick a banner for
+the full lineup. Exchange items are listed separately.
+
+The list follows the default rules for your edition with calendar replay off.
+Dates describe the banner run. A costume can join a pool later. Custom rates,
+ownership and calendar settings can affect what you can actually draw.
+
+### Character viewer
+
+In the new design, choose **View in 3D** on a costume.
+The viewer reads your installed game files. The first preview of a model or
+location can take a few seconds to prepare.
+
+- Choose **Weapon** to preview equipment. The paired weapon appears first when
+  known. Filter by class or search by name or ID. Switch between the list and
+  illustrated grid. Both show names and rarity. Weapons that share a name
+  also show their model IDs in the results and the equipped row.
+  The picker stays open when you switch weapons, including on a paused
+  frame. Tap the equipped name to find it in
+  the list, or press **×** beside it to remove the weapon.
+- Use the arrows below the model to step through battle motions. Pause, drag
+  the playhead or choose half or quarter speed. **Motion** has separate
+  **Battle**, **Field** and, when available, **Story** lists. Search by action or
+  scene number. For a motion with multiple parts you can select a single take.
+  The costume keeps its own moves when you try another weapon class, so the
+  grip can differ. Field and story motions hide the weapon.
+- Choose **Outfit** to change costumes while keeping the weapon. On desktop,
+  drag the divider beside the model to resize the controls. Double-click it
+  to reset. The Classic design keeps equipment in **Motion**. All equipment
+  changes are previews and leave your game save untouched.
+- For Joker, Queen, Fox or Crow, choose **Character**, **Persona** or **Together**.
+  The last two open on a paused skill frame. Press play or drag the time
+  slider to inspect the move. **Character** returns to the idle pose.
+- Under **Scene → 3D sets**, choose **Character Viewer**, **Fields**, **Tower**
+  or **Studio & classics**. Search by name or asset ID and adjust the light and angle.
+- **Face** lets you combine a face, eyes and mouth while a motion plays
+  or is paused. Choose **Auto** for one layer or **Reset expression** for all
+  three. **Close-up** toggles the portrait camera. Drag to turn the view and
+  use the camera button to save a picture.
+- Open **Characters → Objects** for the **Props & birds** and **Scenery**
+  galleries. These use the same camera and backgrounds as the figures.
+
+### Schedule timeline
+
+**Archive → Schedule → Timeline** shows historical runs. The chart starts at
+launch. Select a month, choose **2 weeks**, **6 weeks** or **3 months**, and
+toggle categories in the legend. Use search to find a name or ID. A date-only
+record is marked at a single point. **List** opens the filterable catalogue.
+
+On a phone, drag sideways along the dates and vertically to see more rows.
+Tap a bar to read its title and dates below the chart. Use the adjacent button
+to open its record when available. With a keyboard, focus the chart and use
+the left and right arrows to move a week, up and down to select a run, or
+Page Up and Page Down to move through date ranges.
+
+With **Original calendar** running, open **Pod Programs → Content → Timeline**
+for the current loop. The red line marks game time. **Today** brings it back
+into view. The clock with a count filters to runs ending within seven days.
+Browsing the chart leaves game time unchanged. The category choices are
+remembered by Pod Programs.
 
 ## Spending monthly Mama Medals
 

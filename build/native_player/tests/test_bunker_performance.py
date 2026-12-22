@@ -155,6 +155,44 @@ class BrowserChecks(unittest.TestCase):
         else:
             raise unittest.SkipTest("requires Chromium or Chrome")
         cls.addClassCleanup(cls.browser.close)
+        cls.app = Path(CHECKOUT) / "android/app/src/main/python"
+        cls.labels = json.loads((cls.app / "bunker_en.json").read_bytes())
+
+
+class ArchiveControls(BrowserChecks):
+    def test_close_up_label_with_focus_and_hover(self):
+        from jinja2 import Template
+        viewer = native_release.NATIVE / "archive_3d/archive"
+        controls = Template((viewer / "templates/_expressions.html").read_text("utf-8")).render(
+            expressions=[], t=self.labels.get)
+        page = self.browser.new_page(viewport={"width": 393, "height": 852})
+        self.addCleanup(page.close)
+        page.set_content(f"""<html data-design="visual" data-service="archive" data-page="characters" data-view="viewer">
+            <body><main><div class="af-studio"><section class="af-controls"><div id="af-face">
+            {controls}</div></section></div></main></body></html>""")
+        web, archive = self.app / "web/static/css", self.app / "archive/static"
+        for css in (web / "automata.css", archive / "archive.css", web / "visual.css",
+                    archive / "exhibits.css", archive / "folio.css", archive / "reading.css",
+                    archive / "catalogue.css", viewer / "static/viewer.css"):
+            page.add_style_tag(path=css)
+        button = page.locator("#face-focus")
+        self.assertEqual(button.inner_text(), "Close-up")
+        for theme in ("light", "dark"):
+            with self.subTest(theme=theme):
+                page.evaluate("value=>document.documentElement.dataset.theme=value", theme)
+                button.focus()
+                button.hover()
+                for pressed in ("true", "false"):
+                    # Check the first paint and the settled hover. A colour transition
+                    # used to briefly paint the text and background the same colour.
+                    button.evaluate("(b,v)=>b.setAttribute('aria-pressed',v)", pressed)
+                    for _ in range(2):
+                        self.assertTrue(button.evaluate("""b=>{
+                            const s=getComputedStyle(b);
+                            return s.color!==s.backgroundColor && b.scrollWidth<=b.clientWidth+1;
+                        }"""))
+                        page.evaluate("() => Promise.all(document.getAnimations().filter(a => "
+                                      "a instanceof CSSTransition).map(a => a.finished))")
 
 
 class ModSelection(BrowserChecks):
@@ -202,7 +240,7 @@ class ModSelection(BrowserChecks):
                 with self.subTest(theme=theme, active=active):
                     page.mouse.move(0, 0)
                     page.set_content(f'<html data-design="visual" data-theme="{theme}" class="v-ready">'
-                                     f'<style>{styles}</style><body><main>{nav.render(active=active)}</main></body></html>')
+                                     f'<style>{styles}</style><body><main>{nav.render(active=active, t=self.labels.get)}</main></body></html>')
                     link = page.locator(".mod-sources a")
                     current = page.locator('.mod-sources [aria-current="page"]')
                     self.assertEqual(current.inner_text(), "Built-in mods" if active == "mods" else "External mods")

@@ -7,9 +7,10 @@ import subprocess
 import sys
 import tempfile
 
-from native_release import (NATIVE, ROOT, add_mod_pages, calendar_overlay, external_gameplay_overlay, overview_overlay,
-                            prepare_calendar_bonuses, prepare_challenge_tests, prepare_content, prepare_input_bindings,
-                            prepare_mod_library, prepare_native_movement_option, stage_reported_fixes)
+from native_release import (NATIVE, ROOT, add_mod_pages, archive_3d_overlay, calendar_overlay, external_gameplay_overlay,
+                            overview_overlay, prepare_archive_3d, prepare_calendar_bonuses, prepare_challenge_tests,
+                            prepare_content, prepare_input_bindings, prepare_mod_library, prepare_native_movement_option,
+                            prepare_timeline, stage_reported_fixes)
 from native_player.mod_player import add_player_support, add_story_skip
 
 
@@ -188,6 +189,26 @@ def replace(path, *pairs):
     path.write_text(source, encoding="utf-8", newline="\n")
 
 
+def stage_mobile_archive(bunker):
+    """Update both phone builds at their source and flag generated files that need a refresh."""
+    app = bunker / "android/app/src/main/python"
+    overlays = bunker / "overlays"
+    prepare_archive_3d(app)
+    prepare_timeline(app, web_root=overlays / "python")
+    with tempfile.TemporaryDirectory() as scratch:
+        for target, source in archive_3d_overlay(overlays / "server", Path(scratch)).items():
+            shutil.copyfile(source, target)
+    for original, generated, paths in (
+            (overlays / "python/web", app / "web", ("static/js/content.js", "templates/patcher.html",
+             "templates/_panels.html", "static/css/run-timeline.css", "static/js/run-timeline.js")),
+            (overlays / "server/mobile/unityasset", bunker / "server/mobile/unityasset",
+             ("model.go", "animation.go", "actor_sources.go", "humanoid.go"))):
+        for path in paths:
+            if not (generated / path).is_file() or (generated / path).read_bytes() != (original / path).read_bytes():
+                return True
+    return False
+
+
 def prepare(bunker):
     release = json.loads((ROOT / "bunker.lock.json").read_bytes())["bunker"]["release"]
     if (bunker / "VERSION").read_text().strip() != release.removeprefix("v"):
@@ -206,8 +227,11 @@ def prepare(bunker):
             shutil.copyfile(source, target)
     # The 1.2 report fixes go in the same overlays, plus their hook patch.
     staged = stage_reported_fixes(bunker)
+    staged = stage_mobile_archive(bunker) or staged
     companion_patch = bunker / "patches/zz-variation-companions.patch"
-    if not companion_patch.exists():
+    # Bunker 2.8.1 already includes this backport in lunar-tear-vanilla.patch.
+    handler = bunker / "server/internal/gacha/handler.go"
+    if not companion_patch.exists() and "h.Granter.GrantFullAs(user, model.PossessionTypeCompanion" not in handler.read_text(encoding="utf-8"):
         shutil.copyfile(NATIVE / "variation-companions.patch", companion_patch)
         staged = True
     service = bunker / "server/internal/service/bunker_notices.go"

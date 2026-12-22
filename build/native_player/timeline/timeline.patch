@@ -1,0 +1,589 @@
+diff --git a/archive/almanac.py b/archive/almanac.py
+--- a/archive/almanac.py
++++ b/archive/almanac.py
+@@ -6,7 +6,7 @@
+ """
+ from __future__ import annotations
+ 
+-from collections import defaultdict
++from collections import defaultdict, deque
+ from datetime import datetime, timezone
+ from importlib.resources import files
+ import json
+@@ -14,7 +14,7 @@
+ from urllib.parse import urlencode
+ 
+ from bunker_text import t, t_count
+-from .schedule import LAUNCH, FOREVER, month_short
++from .schedule import LAUNCH, FOREVER, DAY, day, month_label, month_short, when
+ from .words import resolve
+ 
+ 
+@@ -22,15 +22,35 @@
+ KINDS = {"summons": "summon", "shops": "shop", "events": "event", "banners": "banner"}
+ 
+ 
+-def _window(dates):
+-    """A date range on the Global service calendar. Never graph placeholder years."""
++def _launch(archive):
++    # Match the original calendar's first week. Older Archive indexes have
++    # no region field. Japan has completed arena seasons before Global opened.
++    japan = LAUNCH - 23 * 7 * DAY
++    if archive and any(japan < r.get("SeasonEndDatetime", 0) < LAUNCH
++                       for r in archive.master("m_pvp_season") if not r.get("IsInvalid")):
++        return japan
++    return LAUNCH
++
++
++def _regional(dates, launch):
++    if dates and launch != LAUNCH and dates["start"] < LAUNCH:
++        return dict(dates, label=resolve(when(dates["start"], dates["end"], launch)["label"]))
++    return dates
++
++
++def _month(ms, launch):
++    return datetime.fromtimestamp(max(launch, ms) / 1000, timezone.utc).strftime("%Y-%m")
++
++
++def _window(dates, launch=LAUNCH):
++    """A date range on the service calendar. Never graph placeholder years."""
+     start, end = dates.get("start"), dates.get("end")
+     if not isinstance(start, int) or not start or start >= LAST:
+         return None
+     end = end if isinstance(end, int) else start
+-    if end < LAUNCH:
++    if end < launch:
+         return None
+-    percent = lambda ms: round((max(LAUNCH, min(ms, LAST)) - LAUNCH) * 100 / (LAST - LAUNCH), 3)
++    percent = lambda ms: round((max(launch, min(ms, LAST)) - launch) * 100 / (LAST - launch), 3)
+     return [percent(start), percent(max(start, end))]
+ 
+ 
+@@ -52,6 +72,7 @@
+ 
+     def __init__(self, archive):
+         self.archive = archive
++        self.launch = _launch(archive)
+         self.root = Path(archive.art_root)
+         master = archive.master
+         self.inventory = {}
+@@ -179,14 +200,15 @@
+     kind = KINDS.get(tab, tab)
+     ident = item.get("id", "")
+     href = f"/schedule/{kind}/{ident}" if tab in ("events", "summons", "shops") else ""
+-    dates = item.get("when") or {}
++    launch = stock.launch
++    dates = _regional(item.get("when"), launch) or {}
+     label = dates.get("label") or ""
+     windows = [dates]
+     tag = item.get("kind", group["label"])
+     title = item.get("title") or item.get("name") or ""
+     art, tags = item.get("art", ""), []
+     if tab == "summons":
+-        windows = [d for d in item["runs"] if d["ran"] or not item["ran"]]
++        windows = [_regional(d, launch) for d in item["runs"] if d["ran"] or not item["ran"]]
+         if item.get("additional"):
+             label = item["opening"] or t("archive.schedule.no_date")
+             if item["paid"]:
+@@ -218,10 +240,13 @@
+             tags.append(t("archive.schedule.dated_elsewhere"))
+         elif not dates["ran"] and not art:
+             tags.append(t("archive.schedule.no_english_art"))
+-    bars = [window for d in windows if (window := _window(d))]
+-    years = sorted({str(datetime.fromtimestamp(max(LAUNCH, d["start"]) / 1000, timezone.utc).year)
++    bars = [window for d in windows if (window := _window(d, launch))]
++    years = sorted({str(datetime.fromtimestamp(max(launch, d["start"]) / 1000, timezone.utc).year)
+                     for d in windows if d.get("start") and d["start"] < FOREVER})
+-    return dict(key=f"{kind}-{ident}", group=str(group["key"]), tag=tag, title=title, art=art,
++    month = str(group["key"])
++    if launch != LAUNCH and month == _month(LAUNCH, launch):
++        month = _month(item.get("first", dates.get("start", LAUNCH)), launch)
++    return dict(key=f"{kind}-{ident}", group=month, tag=tag, title=title, art=art,
+                 date=label, href=href, badges=tags, years=years, spans=bars, icon=kind)
+ 
+ 
+@@ -232,17 +257,44 @@
+             row = _row(tab, item, group, stock)
+             if tab == "other":
+                 row["key"] = f"{group['key']}-{item.get('id', '')}-{len(rows)}"
++                if row["date"] != item["when"]["label"]:
++                    row["original_date"] = item["when"]["label"]
+             rows.append(row)
+     return rows
+ 
+ 
+-def timeline(groups, by_tab):
++def _run_dates(archive):
++    """Join legacy timeline entries back to their indexed windows without parsing localized dates.
++
++    Old databases only store a target, title and date label on the combined
++    timeline. Read the precise times from the same source tabs that built it.
++    Two distinct runs can share a day label. Consume them in start order.
++    """
++    dates = defaultdict(list)
++    if archive:
++        for tab in ("summons", "events", "shops", "other"):
++            for group in archive.schedule(tab).tabs[tab]:
++                for item in group["items"]:
++                    if tab == "other":
++                        target = group["key"], resolve(item["title"])
++                    else:
++                        target = f"{KINDS[tab]}-{item['id']}", ""
++                    periods = item["runs"] if tab == "summons" else [item["when"], *item.get("seasons", ())]
++                    for period in periods:
++                        if period["limited"]:
++                            dates[(*target, resolve(period["label"]))].append((period["start"], period["end"]))
++    return {key: deque(sorted(values)) for key, values in dates.items()}
++
++
++def timeline(groups, by_tab, archive=None):
+     """Use the *specific* run on the timeline, not the first run of a banner."""
+     by_key, by_date = {}, {}
++    dates = _run_dates(archive)
++    launch = _launch(archive)
+     for tab, rows in by_tab.items():
+         if tab == "other":
+             for row in rows:
+-                by_date[row["group"], row["title"], row["date"]] = row
++                by_date[row["group"], row["title"], row.get("original_date", row["date"])] = row
+         else:
+             by_key.update((row["key"], row) for row in rows)
+     rows = []
+@@ -253,15 +305,29 @@
+             href = entry.get("href") or item["link"]
+             if entry.get("icon") == "other":
+                 href = "/schedule?tab=other#" + entry["key"]
+-            rows.append(dict(key="run-" + str(len(rows)), group=group["key"], tag=item["kind"],
+-                             title=item["title"], date=item["label"], art=entry.get("art", ""),
+-                             icon=entry.get("icon", "other"), href=href, badges=[], years=[group["key"][:4]],
+-                             spans=entry.get("spans", []) if item["label"] == entry.get("date") else []))
++            target = (fragment, item["title"] if entry.get("icon") == "other" else "", item["label"])
++            periods = dates.get(target)
++            start, end = periods.popleft() if periods else (0, 0)
++            span = _window(dict(start=start, end=end), launch)
++            month = _month(start, launch) if span else group["key"]
++            label = _regional(dict(start=start, end=end, label=item["label"]), launch)["label"] if span else item["label"]
++            if span and start == end:
++                label = resolve(day(start)) + " · " + t("archive.schedule.date_only", "Date only")
++            rows.append(dict(key="run-" + str(len(rows)), group=month, tag=item["kind"],
++                             start=max(start, launch) if span else None, end=min(end, LAST) if span else None,
++                             lane="arena" if fragment == "arena" else entry.get("icon", "other"),
++                             title=item["title"], date=label, art=entry.get("art", ""),
++                             icon=entry.get("icon", "other"), href=href, badges=[], years=[month[:4]],
++                             spans=[span] if span else entry.get("spans", []) if item["label"] == entry.get("date") else []))
+     return rows
+ 
+ 
+ def shelf(tab, items, groups):
+     sections = []
++    # A Japanese legacy index buckets the first five months under July.
++    missing = {row["group"] for row in items} - {str(g["key"]) for g in groups}
++    if missing:
++        groups = [dict(key=k, label=resolve(month_label(k))) for k in sorted(missing)] + groups
+     for g in groups:
+         entries = [r for r in items if r["group"] == str(g["key"])]
+         sections.append(dict(key=str(g["key"]), label=g["label"], count=len(entries),
+@@ -272,6 +338,13 @@
+ 
+ def entry(stock, archive, item, rows, tab, story, summons):
+     """Enhance one resolved entry. Never mutate the cached historical rows."""
++    if stock.launch != LAUNCH:
++        item = item.copy()
++        if "when" in item:
++            item["when"] = _regional(item["when"], stock.launch)
++        for name in ("runs", "seasons"):
++            if name in item:
++                item[name] = [_regional(d, stock.launch) for d in item[name]]
+     kind = KINDS[tab]
+     key = f"{kind}-{item['id']}"
+     at = next(i for i, r in enumerate(rows) if r["key"] == key)
+@@ -318,4 +391,4 @@
+                 before=rows[at-1]["href"] if at else "",
+                 after=rows[at+1]["href"] if at+1 < len(rows) else "",
+                 back="/schedule?" + urlencode(dict(tab=tab, focus=key)),
+-                axis=[resolve(month_short(LAUNCH)), "2022", "2023", resolve(month_short(LAST-1))])
++                axis=[resolve(month_short(stock.launch)), "2022", "2023", resolve(month_short(LAST-1))])
+diff --git a/archive/app.py b/archive/app.py
+--- a/archive/app.py
++++ b/archive/app.py
+@@ -812,7 +812,7 @@
+         if tab == "timeline":
+             tabs = {name: programme(name, version, stamp)["rows"]
+                     for name in ("summons", "events", "shops", "other")}
+-            cards = almanac.timeline(groups, tabs)
++            cards = almanac.timeline(groups, tabs, archive)
+         else:
+             cards = almanac.cards(groups, tab, stock(version))
+         return almanac.shelf(tab, cards, groups)
+diff --git a/archive/portfolios.py b/archive/portfolios.py
+--- a/archive/portfolios.py
++++ b/archive/portfolios.py
+@@ -194,7 +194,7 @@
+         row(t("archive.visual.battle"),other)
+     elif key == "schedule":
+         row(t("archive.visual.timeline"),[plate(contents[k],total(count(k)),image=photo(scene) or first(k))
+-                                         for k,scene in (("events",3022304),("summons",3026201),("shops",3022302))])
++                                         for k,scene in (("timeline",3024202),("events",3022304),("summons",3026201),("shops",3022302))])
+         event_pictures = {"Record": photo(3022301), "Variation": art.get(("library", "content")),
+                           "Remnant": photo(3026204), "Daily": photo(3022301), "Guerrilla": photo(3026201),
+                           "Character Quest": art.get(("library","event_quest_type_06")), "Hidden": photo(3018103),
+@@ -216,7 +216,7 @@
+                 tiles.append(plate(dict(label=year,href=contents[k]["href"]+"&year="+year),total(sum(months)),
+                                    months=[dict(value=n,height=round(n*100/peak)) for n in months]))
+             row(heading,tiles+other)
+-        row(t("archive.visual.more"),[plate(contents[k],total(count(k)),image=first(k)) for k in ("timeline","banners","other")])
++        row(t("archive.visual.more"),[plate(contents[k],total(count(k)),image=first(k)) for k in ("banners","other")])
+     return rows
+ 
+ 
+diff --git a/archive/schedule.py b/archive/schedule.py
+--- a/archive/schedule.py
++++ b/archive/schedule.py
+@@ -110,16 +110,16 @@
+     return t("archive.date.month", month=_month_name(at.month, True), year=at.year)
+ 
+ 
+-def when(start: int, end: int) -> dict:
++def when(start: int, end: int, launch: int = LAUNCH) -> dict:
+     """A date range as the pages show it, its label a reference. Content from before global launch is there
+     from launch and an end past the service is none. A start past it is the game data's placeholder (most
+     are 19 Aug to 16 Sep 2099): the row's real dates are not in the data, which does not mean it never ran."""
+     if start >= FOREVER:
+         label = t("archive.schedule.no_date")
+     elif end >= FOREVER:
+-        label = t("archive.schedule.from_launch_no_end") if start < LAUNCH else t("archive.schedule.from_no_end", start=day(start))
++        label = t("archive.schedule.from_launch_no_end") if start < launch else t("archive.schedule.from_no_end", start=day(start))
+     else:
+-        label = t("archive.schedule.range", start=LAUNCH_DAY if start < LAUNCH else day(start), end=day(end))
++        label = t("archive.schedule.range", start=LAUNCH_DAY if start < launch else day(start), end=day(end))
+     return {"start": start, "end": end, "label": label, "ran": start < FOREVER,
+             "limited": start < FOREVER and end < FOREVER}
+ 
+diff --git a/archive/static/programme.js b/archive/static/programme.js
+--- a/archive/static/programme.js
++++ b/archive/static/programme.js
+@@ -34,11 +34,68 @@
+   const prev=$("[data-prev]"),next=$("[data-next]"),sidebar=$(".ad-sidebar");
+   const names={summon:"diamond",shop:"case",event:"story",banner:"photo",other:"time"};
+   const url=new URL(location.href),params=url.searchParams,labels=new Map(groups.map(g=>[g.key,g.label]));
+-  const indices=rows.map(row=>normal([row.key,row.title,row.date,row.tag,labels.get(row.group),...row.badges].join(" ")));
++  const indices=rows.map(row=>normal([row.key,row.title,row.date,row.tag,row.href?.split("/").pop(),labels.get(row.group),...row.badges].join(" ")));
++  const chart=$(".ad-chart"),chartButton=$("[data-chart]"),listButton=$("[data-cards]");
++  let timeline, chartState, hidden, term="";
++  function showChart(on){
++    if(!chart)return;
++    chart.hidden=!on;browser.hidden=on;select.hidden=on;
++    if(year)year.hidden=on;
++    chartButton.setAttribute("aria-pressed",String(on));listButton.setAttribute("aria-pressed",String(!on));
++    params.set("layout",on?"chart":"list");
++    if(!on)return;
++    term=normal(field.value).replace(/^#(?=[0-9])/,"");
++    const first=rows.find(r=>r.start!=null&&(select.value?r.group===select.value:year?.value&&r.group.startsWith(year.value+"-")));
++    select.value="";
++    if(year)year.value="";
++    if(timeline){
++      if(first)timeline.goTo(first.start);
++      else timeline.refresh(true);
++      return;
++    }
++    const {kinds,words}=JSON.parse($("#ad-calendar").textContent);
++    const events=rows.map((r,index)=>({...r,kind:r.lane,name:r.title,index,
++      art:r.art&&browser.dataset.art?browser.dataset.art.replace("__asset__",r.art):""}));
++    const anchor=Date.parse((params.get("on")||"")+"T00:00:00Z");
++    const requested=rows.find(r=>r.key===(focus||params.get("run")));
++    chartState={days:Number(params.get("days")),active:requested?.key,picked:!!requested,
++      filters:!!field.value,anchor:first?.start??(Number.isFinite(anchor)?anchor:requested?.start)};
++    hidden=new Set((params.get("hide")||"").split(",").filter(k=>kinds.some(([key])=>key===k)));
++    timeline=window.BunkerTimeline(chart,{
++      events,kinds,words,hidden,state:chartState,matches:e=>indices[e.index].includes(term),
++      link:e=>{
++        if(!e.href)return null;
++        const a=make("a","",words.open);
++        a.href=e.href;a.append(icon("forward"));a.setAttribute("aria-label",words.open+" · "+e.name);
++        return a;
++      },
++      onChange:()=>{
++        params.set("on",new Date(chartState.anchor).toISOString().slice(0,10));
++        params.set("days",chartState.days);
++        if(hidden.size)params.set("hide",[...hidden].join(","));else params.delete("hide");
++        if(chartState.active)params.set("run",chartState.active);else params.delete("run");
++        remember();
++      }
++    });
++  }
++  if(chart){
++    chartButton.onclick=()=>{if(chart.hidden)showChart(true)};
++    listButton.onclick=()=>{
++      if(chart.hidden)return;
++      showChart(false);
++      focus=chartState?.active||"";
++      if(focus){
++        select.value="";
++        if(year)year.value="";
++      }
++      filter(true);
++    };
++  }
+   const pad=n=>String(n).padStart(2,"0"),size=12;
+   let at=0,match=[],focus="";
+   function remember(){
+-    const data={year:year?.value,group:select.value,find:field.value,p:at?at+1:"",focus};
++    const data=chart&&!chart.hidden?{year:"",group:"",find:field.value,p:"",focus:""}:
++      {year:year?.value,group:select.value,find:field.value,p:at?at+1:"",focus};
+     for(const [k,v] of Object.entries(data))if(v)params.set(k,v);else params.delete(k);
+     url.hash="";params.delete("q");
+     try{history.replaceState(history.state,"",url)}catch(_){}
+@@ -120,7 +177,12 @@
+   for(const b of $$("button",sidebar))b.addEventListener("click",()=>{select.value=b.dataset.key;filter()});
+   select.addEventListener("change",()=>filter());
+   if(year)year.addEventListener("change",()=>{select.value="";filter()});
+-  field.addEventListener("input",()=>filter());
++  field.addEventListener("input",()=>{
++    if(timeline&&!chart.hidden){
++      term=normal(field.value).replace(/^#(?=[0-9])/,"");
++      timeline.refresh(true);
++    }else filter();
++  });
+   prev.addEventListener("click",()=>{focus="";paint(at-1)});
+   next.addEventListener("click",()=>{focus="";paint(at+1)});
+   function start(){
+@@ -136,6 +198,11 @@
+       if(year)year.value="";
+       field.value="";
+     }
++    if(chart){
++      const on=!id&&params.get("layout")!=="list"&&(params.get("layout")==="chart"||!(group||focus||params.get("year")||params.get("p")));
++      showChart(on);
++      if(on)return;
++    }
+     filter(true);
+     const chosen=$("[aria-pressed=true]",sidebar);
+     if(chosen)sidebar.scrollTop=chosen.offsetTop-sidebar.offsetTop;
+diff --git a/archive/templates/base.html b/archive/templates/base.html
+--- a/archive/templates/base.html
++++ b/archive/templates/base.html
+@@ -41,6 +41,10 @@
+   {% endif %}
+   {% if active == "schedule" %}
+   <link rel="stylesheet" href="{{ asset('programme.css') }}">
++  {% if tab|default("") == "timeline" %}
++  <link rel="stylesheet" href="{{ static_prefix }}/static/css/run-timeline.css">
++  <script defer blocking="render" src="{{ static_prefix }}/static/js/run-timeline.js"></script>
++  {% endif %}
+   <script defer blocking="render" src="{{ asset('programme.js') }}"></script>
+   {% endif %}
+   {% if active == "music" %}
+diff --git a/archive/templates/programme.html b/archive/templates/programme.html
+--- a/archive/templates/programme.html
++++ b/archive/templates/programme.html
+@@ -10,6 +10,12 @@
+   {% for key,label in tabs %}<option value="/schedule?tab={{ key }}"{% if key == tab %} selected{% endif %}>{{ label }}</option>{% endfor %}
+   </select>
+   <span class="ad-help has-info">{{ info(t("archive.schedule.original_info") if original else t("archive.schedule.patched_info")) }}</span>
++  {% if tab == "timeline" %}
++  <div class="ad-layout" role="group" aria-label="{{ t('archive.schedule.view_label') }}">
++    <button type="button" data-chart aria-pressed="true" data-icon="time" title="{{ t('archive.schedule.chart', 'Chart') }}">{{ t("archive.schedule.chart", "Chart") }}</button>
++    <button type="button" data-cards aria-pressed="false" data-icon="records" title="{{ t('archive.schedule.list', 'List') }}">{{ t("archive.schedule.list", "List") }}</button>
++  </div>
++  {% endif %}
+   {% if years|length > 1 %}
+   <select class="ad-year" aria-label="{{ t('archive.visual.filter_date') }}">
+     <option value="">{{ t("archive.visual.filter_date") }}</option>
+@@ -23,6 +29,19 @@
+   <label class="v-search ad-search" data-icon="search"><input type="search" aria-label="{{ t('archive.visual.filter_calendar') }}" placeholder="{{ t('archive.visual.filter_calendar') }}" autocomplete="off"></label>
+ </div>
+ {% if not original %}<p class="ad-notice">{{ t("archive.schedule.patched_note") }}</p>{% endif %}
++{% if tab == "timeline" %}
++<div class="ad-chart"></div>
++<script type="application/json" id="ad-calendar">{{ {
++  "kinds":[["summon",t("archive.schedule.summons")],["event",t("archive.schedule.events")],
++           ["shop",t("archive.schedule.shops")],["arena",t("pods.calendar.kind_arena")],
++           ["other",t("archive.schedule.other")]],
++  "words":{"zoom":[t("pods.patcher.zoom_2_weeks"),t("pods.patcher.zoom_6_weeks"),t("pods.patcher.zoom_3_months")],
++           "month":t("archive.visual.by_month"),"origin":t("archive.schedule.launch"),"timeline":t("archive.schedule.timeline"),
++           "prev":t("common.visual.previous"),"next":t("common.visual.next"),"empty":t("common.visual.empty"),
++           "range":t("pods.visual.common.range","Time range"),"filters":t("archive.visual.filter_calendar"),
++           "open":t("common.visual.view_details"),"all":t("pods.visual.common.all")}
++}|tojson }}</script>
++{% endif %}
+ <div class="ad-browser ad-{{ mode }}" data-art="{% if images %}{{ img('thumb','__asset__') }}{% endif %}">
+   <nav class="ad-side" aria-label="{{ directory_name }}">
+     <h2 class="v-label">{{ directory_name }}</h2>
+diff --git a/web/static/js/content.js b/web/static/js/content.js
+--- a/web/static/js/content.js
++++ b/web/static/js/content.js
+@@ -61,7 +61,11 @@
+     };
+     const heading=(name,fn,...extra)=>bar(button("p-icon co-back",name,fn,"back"),...extra);
+     const pickerViews=new Map(), firstCovers=new Map();
++    const compactCalendar=matchMedia("(max-width:900px), (max-height:599px)");
++    let runChart;
+     function paint(state,...parts) {
++      runChart?.disconnect();runChart=null;
++      compactCalendar.onchange=null;
+       compactPicker.onchange=null;
+       if(state!=="custom"){pickerViews.clear();firstCovers.clear()}
+       work.dataset.view=state;
+@@ -1176,57 +1180,48 @@
+       draw();
+     }
+     const hidden=new Set(fromData?.hidden||[]);
+-    let zoom=42, selectedEvent=null, timelineSave=Promise.resolve();
+-    const zoomText=$$("#tl-zoom button",original).map(clean);
++    const timelineState={};
++    let timelineSave=Promise.resolve();
+     function timeline(){
+-      const controls=group(), list=box("p-list co-list"), detail=box("co-section"), labels=box("co-scale");
+-      const range=optionList(w.range,[14,42,92].map((n,i)=>[n,zoomText[i]||n+"d"]),n=>{zoom=+n;draw()});
+-      range.value=String(zoom);
+-      const lo=C.now-7*C.day;
+-      function inspectEvent(e){
+-        selectedEvent=e;
+-        [...list.children].forEach(node=>selected($("button",node),node.entry===e));
+-        const full=e.end-e.start;
+-        const fill=Math.min(full,Math.max(0,C.now-e.start));
+-        const until=e.end<=C.end?date(shift(e.end-1)):w.open;
+-        detail.replaceChildren(title(kindLabel(e.kind)),poster(e,"co-feature "+e.kind),
+-          bar(label(e.name),book(e.ref,e.name)),meter(fill,full,e.name),
+-          metric(w.dateStart,date(shift(e.start))),metric(w.dateEnd,until));
+-        animate(detail);
+-      }
+-      function draw(){
+-        const hi=Math.min(C.end,C.now+(zoom===92?92:zoom-7)*C.day);
+-        const span=hi-lo;
+-        const shown=events.filter(e=>calKinds.includes(e.kind)&&e.start<hi&&e.end>lo&&!hidden.has(e.kind)).sort((a,b)=>a.start-b.start);
+-        labels.replaceChildren(...[0,.5,1].map(x=>note(month(lo+x*span))));
+-        list.replaceChildren();
+-        controls.replaceChildren(...calKinds.map((k,i)=>{
+-          const items=fromData.rows.find(r=>r.kind===k).items;
+-          const b=plain(kindLabel(k)+" · "+items.length,()=>{
+-            if(hidden.has(k))hidden.delete(k);else hidden.add(k);
+-            const body=new URLSearchParams({hidden:[...hidden].join(",")});
+-            timelineSave=timelineSave.then(()=>fetch(calURL("timeline"),{method:"POST",body})).then(r=>{if(!r.ok)throw Error()}).catch(()=>V.notify(w.failed,"error"));
+-            draw();
+-          });
+-          b.style.setProperty("--kind",colors[i]);return selected(b,!hidden.has(k));
+-        }));
+-        for (const e of shown) {
+-          const row=button("p-row",e.name,()=>inspectEvent(e));
+-          const line=box("co-span",make("i"));
+-          line.style.setProperty("--left",100*(Math.max(e.start,lo)-lo)/span+"%");
+-          line.style.setProperty("--length",100*(Math.min(e.end,hi)-Math.max(e.start,lo))/span+"%");
+-          line.style.setProperty("--today",100*(C.now-lo)/span+"%");
+-          line.style.setProperty("--kind",colors[calKinds.indexOf(e.kind)]);
+-          row.append(line);const node=box("co-linked co-period",row,book(e.ref,e.name));node.entry=e;list.append(node);
+-        }
+-        if(!shown.length)detail.replaceChildren(note(w.noMatches));
+-        else inspectEvent(shown.includes(selectedEvent)?selectedEvent:shown.find(e=>e.art&&e.kind==="summon"&&e.end>C.now)||shown.find(e=>e.art&&e.end>C.now)||shown[0]);
+-      }
+-      keyRows(list,".p-row",b=>inspectEvent(b.parentElement.entry));
+-      controls.classList.add("co-kinds");
+-      paint("timeline",calHeader(1),split(section(bar(controls,range),labels,list),detail),
+-        calFoot(note(t.today+" · "+date(shift(C.now))),plain(w.weekMap,map)));
+-      draw();
++      // Use the same local day as the date and week pages, even when a range
++      // crosses a daylight-saving change. Never feed display times to calJump.
++      const wall=ms=>{
++        const local=new Date(shift(ms));
++        return local.getTime()-local.getTimezoneOffset()*60000;
++      };
++      const host=box("co-calendar");
++      const header=calHeader(1), footer=calFoot(note(t.today+" · "+date(shift(C.now))),plain(w.weekMap,map));
++      const off=header.lastElementChild;
++      off.classList.add("rt-mode");
++      paint("timeline",header,host,footer);
++      const placeMode=()=>(compactCalendar.matches?footer:header).append(off);
++      compactCalendar.onchange=placeMode;
++      placeMode();
++      const words=M.timelineWords;
++      const duration=ms=>{
++        const minutes=Math.max(1,Math.floor(ms/60000));
++        const hours=Math.floor(minutes/60);
++        if(hours>=24)return words.days.replace("{n}",Math.floor(hours/24))+
++          (hours%24?" "+words.hours.replace("{n}",hours%24):"");
++        return (hours?words.hours.replace("{n}",hours)+" ":"")+words.minutes.replace("{n}",minutes%60);
++      };
++      const status=e=>e.end<=C.now?words.ended:e.start>C.now?words.opens.replace("{time}",duration(e.start-C.now)):
++        e.end>C.end?w.open:words.left.replace("{time}",duration(e.end-C.now));
++      const runs=events.filter(e=>calKinds.includes(e.kind)).map((e,i)=>({
++        ...e,key:"calendar-"+i,start:wall(e.start),end:wall(e.end),art:e.art?banner(e.art):"",
++        status:status(e),soon:e.start<=C.now&&e.end>C.now&&e.end<=C.now+7*C.day,
++        date:date(shift(e.start))+" – "+(e.end<=C.end?date(shift(e.end-1)):w.open)
++      }));
++      runChart=window.BunkerTimeline(host,{
++        events:runs,kinds:calKinds.map(k=>[k,kindLabel(k)]),words:M.timelineWords,hidden,
++        state:timelineState,now:wall(C.now),start:wall(C.start),end:wall(C.end),allowList:true,
++        link:e=>book(e.ref,e.name,false),
++        onHidden:()=>{
++          const body=new URLSearchParams({hidden:[...hidden].join(",")});
++          timelineSave=timelineSave.then(()=>fetch(calURL("timeline"),{method:"POST",body}))
++            .then(r=>{if(!r.ok)throw Error()}).catch(()=>V.notify(w.failed,"error"));
++        }
++      });
+     }
+ 
+     function preflight(){
+@@ -1288,7 +1283,7 @@
+     // Keep in-progress work on this page's history entry. An Archive visit
+     // may reload the page instead of restoring the original WebView document.
+     const saved=!page&&V.archiveTrail(()=>({
+-      view:work.dataset.view,initial:data.choices,originalConfig,start:C?.start,launchIndex,
++      view:work.dataset.view,initial:data.choices,originalConfig,start:C?.start,launchIndex,timelineState,
+       ...snapshot(),undo,redo,drafts,family,scroll:scrollY,
+       detail:$(".co-detail",work)?.scrollTop||0,diff:$(".co-diff",work)?.scrollTop||0,
+       exchange:!!$('.co-dtabs .p-tab:nth-child(2)[aria-pressed=true]',work)
+@@ -1304,11 +1299,12 @@
+       else if(saved.view==="review"){showReview();$(".co-diff",work).scrollTop=saved.diff}
+       else if(!C&&saved.view==="follow"){launchIndex=saved.launchIndex||0;follow()}
+       else if(C&&saved.view==="schedule")schedule();
+-      else if(C&&saved.view==="timeline")timeline();
++      else if(C&&saved.view==="timeline"){Object.assign(timelineState,saved.timelineState);timeline()}
+       else if(C&&saved.view==="map")map();
+       else showHome();
+       window.scrollTo(0,saved.scroll);
+     }
++    else if(C&&location.hash==="#timeline")timeline();
+     else if(C&&location.hash==="#schedule")schedule();
+     else showHome();
+   };
+diff --git a/web/templates/_panels.html b/web/templates/_panels.html
+--- a/web/templates/_panels.html
++++ b/web/templates/_panels.html
+@@ -5,6 +5,10 @@
+   "mods": "mods", "textures": "textures", "display": "display", "language": "language", "backups": "backups"
+ }.get(active) %}
+ {% if panel %}
++  {% if panel == "content" %}
++  <link rel="stylesheet" href="{{ static_prefix }}/static/css/run-timeline.css">
++  <script defer src="{{ static_prefix }}/static/js/run-timeline.js"></script>
++  {% endif %}
+   <link rel="stylesheet" href="{{ static_prefix }}/static/css/{{ panel }}.css">
+   <script defer src="{{ static_prefix }}/static/js/{{ panel }}.js"></script>
+ {% endif %}
+diff --git a/web/templates/patcher.html b/web/templates/patcher.html
+--- a/web/templates/patcher.html
++++ b/web/templates/patcher.html
+@@ -20,6 +20,15 @@
+   "yes": t("pods.patcher.medal_shops_open"), "no": t("pods.patcher.medal_shops_closed"),
+   "previous": t("pods.patcher.previous_versions"), "source": t("pods.patcher.original_file"),
+   "schedule": t("pods.patcher.schedule"), "timeline": t("pods.patcher.timeline"),
++  "timelineWords": {"zoom": [t("pods.patcher.zoom_2_weeks"),t("pods.patcher.zoom_6_weeks"),t("pods.patcher.zoom_3_months")],
++    "timeline": t("pods.patcher.timeline"), "list": t("archive.schedule.list", "List"), "month": t("archive.visual.by_month"),
++    "prev": t("common.visual.previous"), "next": t("common.visual.next"), "origin": t("pods.patcher.tl_today"),
++    "ended": t("pods.patcher.tl_ended"), "opens": t("pods.patcher.tl_opens_in", time="{time}"),
++    "left": t("pods.patcher.tl_left", time="{time}"), "soon": t("pods.patcher.tl_ending_soon", n="{n}"),
++    "days": t("pods.patcher.tl_days", n="{n}"), "hours": t("pods.patcher.tl_hours", n="{n}"),
++    "minutes": t("pods.patcher.tl_minutes", n="{n}"), "range": t("pods.visual.common.range","Time range"),
++    "filters": t("archive.visual.filters","Filters"),
++    "empty": t("common.visual.empty"), "all": t("pods.visual.common.all")},
+   "off": t("pods.patcher.calendar_off"), "offInfo": t("pods.patcher.calendar_off_info"),
+   "soon": t("pods.patcher.tl_ending_soon", n="{n}"), "next": t("pods.calendar.next_update"),
+   "jump": t("pods.patcher.jump_to"), "notYet": t("pods.patcher.summons_pending")
+@@ -124,6 +133,7 @@
+ <script type="application/json" id="timeline-data">{{ calendar.timeline|tojson }}</script>
+ <script>
+ (() => {
++  if (document.getElementById("content-meta")) return;
+   const data = JSON.parse(document.getElementById("timeline-data").textContent);
+   // The timeline's words, from Bunker's catalogue; {time}, {day}, {n} are filled in here.
+   const MSG = {{ {"zoom2w": t("pods.patcher.zoom_2_weeks"), "zoom6w": t("pods.patcher.zoom_6_weeks"), "zoom3m": t("pods.patcher.zoom_3_months"),

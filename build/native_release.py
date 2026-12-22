@@ -267,6 +267,17 @@ def ui_backported(app):
             or 'pod_static.mount(' in (app/'android_runtime.py').read_text(encoding='utf-8'))
 
 
+def prepare_archive_3d(app):
+    """Extend the pinned Archive in the staged player, leaving the checkout alone."""
+    source = NATIVE/'archive_3d'
+    if 'MODEL_VERSION =' not in (app/'archive/media.py').read_text(encoding='utf-8'):
+        run('git', '-c', 'core.autocrlf=false', 'apply', '--no-index', '--ignore-space-change',
+            source/'archive.patch', cwd=app,
+            env={**os.environ, 'GIT_CEILING_DIRECTORIES': str(app.resolve().parent)})
+    shutil.copytree(source/'archive', app/'archive', dirs_exist_ok=True,
+                    ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
+
+
 def prepare_desktop_app(app):
     # Backport Bunker's UI changes to the staged copy until the release pin
     # includes them. Keep the player's checkout and its revision untouched.
@@ -284,6 +295,7 @@ def prepare_desktop_app(app):
         run('git', '-c', 'core.autocrlf=false', 'apply', '--no-index', '--ignore-space-change',
             NATIVE/'archive-language.patch', cwd=app,
             env={**os.environ, 'GIT_CEILING_DIRECTORIES': str(app.resolve().parent)})
+    prepare_archive_3d(app)
     prepare_story_challenges(app)
     prepare_content(app)
     summons = NATIVE/'summons'
@@ -294,6 +306,22 @@ def prepare_desktop_app(app):
             for original, patched in patched_sources(picker, summons/'picker.patch', Path(scratch)).items():
                 shutil.copyfile(patched, original)
     shutil.copyfile(summons/'japanese.json', app/'desktop_japanese.json')
+    prepare_timeline(app)
+
+
+def prepare_timeline(app, web_root=None):
+    """Share one timeline between Pod Programs and the historical Archive."""
+    source = NATIVE/'timeline'
+    # On phones the Archive is tracked directly but the web tree is generated
+    # from overlays/python. Keep each part independently repeatable.
+    web_root = web_root or app
+    for root, folder, script in ((app, 'archive', 'static/programme.js'),
+                                 (web_root, 'web', 'static/js/content.js')):
+        if 'window.BunkerTimeline(' not in (root/folder/script).read_text(encoding='utf-8'):
+            run('git', '-c', 'core.autocrlf=false', 'apply', '--no-index', '--ignore-space-change',
+                f'--include={folder}/*', source/'timeline.patch', cwd=root,
+                env={**os.environ, 'GIT_CEILING_DIRECTORIES': str(root.resolve().parent)})
+    shutil.copytree(source/'static', web_root/'web/static', dirs_exist_ok=True)
 
 
 def prepare_native_movement_option(app, mobile=None):
@@ -778,13 +806,25 @@ def overview_overlay(source, work):
     return overlay
 
 
+def archive_3d_overlay(source, work):
+    home = (source/'mobile/unityasset').resolve()
+    additions = NATIVE/'archive_3d'
+    overlay = {}
+    if 'sources := actorSources{' not in (home/'model.go').read_text(encoding='utf-8'):
+        overlay = patched_sources([home/'model.go', home/'animation.go'],
+                                  additions/'unityasset.patch', work/'archive-3d-overlay')
+    for name in ('actor_sources.go', 'humanoid.go'):
+        overlay[home/name] = additions/name
+    return overlay
+
+
 def windows_archive_overlay(source, work, extra=None):
     # Apply the same streaming verifier to the server's local imports and
     # the Archive helper's resumable HTTP imports.
     archive = (source/'mobile/archive.go').resolve()
     checked = checked_archive_import(archive, work)
     replacements = {archive: checked, archive.with_name('resource_workers_windows.go'): NATIVE/'resource_workers.go',
-                    **overview_overlay(source, work), **(extra or {})}
+                    **overview_overlay(source, work), **(extra or archive_3d_overlay(source, work))}
     overlay = (work/('windows-server-overlay.json' if extra else 'windows-archive-overlay.json')).resolve()
     overlay.write_text(json.dumps({'Replace': {str(k): str(v) for k,v in replacements.items()}}), encoding='utf-8')
     return overlay

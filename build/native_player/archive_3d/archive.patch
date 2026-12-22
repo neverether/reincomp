@@ -1,0 +1,1382 @@
+diff --git a/archive/app.py b/archive/app.py
+--- a/archive/app.py
++++ b/archive/app.py
+@@ -23,8 +23,11 @@
+ import pod_static
+ from bunker_text import t
+ 
+-from . import almanac, catalogue, cinema, discovery, exhibits, index, portfolios, soundtrack, volumes
+-from .media import SIZES, VERSION, Models, Motions, Sounds, Textures, Waves
++from . import almanac, catalogue, cinema, discovery, draws, exhibits, index, portfolios, soundtrack, volumes
++from .media import MODEL_VERSION, MOTION_VERSION, SIZES, VERSION, Models, Motions, Sounds, Textures, Waves
++from .locations import LOCATIONS, stage_group
++from .performances import expressions
++from .objects import OBJECTS, object_rows, object_tab, object_tabs
+ from .content import KINDS, Archive, kind_name
+ from .schedule import TABS as SCHEDULE_TABS, with_additional_summons
+ from .words import resolve
+@@ -152,8 +155,8 @@
+                                  pod_css=f"{prefix}/static/css/automata.css",
+                                  img=lambda size, path: f"/media/image/{size}/{path}?v={VERSION}",
+                                  snd=lambda path: f"/media/audio/{path}?v={VERSION}",
+-                                 mdl=lambda asset: f"/media/model/{asset}.glb?v={VERSION}",
+-                                 mtn=lambda asset, clip: f"/media/motion/{asset}/{clip}.json?v={VERSION}",
++                                 mdl=lambda asset: f"/media/model/{asset}.glb?v={MODEL_VERSION}",
++                                 mtn=lambda asset, clip: f"/media/motion/{asset}/{clip}.json?v={MOTION_VERSION}",
+                                  has_model=lambda asset: model is not None and models.has(asset))
+ 
+     def idle_motion(subject):
+@@ -205,12 +208,20 @@
+             else:
+                 who = values.get("character") or values["costume"]["character"]
+                 values.update(profile=people[who["id"]], character=who)
++        if view == "viewer":
++            items = values.get("motions", [])
++            faces = [m for m in items if m["group"] == "face"]
++            values["motions"] = [m for m in items if m["group"] != "face"]
++            values["idle"] = idle_motion(values["subject"])
++            words = archive.texts("bt.characterViewer.") if faces else {}
++            values["expressions"] = expressions(faces, words)
++            values["face_title"] = words.get("bt.characterViewer.create.facial") or t("archive.viewer.face", "Expression")
+         if visual and view == "viewer":
+             version = archive.localized_index_version()
+             person = cast(version).get(values.get("character_id")) if values.get("character_id") else None
+-            values["backgrounds"] = portfolios.backgrounds(models.stages())
++            values["backgrounds"] = portfolios.backgrounds(models.stages(), archive.texts("character.viewer.field.title."))
++            values.update(locations=LOCATIONS, stage_group=stage_group)
+             values["photos"] = portfolios.photographs(image_index(version), person and person["backdrop"]) if decode else []
+-            values["idle"] = idle_motion(values["subject"])
+         if visual and view in ("home", "groups", active):
+             version = archive.localized_index_version()
+             if active == "home":
+@@ -473,7 +484,8 @@
+ 
+     def character_tabs():
+         return (("playable", t("archive.characters.playable")), ("companions", t("archive.characters.companions")),
+-                ("cast", t("archive.characters.cast")), ("enemies", t("archive.characters.enemies")))
++                ("cast", t("archive.characters.cast")), ("enemies", t("archive.characters.enemies")),
++                *((key, label) for key, label in object_tabs() if object_rows(key, viewable_assets)))
+ 
+     @app.get("/characters")
+     def characters(request: Request, tab: str = "playable"):
+@@ -484,6 +496,10 @@
+         elif tab == "companions":
+             from bunker_ui import enabled
+             values["companions"] = archive.companions(cards_only=not enabled(request))
++        elif tab in dict(object_tabs()):
++            values["objects"] = object_rows(tab, viewable_assets)
++            if not values["objects"]:
++                raise HTTPException(404)
+         elif tab in Archive.MODEL_TABS:
+             # The models the viewer can show, by section; the families nobody names last.
+             families = archive.model_families(tab, available=viewable_assets)
+@@ -527,6 +543,10 @@
+             raise HTTPException(404)
+         return page(request, "character.html", "characters", character=found)
+ 
++    @lru_cache(maxsize=1)
++    def banner_info(version, stamp, region):
++        return draws.descriptions(archive, summons(version, stamp), region)
++
+     @app.get("/costume/{asset}")
+     def costume(request: Request, asset: str):
+         need_index(request)
+@@ -534,7 +554,37 @@
+         found = archive.costume(asset, sibling_art=enabled(request))
+         if not found:
+             raise HTTPException(404)
+-        return page(request, "costume.html", "characters", costume=found)
++        region = draws.edition(archive)
++        ident = found["costume_id"]
++        count = len(draws.index(region)[0].get(ident, {}))
++        appearances = None
++        if request.query_params.get("tab") == "summons" and region:
++            details = banner_info(archive.localized_index_version(), catalogue_stamp(), region) if count else {}
++            # Ticket and variant draws have pools but no individual calendar
++            # entry. Show them here without inventing any dates or events.
++            number = request.query_params.get("summon")
++            if number is not None:
++                if not re.fullmatch(r"[0-9]{1,10}", number) or int(number) not in draws.index(region)[0].get(ident, {}):
++                    raise HTTPException(404)
++                banner = details[int(number)]
++                if banner["href"]:
++                    return RedirectResponse(banner["href"])
++                return page(request, "draw.html", "schedule", tab="summons", costume=found, banner=banner,
++                            drops=draws.lineup(archive, region, int(number), asset))
++            appearances = draws.appearances(ident, region, details)
++        return page(request, "costume.html", "characters", costume=found, summon_count=count if region else None,
++                    appearances=appearances)
++
++    @app.get("/viewer/{asset}/weapons")
++    def viewer_weapons(request: Request, asset: str):
++        need_index(request)
++        if not (model and motion and re.fullmatch(r"ch\d{6}", asset) and models.has(asset) and motions.ready(asset)):
++            raise HTTPException(404)
++        found = archive.costume(asset, sibling_art=False)
++        if not found:
++            raise HTTPException(404)
++        items = draws.weapon_rows(archive, viewable_assets)
++        return JSONResponse(draws.equipment(archive, found["costume_id"], items))
+ 
+     def viewer_menu(request, label, rows, check=True):
+         """The other subjects of this kind the viewer can show, to switch without leaving it:
+@@ -565,6 +615,18 @@
+                         crumbs=[("/records?tab=weapons", t("archive.records.weapons")), (f"/records?tab=weapons&q={key}", name)], motions=[])
+         def own_motions():
+             return archive.motions(asset) if motion is not None and motions.ready(asset) else []
++
++        if asset in OBJECTS:
++            tab = object_tab(asset)
++            label = dict(object_tabs())[tab]
++            group, title = OBJECTS[asset]
++            rows = object_rows(tab, viewable_assets)
++            return page(request, "viewer.html", "characters", subject=asset, heading=title,
++                        crumbs=[(f"/characters?tab={tab}", label)],
++                        siblings=[(row["asset"], row["name"]) for row in rows if row["group"] == group],
++                        sibling_title=t("archive.viewer.objects", "Objects"), motions=own_motions(),
++                        **viewer_menu(request, label, [(row["asset"], row["name"], row["asset"] == asset)
++                                                       for row in rows], check=False))
+ 
+         if asset.startswith("cm"):
+             found = archive.companion(asset)
+@@ -598,10 +660,10 @@
+         character = found["character"]
+         available = viewable_assets(c["asset"] for c in character["costumes"])
+         return page(request, "viewer.html", "characters", subject=asset, heading=found["name"],
+-                    character_id=character["id"],
++                    character_id=character["id"], equipment=True,
+                     crumbs=[("/characters", t("archive.menu.characters")), (f"/characters/{character['id']}", character["name"])],
+                     siblings=[(c["asset"], c["name"]) for c in character["costumes"] if c["asset"] in available],
+-                    motions=archive.motions(asset) if motion is not None else [],
++                    motions=own_motions(),
+                     **viewer_menu(request, t("archive.menu.characters"),
+                                   [(p["subject"], p["name"], p["id"] == character["id"])
+                                    for p in cast(archive.localized_index_version()).values() if p.get("subject")]))
+@@ -785,6 +847,13 @@
+         if not found:
+             # Pod Programs' timeline links by id; one the Archive doesn't list opens its tab.
+             return RedirectResponse(f"/schedule?tab={tabs[kind]}")
++        lineup = {}
++        if tab == "summons":
++            region = draws.edition(archive)
++            lineup = draws.lineup(archive, region, ident, request.query_params.get("costume"))
++            if lineup and found.get("additional"):
++                banner = banner_info(archive.localized_index_version(), catalogue_stamp(), region)[ident]
++                found = dict(found, title=banner["title"])
+         from bunker_ui import enabled
+         if enabled(request):
+             version = archive.localized_index_version()
+@@ -815,8 +884,11 @@
+                                 next=gallery[i+1]["href"] + "?art=1" if i+1 < len(gallery) else "", related="")
+             detail = almanac.entry(stock(version), archive, found, rows, tab,
+                                     story_index(version) if tab == "events" else None, summons(version, stamp))
+-            return page(request, "occasion.html", "schedule", tabs=dict(resolve(SCHEDULE_TABS)), **detail)
+-        return page(request, f"schedule_{kind}.html", "schedule", item=found, tabs=dict(resolve(SCHEDULE_TABS)), tab=tabs[kind])
++            if lineup and found.get("additional"):
++                detail["lead"] = dict(detail["lead"], title=found["title"])
++            return page(request, "occasion.html", "schedule", tabs=dict(resolve(SCHEDULE_TABS)), drops=lineup, **detail)
++        return page(request, f"schedule_{kind}.html", "schedule", item=found, tabs=dict(resolve(SCHEDULE_TABS)),
++                    tab=tabs[kind], drops=lineup)
+ 
+     @lru_cache(maxsize=1)
+     def search_catalog(version, stamp):
+diff --git a/archive/content.py b/archive/content.py
+--- a/archive/content.py
++++ b/archive/content.py
+@@ -12,6 +12,8 @@
+ from collections import Counter
+ from functools import lru_cache
+ from .media import MEDIA_FILES, MEDIA_WORKERS, catalog_root
++from .performances import SHARED_CLIPS, SHARED_RIGS, playable, story_label
++from .objects import model_id
+ from pod_database import database_uri
+ from pod_file_cache import version
+ from .memo import memo
+@@ -663,18 +665,18 @@
+         owners = {}
+         with self.db() as db:
+             rows = db.execute("""
+-                SELECT c.character, c.asset, c.rarity, n.value AS name,
++                SELECT c.character, c.asset, c.rarity, c.costume, n.value AS name,
+                        CASE WHEN d.key IS NULL THEN '' ELSE d.value END AS story
+                 FROM costume c
+                 LEFT JOIN text n ON n.key = 'costume.name.' || c.asset
+                 LEFT JOIN text d ON d.key = 'costume.description.' || c.asset
+                 ORDER BY c.character, c.costume
+             """)
+-            for character_id, asset, rarity, name, story in rows:
++            for character_id, asset, rarity, costume_id, name, story in rows:
+                 outfits = costumes.setdefault(character_id, [])
+                 owners[asset] = character_id, len(outfits)
+                 outfits.append({
+-                    "asset": asset, "name": name, "rarity": rarity, "story": story,
++                    "asset": asset, "costume_id": costume_id, "name": name, "rarity": rarity, "story": story,
+                     "portrait": f"ui/costume/{asset}/{asset}_portrait.assetbundle",
+                 })
+ 
+@@ -1002,7 +1004,7 @@
+                                           self.weapon_names(), costumes, [c["asset"] for c in self.companions()]))
+ 
+     # ---- 3D motions -------------------------------------------------------------
+-    MOTION_GROUPS = {"tw": "field", "bt": "battle"}
++    MOTION_GROUPS = {"tw": "field", "bt": "battle", "pb": "story", "fc": "face"}
+ 
+     @staticmethod
+     @lru_cache(maxsize=256)
+@@ -1014,7 +1016,7 @@
+         labels = []
+         for filename in filenames:
+             clip = filename[:-len(".assetbundle")]
+-            m = re.fullmatch(rf"anim_(tw|bt)_{family}_(.+)", clip)
++            m = re.fullmatch(rf"anim_(tw|bt|pb|fc)_{family}_(.+)", clip)
+             if not m:
+                 continue
+             parts = m.group(2).split("_")
+@@ -1029,23 +1031,31 @@
+             ending = [phases[w] for w in parts[-2:] if w in phases]
+             if ending:
+                 label += f" ({', '.join(ending)})"
++            if m.group(1) == "pb":
++                label = story_label(parts, phases)
+             labels.append((clip, m.group(1), label, costumes))
+         return tuple(labels)
+ 
+     def motions(self, asset: str) -> list[dict]:
+-        """Body motions for this costume, with field motions first and battle motions next."""
+-        family = asset[:5]
+-        folder = self.revision / "assetbundle" / "3d" / "motion" / family / "general"
+-        try:
+-            filenames = fnmatch.filter(os.listdir(folder), "anim_*.assetbundle")
+-        except (FileNotFoundError, NotADirectoryError, PermissionError):
+-            return []
+-        if not filenames:
+-            return []
+-        filenames.sort(key=os.path.normcase)
+-        out = [{"clip": clip, "group": self.MOTION_GROUPS[group], "label": label}
+-               for clip, group, label, costumes in self._motion_labels(family, tuple(filenames), text_revision())
+-               if not costumes or all(costume == asset for costume in costumes)]
++        """Body and expression clips for a single installed look."""
++        family = model_id(asset)[:5]
++        root = self.revision / "assetbundle" / "3d" / "motion"
++        out, own = [], set()
++        for source in (family, SHARED_RIGS.get(family)):
++            if not source:
++                continue
++            try:
++                filenames = fnmatch.filter(os.listdir(root / source / "general"), "anim_*.assetbundle")
++            except (FileNotFoundError, NotADirectoryError, PermissionError):
++                continue
++            filenames.sort(key=os.path.normcase)
++            for clip, group, label, costumes in self._motion_labels(source, tuple(filenames), text_revision()):
++                if source != family and (clip not in SHARED_CLIPS[family] or clip.replace(source, family, 1) in own):
++                    continue
++                if any(c != model_id(asset) for c in costumes) or not playable(asset, clip):
++                    continue
++                own.add(clip)
++                out.append({"clip": clip, "group": self.MOTION_GROUPS[group], "label": label})
+         # Names that still collide (rare spellings of one move) get a number each.
+         seen = {}
+         for m in out:
+@@ -1053,4 +1063,5 @@
+             seen[key] = seen.get(key, 0) + 1
+             if seen[key] > 1:
+                 m["label"] += f" · {seen[key]}"
+-        return sorted(out, key=lambda m: (m["group"] != "field", not m["label"].lower().startswith("idle"), m["label"]))
++        return sorted(out, key=lambda m: (("field", "battle", "story", "face").index(m["group"]),
++                                          "_idle_" not in m["clip"], m["label"]))
+diff --git a/archive/exhibits.py b/archive/exhibits.py
+--- a/archive/exhibits.py
++++ b/archive/exhibits.py
+@@ -8,6 +8,7 @@
+ from bunker_text import number, t, t_count
+ 
+ from .content import kind_name
++from .objects import object_rows, object_tabs
+ from .schedule import TABS
+ from .words import resolve
+ 
+@@ -154,6 +155,15 @@
+                     add(group["family"], group["name"], len(group["models"]),
+                         direct=f"/models/{tab}/" + quote(group["family"]),
+                         detail=archive.model_section(group["section"]))
++        for tab, label in object_tabs():
++            objects = object_rows(tab, available)
++            if objects:
++                bucket(tab, label)
++                bodies = {o["asset"] for o in objects}
++                favorite = "prop-oa001001" if tab == "props" else "scenery-oa013001"
++                buckets[-1]["preview"] = favorite if favorite in bodies else objects[0]["asset"]
++                for group, items in _buckets(objects, lambda obj: obj["group"]).items():
++                    add(group, group, len(items))
+         facts = [t_count("archive.story.character_count", len(people)),
+                  t_count("archive.characters.costume_count", sum(p["costumes"] for p in people)),
+                  t_count("common.visual.companion_count", len(buddies))]
+diff --git a/archive/media.py b/archive/media.py
+--- a/archive/media.py
++++ b/archive/media.py
+@@ -11,6 +11,10 @@
+ from functools import lru_cache
+ from pathlib import Path
+ 
++from .locations import LOCATIONS
++from .objects import OBJECTS, actor_folder
++from .performances import playable
++
+ # Bound concurrent filesystem probes across Archive requests.
+ MEDIA_WORKERS = 16
+ MEDIA_FILES = ThreadPoolExecutor(max_workers=MEDIA_WORKERS, thread_name_prefix="archive-media")
+@@ -20,6 +24,13 @@
+ MODEL = r"(ch|wp|cm|ma|np|pc|pe|sp|um|mt)\d{6}"
+ # Bump when conversion changes: older files are deleted and browsers fetch the new ones.
+ VERSION = 4
++# Only expire converted 3D files. Audio and artwork are unchanged.
++MODEL_VERSION = 5
++MOTION_VERSION = 6
++BORROWED_RIGS = {
++    "ch019001": "ch004001", "ch050001": "ch027001", "ma003001": "ma001001",
++    "pc004002": "pc004001", "pc005001": "ch005001", "pc021001": "ma001001",
++}
+ 
+ 
+ class Converted:
+@@ -27,8 +38,8 @@
+ 
+     suffix = ""
+ 
+-    def __init__(self, assetbundle: Path, cache: Path, convert):
+-        self.assetbundle, self.cache, self.convert = Path(assetbundle), Path(cache) / f"v{VERSION}", convert
++    def __init__(self, assetbundle: Path, cache: Path, convert, *, version=VERSION):
++        self.assetbundle, self.cache, self.convert = Path(assetbundle), Path(cache) / f"v{version}", convert
+         if Path(cache).is_dir():
+             for old in Path(cache).glob("v*"):
+                 if old != self.cache:
+@@ -132,19 +143,19 @@
+         self.actors = Path(assetbundle) / "3d" / "actor"
+         self.environments = self.actors.parent / "background" / "unique"
+         self.scenery_lock = threading.Lock()
+-        self.files = Converted(assetbundle, cache, convert)  # versioned folder and per-file locks
++        self.files = Converted(assetbundle, cache, convert, version=MODEL_VERSION)
+ 
+     def glb(self, asset: str) -> Path:
+         if not self.files.convert or not self.has(asset):
+             raise FileNotFoundError(asset)
+-        return self._convert(self.actors / asset, self.files.cache / f"{asset}.glb")
++        return self._convert(actor_folder(self.actors, asset), self.files.cache / f"{asset}.glb")
+ 
+     # Only these self-contained sets have validated meshes, floor placement and lighting.
+     STAGES = (
+         "bg007001", "fd002003", "bg002001", "fd007004",
+         "bg007004", "fd004002", "fd005003", "fd900002",
+         "bg007002", "fd007007", "bg005001", "bg007003",
+-        "fd026001", "bg007005",
++        "fd026001", "bg007005", *LOCATIONS,
+     )
+ 
+     def stages(self):
+@@ -153,9 +164,11 @@
+         return [key for key in self.STAGES if (self.environments / key / f"{key}.assetbundle").is_file()]
+ 
+     def environment(self, asset: str) -> Path:
+-        if asset not in self.stages():
++        if not self.files.convert or asset not in self.STAGES:
+             raise FileNotFoundError(asset)
+         folder = self.environments / asset
++        if not (folder / f"{asset}.assetbundle").is_file():
++            raise FileNotFoundError(asset)
+         target = self.files.cache / "stages" / f"{asset}.glb"
+         # A phone should only have to decode one full set of textures at a time.
+         with self.scenery_lock:
+@@ -177,6 +190,9 @@
+     def has(self, asset: str) -> bool:
+         """A costume (ch008001), companion (cm001001), other figure or enemy with a skeleton; a weapon (wp001002)
+         with one or its own prefab; an enemy whose look borrows its family's skeleton (mt002004 uses mt002001's)."""
++        if asset in OBJECTS:
++            folder = actor_folder(self.actors, asset)
++            return any(os.path.isfile(path) for path in _model_paths(folder.parent, folder.name))
+         if not re.fullmatch(MODEL, asset):
+             return False
+         own, mesh = self._model_files(asset)
+@@ -195,9 +211,14 @@
+                 return False, True
+             return os.path.isfile(skeleton), False
+         own = os.path.isfile(skeleton)
++        if not own and asset in BORROWED_RIGS:
++            source = self.actors if actors is None else actors
++            return os.path.isfile(mesh) and os.path.isfile(_model_paths(source, BORROWED_RIGS[asset])[0]), False
+         return own, not own and asset.startswith(("wp", "mt")) and os.path.isfile(mesh)
+ 
+     def available(self, assets) -> set[str]:
++        assets = list(assets)
++        objects = {asset for asset in assets if asset in OBJECTS and self.has(asset)}
+         assets = [asset for asset in assets if re.fullmatch(MODEL, asset)]
+         actors = Path(catalog_root(self.actors))
+         counts = Counter(asset[:5] for asset in assets if asset.startswith("mt"))
+@@ -211,7 +232,7 @@
+ 
+         # Probe in batches so checking each variant does not schedule a separate task.
+         groups = [assets[i::MEDIA_WORKERS] for i in range(min(MEDIA_WORKERS, len(assets)))]
+-        present, skeletons, borrowed = set(), set(shared), {}
++        present, skeletons, borrowed = objects, set(shared), {}
+         for group in MEDIA_FILES.map(check_group, groups):
+             for asset, (own, mesh) in group:
+                 if own:
+@@ -232,20 +253,26 @@
+ 
+     def __init__(self, assetbundle: Path, cache: Path, convert):
+         self.root = Path(assetbundle)
+-        self.files = Converted(assetbundle, cache, convert)
++        self.files = Converted(assetbundle, cache, convert, version=MOTION_VERSION)
+ 
+     def ready(self, asset: str) -> bool:
+-        """Motions play on a model with its own skeleton."""
+-        return bool(self.files.convert) and (self.root / "3d" / "actor" / asset / "mesh" / f"sk_{asset}.assetbundle").is_file()
++        """The prefab itself carries the binding paths on shared rigs."""
++        if not self.files.convert or (asset not in OBJECTS and not re.fullmatch(MODEL, asset)) or asset.startswith("wp"):
++            return False
++        folder = actor_folder(self.root / "3d" / "actor", asset)
++        skeleton, prefab = _model_paths(folder.parent, folder.name)
++        borrowed = asset.startswith("mt") or asset in BORROWED_RIGS or asset in OBJECTS
++        return os.path.isfile(skeleton) or (borrowed and os.path.isfile(prefab))
+ 
+     def json(self, asset: str, clip: str) -> Path:
+-        family = asset[:5]
+-        if not self.files.convert or not re.fullmatch(MODEL, asset) or asset.startswith("wp") \
+-                or not re.fullmatch(rf"anim_(tw|bt)_{family}_[a-z0-9_]+", clip):
++        if not self.ready(asset) or not playable(asset, clip):
+             raise FileNotFoundError(clip)
++        # playable restricts the source to the rig or an explicit controller
++        # reference. Always bind to the requested actor's own skeleton.
++        family = clip.split("_", 3)[2]
+         bundle = self.root / "3d" / "motion" / family / "general" / f"{clip}.assetbundle"
+-        actor = self.root / "3d" / "actor" / asset
+-        if not bundle.is_file() or not (actor / "mesh" / f"sk_{asset}.assetbundle").is_file():
++        actor = actor_folder(self.root / "3d" / "actor", asset)
++        if not bundle.is_file():
+             raise FileNotFoundError(clip)
+         target = self.files.cache / asset / f"{clip}.json"
+         if target.is_file():
+diff --git a/archive/portfolios.py b/archive/portfolios.py
+--- a/archive/portfolios.py
++++ b/archive/portfolios.py
+@@ -134,6 +134,9 @@
+                                 image=launch["full"], background=launch["backdrop"] or ""))
+         row(t("archive.visual.casts"), cast_tiles)
+         row(t("archive.visual.models"), models)
++        row(t("archive.viewer.objects", "Objects"), [
++            plate(contents[tab], total(count(tab)), model=contents[tab]["preview"], background="")
++            for tab in ("props", "scenery") if tab in contents])
+     elif key == "records":
+         row(t("archive.visual.docs"), [
+             plate(contents["reports"], total(count("reports")), image=first("reports")),
+@@ -236,11 +239,13 @@
+     return choices
+ 
+ 
+-def backgrounds(installed):
++def backgrounds(installed, titles=None):
+     """Offer only full 3D scenes from this installation, plus the built-in sets."""
++    from .locations import LOCATIONS
++    titles = titles or {}
+     names = {
+         "bg007001": t("archive.visual.courtyard"),
+-        "fd002003": t("archive.visual.palace"),
++        "fd002003": titles.get("character.viewer.field.title.002") or t("archive.visual.palace"),
+         "bg002001": t("archive.visual.aqueduct"),
+         "fd007004": t("archive.visual.caldera"),
+         "bg007004": t("archive.visual.snow"),
+@@ -254,6 +259,8 @@
+         "fd026001": t("archive.visual.network"),
+         "bg007005": t("archive.visual.ruins"),
+     }
++    for key, (fallback, number, *_) in LOCATIONS.items():
++        names[key] = (titles.get(f"character.viewer.field.title.{number:03}") if number else None) or fallback
+     choices = [(key, names[key], True) for key in installed]
+     choices.extend([("studio", t("archive.visual.studio"), False),
+                     ("plain", t("archive.visual.plain"), False)])
+diff --git a/archive/static/miniatures.js b/archive/static/miniatures.js
+--- a/archive/static/miniatures.js
++++ b/archive/static/miniatures.js
+@@ -1,5 +1,6 @@
+ // Display real local models in the directory with one shared, short-lived renderer.
+ import * as THREE from "three";
++import { figures, objectView, poseBox } from "./figures.js";
+ import { GLTFLoader } from "./vendor/three/addons/loaders/GLTFLoader.js";
+ 
+ let gpu, queue = Promise.resolve(), available = true;
+@@ -14,6 +15,8 @@
+   }
+   const gltf = await new GLTFLoader().loadAsync(url);
+   const model = gltf.scene;
++  objectView(model, url.match(/\/(scenery-\w+)\.glb/)?.[1]);
++  figures(model, url.match(/\/(ch\d{6})\.glb/)?.[1]);
+   const scene = new THREE.Scene();
+   try {
+     if (!tile.isConnected || tile.dataset.model !== url) return;
+@@ -30,9 +33,8 @@
+     }
+     if (tile.dataset.model !== url) return;
+     model.rotation.y = -.42;
+-    model.updateMatrixWorld(true);
+-    model.traverse(o => o.skeleton?.update());
+-    const bounds = new THREE.Box3().setFromObject(model,true);
++    model.rotation.x = url.includes("/scenery-to") ? -Math.PI / 2 : (model.userData.pitch || 0);
++    const bounds = poseBox(model);
+     const center = bounds.getCenter(new THREE.Vector3()), size = bounds.getSize(new THREE.Vector3());
+     const half = Math.max(size.x, size.y) * .54;
+     if (!half) return;
+diff --git a/archive/static/scenery.js b/archive/static/scenery.js
+--- a/archive/static/scenery.js
++++ b/archive/static/scenery.js
+@@ -38,6 +38,28 @@
+     bg007005:[0.53, 0xffc4ab, 0x664570, 0xffcdbd, 55, 1.95],
+     studio:[0, 0xeee5cb, 0xc4b89e, 0xfff6e1, 36, 1.2],
+   };
++  const lightSets = {
++    sun:      [0xf5debc, 0x6b92ac, 0xfff0dd,  95, 1.86],
++    ivory:    [0xede3ce, 0x8b9b9d, 0xffedd5, 195, 2.1],
++    snow:     [0xd8e4ef, 0x7282a4, 0xd8e4fa,  89, 1.8],
++    sea:      [0xfbe1ad, 0x427ea0, 0xffebce, 122, 2.5],
++    silver:   [0xb1bdc0, 0x6f869d, 0xd1dfdc, 310, 1.3],
++    dust:     [0xdbc49b, 0x987b68, 0xffebcd,  90, 1.85],
++    cool:     [0x81969f, 0x35496c, 0xd5f3ff,  83, 2.05],
++    forest:   [0xc3d5ba, 0x607f85, 0xd8f1d8,  74, 1.8],
++    dusk:     [0xd89872, 0x5f405c, 0xffcfbd,  82, 1.64],
++    mist:     [0xbfc3c0, 0x696f7c, 0xd8e6ec,  67, 1.86],
++    interior: [0x786451, 0x4b4351, 0xffdbc4,  96, 2.3],
++    night:    [0x4b506b, 0x080b23, 0x93a9ed,  68, 1.36],
++    moon:     [0x797baa, 0x171b47, 0xc0c9fd, 112, 2.85]
++  };
++  const places = new Map();
++  for (const button of presets) {
++    if (!button.dataset.place) continue;
++    const [light,x,y,z,yaw] = JSON.parse(button.dataset.place);
++    places.set(button.dataset.setting, new THREE.Vector3(-x,-y,-z));
++    looks[button.dataset.setting] = [yaw,...lightSets[light]];
++  }
+   function activate(tab) {
+     tabs.forEach(b => {
+       b.setAttribute("aria-pressed",String(tab===b));
+@@ -230,10 +252,16 @@
+     // The Cage's platform is 1000 world units from the scene origin.
+     geometry.position.x = id === "bg002001" ? 1000 : 0;
+     if (id === "fd026001") geometry.position.set(-12.3,7.1,5.6);
+-    geometry.updateMatrixWorld(true);
+-    const ray = new THREE.Raycaster(new THREE.Vector3(0,2,0),new THREE.Vector3(0,-1,0),0,4);
+-    const floor = ray.intersectObjects(meshes,false)[0];
+-    if (floor) geometry.position.y -= floor.point.y;
++    if (places.has(id)) {
++      // The nearest surface from above may be a canopy, a ceiling, or another
++      // floor of the same tower. Use the measured height at the route point.
++      geometry.position.copy(places.get(id));
++    } else {
++      geometry.updateMatrixWorld(true);
++      const ray = new THREE.Raycaster(new THREE.Vector3(0,2,0),new THREE.Vector3(0,-1,0),0,4);
++      const floor = ray.intersectObjects(meshes,false)[0];
++      if (floor) geometry.position.y -= floor.point.y;
++    }
+     for (const mesh of meshes) {
+       const mat = mesh.material;
+       if (!replaces.has(mat)) replaces.set(mat,surface(mat,look));
+@@ -290,17 +318,39 @@
+     // Leave room for the lower edge of the frustum before the floor ends.
+     const reach = current?.id === "fd005003" ? 11.5 : current?.id === "studio" ? 14 : Infinity;
+     limitZoom(reach * scale.value);
+-    camera.far = Math.max(distance*20, scale.value * (current?.id === 'fd900002' ? 2100 : 300));
++    camera.far = Math.max(distance*20, scale.value * (current?.id === 'fd900002' || current?.id.startsWith("tw") ? 2100 : 300));
+     camera.updateProjectionMatrix();
+   }
+   // Render each visible choice once, using the same WebGL context and
+   // shaders as the main stage. Never keep a second gallery of rooms in RAM.
+-  const shots = $("#af-sets"), photos = $("#af-photos"), sources = $$(".af-sources button");
++  const shots = $("#af-sets"), photos = $("#af-photos"), sources = $$("button[data-source]");
++  const filters = $(".set-filter"), group = $("#set-group"), search = $("#set-search");
++  const choices = $$("button", shots);
++  function filter() {
++    const text = search.value.trim().toLocaleLowerCase();
++    let count = 0;
++    for (const b of choices) {
++      const full = b.textContent + " " + b.dataset.setting;
++      b.hidden = (!!group.value && group.value !== b.dataset.group) || !full.toLocaleLowerCase().includes(text);
++      if (!b.hidden) count++;
++    }
++    shots.scrollTop = 0;
++    $("#no-sets").hidden = count > 0;
++  }
++  if (filters) {
++    for (const opt of Array.from(group.options)) {
++      const count = choices.filter(b => !opt.value || b.dataset.group === opt.value).length;
++      opt.textContent += " · " + count;
++      opt.disabled = !count;
++    }
++    group.addEventListener("change",filter);
++    search.addEventListener("input",filter);
++  }
+   const angle = $("#af-angle"), zoom = $("#af-zoom"), front = $(".af-angle"), crop = $(".af-zoom");
+   // Fit complete thumbnail rows, including the captions, in both orientations.
+   const layout = new ResizeObserver(entries => {
+     for (const {target,contentRect} of entries) {
+-      const tile = $("button",target);
++      const tile = $("button:not([hidden])",target);
+       if (!tile || !contentRect.height || !tile.offsetWidth) continue;
+       const gap = parseFloat(getComputedStyle(target).rowGap);
+       const ideal = Math.max(tile.offsetWidth / 2.2 + 29,67);
+@@ -321,7 +371,7 @@
+   const brush = picture.getContext("2d");
+   const pixels = new Uint8Array(width * panelHeight * 4);
+   const miniature = brush.createImageData(width,panelHeight);
+-  const cacheKey = b => "set-preview-1-" + b.dataset.setting;
++  const cacheKey = b => "set-preview-2-" + b.dataset.setting;
+   function showPreview(button,data) {
+     const holder = $("i",button);
+     const image = new Image();
+@@ -422,6 +472,10 @@
+ 
+   function showSource(photo) {
+     shots.hidden = photo;
++    if (filters) {
++      filters.hidden = photo;
++      $("#no-sets").hidden = photo || choices.some(b => !b.hidden);
++    }
+     if (photos) photos.hidden = !photo;
+     front.hidden = photo;
+     if (crop) crop.hidden = !photo;
+diff --git a/archive/static/viewer.js b/archive/static/viewer.js
+--- a/archive/static/viewer.js
++++ b/archive/static/viewer.js
+@@ -1,5 +1,9 @@
+ // The Archive's 3D viewer: one costume as glTF, lit like a studio, turned by touch.
+ import * as THREE from "three";
++import { expressions, loadMotion, motionParts } from "./poses.js";
++import { figures, objectView, poseBox } from "./figures.js";
++import { weapons } from "./weapons.js";
++import { battleFrame } from "./battle.js";
+ import { GLTFLoader } from "./vendor/three/addons/loaders/GLTFLoader.js";
+ import { OrbitControls } from "./vendor/three/addons/controls/OrbitControls.js";
+ 
+@@ -49,13 +53,16 @@
+   dragging = false;
+ });
+ // A bounded set must still fit the entire model after rotating a phone.
+-let fitDistance = 4, roomLimit = Infinity;
++let fitDistance = 4, roomLimit = Infinity, nearFace = false;
+ function zoomRange(distance, limit = roomLimit) {
+   fitDistance = distance;
+   roomLimit = limit;
+-  controls.minDistance = distance * .1;
+-  controls.maxDistance = Math.max(distance * 1.01, Math.min(distance * 4, limit));
+-  cameraMoving = true;
++  controls.minDistance = nearFace ? Math.min(.18,distance*.1) : distance*.1;
++  const range = current?.userData.cabinHeight ? 10 : 4;
++  controls.maxDistance = Math.max(distance * 1.01, Math.min(distance * range, limit));
++  // A bounds change within the current zoom must not restart orbit damping.
++  const radius = camera.position.distanceTo(controls.target);
++  if (radius < controls.minDistance || radius > controls.maxDistance) cameraMoving = true;
+ }
+ const studio = window.archiveStudio?.(THREE,scene,grid,stage,renderer,TEXT,camera,key,GLTFLoader,
+   limit => zoomRange(fitDistance, limit),redraw);
+@@ -81,7 +88,8 @@
+   const before = fitAngle();
+   camera.aspect = width / height;
+   if (studio && current) {
+-    const factor = Math.sin(before) / Math.sin(fitAngle());
++    const factor = home.battle ? home.battle.distance(camera, home.pitch) / fitDistance
++                               : Math.sin(before) / Math.sin(fitAngle());
+     camera.position.sub(controls.target).multiplyScalar(factor).add(controls.target);
+     home.position.sub(home.target).multiplyScalar(factor).add(home.target);
+     zoomRange(fitDistance * factor);
+@@ -108,21 +116,13 @@
+ }
+ new ResizeObserver(resize).observe(stage);
+ 
+-function frameModel(object) {
+-  frameBox(new THREE.Box3().setFromObject(object));
+-}
+-
+-// The box the model fills in its current pose: skinned vertices, where the motion has put the bones.
+-function poseBox(object) {
+-  const box = new THREE.Box3();
+-  object.updateMatrixWorld(true);
+-  object.traverse((o) => {
+-    if (!o.isSkinnedMesh) return;
+-    o.skeleton.update();
+-    o.computeBoundingBox();
+-    box.union(o.boundingBox.clone().applyMatrix4(o.matrixWorld));
+-  });
+-  return box;
++function frameModel(object, keepView = false) {
++  if (gear?.showing && action && !figure?.paired) {
++    const battle = battleFrame(object, action.getClip());
++    if (battle) return frameBox(battle.box, battle, keepView);
++  }
++  const box = poseBox(object);
++  if (!box.isEmpty()) frameBox(box, null, keepView);
+ }
+ 
+ // A few enemies' motions carry them far from where they were modelled (mt043001 hovers 60 units up);
+@@ -136,22 +136,44 @@
+   if (sphere.center.distanceTo(home.target) + sphere.radius > reach * 1.05) frameBox(box);
+ }
+ 
+-function frameBox(box) {
++function frameBox(box, battle, keepView = false) {
++  // While comparing weapons, keep a hand-composed shot fixed. The default
++  // view still fits the new reach without turning the model back to front.
++  const view = keepView && !nearFace ? camera.position.clone().sub(controls.target) : null;
++  const refit = view && Math.abs(view.length() / fitDistance - 1) < .001 &&
++    controls.target.distanceToSquared(home.target) < 1e-8;
+   const size = box.getSize(new THREE.Vector3());
+   const center = box.getCenter(new THREE.Vector3());
+   // Fit the whole bounding sphere into the narrower view angle (a phone's width), so the model
+   // stays in frame as it turns, with a margin; then allow zooming well in and well out.
+-  const distance = (size.length() / 2) / Math.sin(fitAngle()) * 1.15;
+-  home = { position: new THREE.Vector3(center.x, center.y + (studio ? distance*.093 : 0), center.z + distance), target: center };
++  const pitch = current.userData.pitch || (studio ? .093 : 0);
++  const distance = battle ? battle.distance(camera, pitch)
++                          : (size.length() / 2) / Math.sin(fitAngle()) * (figure ? 1.05 : 1.15);
++  const yaw = figure?.angle || 0;
++  const offset = new THREE.Vector3().setFromSphericalCoords(distance, Math.PI/2-pitch, yaw);
++  // Changing a blade's reach can change the camera fit, but it shouldn't
++  // move the floor, resize the set or shift the lights under a paused pose.
++  const sceneBox = keepView && home.sceneBox ? home.sceneBox : box;
++  home = {position:offset.add(center), target:center, battle, pitch, sceneBox};
+   // Models come in very different units (mt043001 is 85 tall, a costume about 2): clip planes and
+   // floor follow the model's size.
+   camera.near = distance / 1000;
+   camera.far = distance * 20;
+   camera.updateProjectionMatrix();
++  sceneBox.getSize(size);
+   grid.scale.setScalar(Math.max(1, Math.max(size.x, size.y, size.z) / 2));
+   zoomRange(distance);
+-  studio?.frame(box, distance);
+-  resetCamera();
++  studio?.frame(sceneBox, distance);
++  if (nearFace) focusFace(face.center());
++  else if (!view) resetCamera();
++  else {
++    if (refit) {
++      controls.target.copy(center);
++      camera.position.copy(center).add(view.setLength(distance));
++      controls.update(0);
++    }
++    redraw();
++  }
+ }
+ 
+ // Weapons are modelled lying along their length; stand anything much longer than it is tall
+@@ -169,8 +191,7 @@
+ 
+ // Everything else stands as modelled: rest it on the grid, centred.
+ function ground(object) {
+-  object.updateMatrixWorld(true);
+-  const box = new THREE.Box3().setFromObject(object);
++  const box = poseBox(object);
+   object.position.y -= box.min.y;
+   object.position.x -= (box.min.x + box.max.x) / 2;
+   object.position.z -= (box.min.z + box.max.z) / 2;
+@@ -183,8 +204,36 @@
+   redraw();
+ }
+ 
+-let current = null, mixer = null, action = null, rest = [];
++let current = null, mixer = null, action = null, rest = [], figure = null, gear = null;
+ const motionCache = new Map();
++let face, turnBeforeFocus = false;
++const lastCenter = new THREE.Vector3(), displacement = new THREE.Vector3();
++function focusFace(target) {
++  face?.close.setAttribute("aria-pressed", String(!!target));
++  if (!target) {
++    if (nearFace) controls.autoRotate = turnBeforeFocus;
++    nearFace = false;
++    zoomRange(fitDistance);
++    resetCamera();
++  } else {
++    const inspect = !nearFace && action?.paused && gear?.showing;
++    if (!nearFace) turnBeforeFocus = controls.autoRotate;
++    nearFace = true;
++    zoomRange(fitDistance);
++    controls.autoRotate = false;
++    controls.target.copy(target);
++    lastCenter.copy(target);
++    // A long coat, weapon or second figure can dwarf the face. Size this
++    // shot from the eye spacing instead of the bounds of the entire model.
++    const {direction,gap} = face.view();
++    const range = gap ? gap * 3.35 / Math.tan(fitAngle()) : Math.min(fitDistance*.17,1.1);
++    const angle = inspect && gap ? face.portraitAngle(target,direction,gap,range) : direction;
++    camera.position.copy(target).addScaledVector(angle,range);
++    controls.update(0);
++    redraw();
++  }
++  spinState();
++}
+ 
+ let following = null; // a motion just started, to be framed once it has faded in
+ let wanted = null; // the latest choice: a slower, earlier fetch must not replace it
+@@ -197,16 +246,36 @@
+ const pause = document.getElementById("af-pause");
+ const timeBar = document.getElementById("af-time");
+ const timeLabel = scrub?.querySelector("output");
++const speed = document.getElementById("battle-speed");
++const transport = document.querySelector(".actor-player");
++let timedClip;
++speed?.addEventListener("change", () => {
++  if (action) action.timeScale = Number(speed.value);
++});
+ function showTime() {
+   if (!scrub || !action || scrub.hidden || scrub.parentElement.hidden) return;
++  const stamp = action.time.toFixed(2);
++  const clip = action.getClip();
++  if (timeLabel.value === stamp && timedClip === clip) return;
++  timedClip = clip;
+   timeBar.value = action.time;
+-  const stamp = action.time.toFixed(2);
++  if (transport) {
++    const percent = Math.min(100, action.time / +timeBar.max * 100);
++    timeBar.style.setProperty("--played", percent.toFixed(2) + "%");
++    const duration = clip.duration.toFixed(2);
++    if (timeLabel.dataset.duration !== duration) timeLabel.dataset.duration = duration;
++    timeBar.setAttribute("aria-valuetext", stamp + " / " + duration);
++  }
+   if (timeLabel.value !== stamp) timeLabel.value = stamp;
+ }
+ function paused(value) {
+-  if (!action || !pause) return;
++  if (!action) return;
+   action.paused = value;
+-  pause.textContent = value ? pause.dataset.play : pause.dataset.pause;
++  if (pause) {
++    pause.textContent = value ? pause.dataset.play : pause.dataset.pause;
++    pause.title = pause.textContent;
++    pause.classList.toggle("paused", value);
++  }
+   showTime();
+   redraw();
+ }
+@@ -216,48 +285,71 @@
+   // A loop ends at the duration. Keep its last individual frame selectable.
+   action.time = Math.min(action.getClip().duration - .00001, +timeBar.value);
+   paused(true);
++  face?.restore();
+   mixer.update(0);
++  face?.apply();
++  if (figure?.update(action.time)) frameModel(current);
+ });
+ 
+-async function playMotion(button) {
+-  wanted = button;
++async function playMotion(button, {mode, time} = {}) {
++  const request = wanted = {};
+   motionButtons.forEach((b) => b.classList.toggle("on", b === button));
+   if (!current) return;
+   try {
+-    let clip = null;
+-    if (button.dataset.motion) {
+-      clip = motionCache.get(button.dataset.motion);
+-      if (!clip) {
+-        status.textContent = TEXT.preparingMotion; status.hidden = false;
+-        const response = await fetch(button.dataset.motion);
+-        if (!response.ok) throw new Error(await response.text());
+-        clip = THREE.AnimationClip.parse(await response.json());
+-        // parse() copies json.uuid, which these clips lack; the mixer keys actions by uuid.
+-        clip.uuid = THREE.MathUtils.generateUUID();
+-        motionCache.set(button.dataset.motion, clip);
++    const url = button.dataset.motion;
++    let options = motionCache.get(url) || [];
++    if (url && !options.length) {
++      status.textContent = TEXT.preparingMotion; status.hidden = false;
++      options = await loadMotion(url);
++      if (wanted !== request) return;
++      motionCache.set(url, options);
++      if (motionCache.size > 16) {
++        const oldest = motionCache.keys().next().value;
++        for (const part of motionCache.get(oldest)) mixer.uncacheClip(part.clip);
++        motionCache.delete(oldest);
+       }
+     }
+-    if (wanted !== button) return;
++    if (wanted !== request) return;
+     status.hidden = true;
+-    redraw();
+-    if (action) { action.fadeOut(0.25); action = null; }
+-    if (scrub) scrub.hidden = !clip || !clip.duration;
+-    if (!clip) {
+-      mixer.stopAllAction(); restPose();
+-      following = null;
+-      if (studio) frameModel(current);
+-      return;
+-    }
+-    action = mixer.clipAction(clip);
+-    action.reset().fadeIn(0.25).play();
+-    following = action;
+-    if (scrub && clip.duration) {
+-      timeBar.max = Math.max(.01,clip.duration);
+-      paused(false);
+-    }
++    motionParts(options, part => startMotion(part));
++    startMotion(options[0]?.clip, mode, time);
+   } catch (error) {
+-    if (wanted === button) { status.textContent = TEXT.motionFailed; status.hidden = false; }
+-  }
++    if (wanted === request) { status.textContent = TEXT.motionFailed; status.hidden = false; }
++  }
++}
++
++function startMotion(clip, mode, time) {
++  redraw();
++  face?.restore();
++  if (figure) {
++    if (nearFace && mode === "persona") focusFace(null);
++    mixer.stopAllAction();
++    figure.select(clip, mode);
++    figure.update(time || 0);
++  } else if (gear?.equipped) {
++    // The old clip may leave the next grip at the feet during a crossfade.
++    mixer.stopAllAction();
++  } else if (action) action.fadeOut(.25);
++  gear?.pose(clip, figure?.solo);
++  action = null;
++  if (scrub) scrub.hidden = !clip || !clip.duration;
++  if (!clip) {
++    mixer.stopAllAction();
++    restPose();
++    face?.apply();
++    following = null;
++    if (studio || figure) frameModel(current);
++    return;
++  }
++  action = mixer.clipAction(clip);
++  action.reset();
++  if (speed) action.timeScale = Number(speed.value);
++  if (!figure && !gear?.equipped && clip.duration > .25) action.fadeIn(.25);
++  action.play();
++  if (time != null) action.time = time;
++  following = action;
++  if (scrub && clip.duration) timeBar.max = Math.max(.01,clip.duration);
++  paused(time != null);
+ }
+ motionButtons.forEach((b) => b.addEventListener("click", () => playMotion(b)));
+ 
+@@ -282,9 +374,13 @@
+     rest = [];
+     current.traverse((o) => { if (o.isBone) rest.push([o, o.position.clone(), o.quaternion.clone(), o.scale.clone()]); });
+     scene.add(current);
+-    if ((stage.dataset.name || "").startsWith("wp")) standUp(current); else ground(current);
++    objectView(current, stage.dataset.name);
++    figure = figures(current, stage.dataset.name, motionButtons, playMotion);
++    face = expressions(current, redraw, focusFace);
++    if (/^(wp|scenery-to)/.test(stage.dataset.name || "")) standUp(current); else ground(current);
+     frameModel(current);
+     mixer = new THREE.AnimationMixer(current);
++    gear = weapons(current, loader, playMotion, () => frameModel(current, true));
+     status.hidden = true;
+     // The first field motion; a family with only battle motions starts with its first of those.
+     const first = motionButtons.find(b => b.classList.contains("on")) ||
+@@ -293,10 +389,10 @@
+   }, undefined, () => { status.textContent = TEXT.modelFailed; });
+ }
+ 
+-document.getElementById("reset").addEventListener("click", resetCamera);
++document.getElementById("reset").addEventListener("click", () => focusFace(null));
+ const spin = document.getElementById("spin");
+ function spinState() {
+-  spin.textContent = controls.autoRotate ? TEXT.turning : TEXT.still;
++  (spin.querySelector("span") || spin).textContent = controls.autoRotate ? TEXT.turning : TEXT.still;
+   spin.classList.toggle("on", controls.autoRotate);
+   spin.setAttribute("aria-pressed", controls.autoRotate);
+ }
+@@ -327,7 +423,10 @@
+ });
+ 
+ // For checking the viewer from a debugger: the model, its mixer and the playing action.
+-window.archiveViewer = { get environment() { return studio?.environment; }, get model() { return current; }, get mixer() { return mixer; }, get action() { return action; } };
++window.archiveViewer = {
++  get environment() { return studio?.environment; }, get model() { return current; },
++  get mixer() { return mixer; }, get action() { return action; }, get weapon() { return gear?.equipped?.asset; }
++};
+ 
+ function draw(now) {
+   frame = null;
+@@ -335,15 +434,25 @@
+   // independently of refresh rate, without a timer on a stationary model.
+   if (!dragging && now + 1 < nextPreview) return redraw();
+   const delta = previousTime === null ? 0 : (now - previousTime) / 1000;
+-  if (mixer && action) mixer.update(delta);
++  face?.restore();
++  if (mixer && action) {
++    mixer.update(delta);
++    if (figure?.update(action.time)) frameModel(current);
++  }
++  face?.apply();
++  if (nearFace) {
++    const center = face.center();
++    displacement.subVectors(center,lastCenter);
++    camera.position.add(displacement);
++    controls.target.add(displacement);
++    lastCenter.copy(center);
++  }
+   showTime();
+   // Once a new motion is fully faded in (later on a slow phone), see whether it left the view.
+   if (following && following === action && action.getEffectiveWeight() >= 1 && current) {
+     following = null;
+-    if (studio) {
+-      const bounds = poseBox(current);
+-      if (!bounds.isEmpty()) frameBox(bounds);
+-    } else followPose(current);
++    if (studio || figure || gear?.showing) frameModel(current);
++    else followPose(current);
+   }
+   // OrbitControls emits change until damping settles. Scrubbing a paused
+   // clip must not advance the residual camera motion on every input.
+diff --git a/archive/templates/_studio.html b/archive/templates/_studio.html
+--- a/archive/templates/_studio.html
++++ b/archive/templates/_studio.html
+@@ -1,34 +1,68 @@
+-<div class="af-context af-view-context">
++{% from "_studio_icons.html" import glyph %}
++<div class="af-context af-view-context{% if actor %} actor-context{% endif %}">
+   {% for href, label in crumbs %}
+     {% if loop.last %}<a class="af-back" href="{{ href }}" data-icon="back">{{ label }}</a>{% endif %}
+   {% endfor %}
+   <h1>{{ heading }}</h1>
+   {% if peers|default([])|length > 1 %}
++  {% if actor %}<label class="actor-jump" title="{{ peers_label }}">{{ glyph("swap") }}{% endif %}
+   <select class="au-jump af-peers" aria-label="{{ peers_label }}">
+     {% for other, name, chosen in peers %}<option value="/viewer/{{ other }}"{% if chosen %} selected{% endif %}>{{ name }}</option>{% endfor %}
+   </select>
++  {% if actor %}</label>{% endif %}
+   {% endif %}
+ </div>
+-<div class="af-studio">
++<div class="af-studio{% if actor %} af-actor{% endif %}">
+   <section class="af-model-stage">
+     <div class="stage" id="stage" data-model="{{ mdl(subject) }}" data-name="{{ subject }}"
+       data-texts="{{ {"preparingModel": t("archive.characters.preparing_model"), "preparingMotion": t("archive.characters.preparing_motion"), "modelFailed": t("archive.characters.model_failed"), "motionFailed": t("archive.characters.motion_failed"), "turning": t("archive.visual.spin"), "still": t("archive.visual.spin"), "unavailable":t("archive.visual.scene_failed"), "preparingStage":t("archive.visual.preparing_stage")}|tojson|forceescape }}">
+       <p class="stage-status mono" id="stage-status">{{ t("archive.characters.preparing_model") }}</p>
+       <p class="af-studio-error" hidden role="status"></p>
+     </div>
++    {% if actor %}
++    <div class="af-model-tools actor-camera">
++      <button type="button" id="spin" aria-pressed="true" title="{{ t('archive.visual.spin') }}">
++        {{ glyph("spin") }}<span>{{ t("archive.visual.spin") }}</span>
++      </button>
++      <button type="button" id="reset" title="{{ t('archive.characters.reset_camera') }}">
++        {{ glyph("fit") }}<span>{{ t("archive.visual.reframe") }}</span>
++      </button>
++      <button type="button" id="snapshot" title="{{ t('archive.characters.save_picture') }}">
++        {{ glyph("camera") }}<span>{{ t("archive.visual.save") }}</span>
++      </button>
++    </div>
++    {% include "_player.html" %}
++    {% else %}
+     <div class="af-model-tools">
+       <small>{{ t("archive.visual.drag") }}</small>
+       <button type="button" id="spin" aria-pressed="true">{{ t("archive.visual.spin") }}</button>
+       <button type="button" id="reset" title="{{ t('archive.characters.reset_camera') }}">{{ t("archive.visual.reframe") }}</button>
+       <button type="button" id="snapshot" data-icon="photo" title="{{ t('archive.characters.save_picture') }}">{{ t("archive.visual.save") }}</button>
+     </div>
++    {% endif %}
+   </section>
+-  <section class="af-controls">
++  {% if actor %}
++  <div class="actor-split" role="separator" tabindex="0" aria-orientation="vertical"
++       aria-label="{{ t('archive.viewer.width','Controls width') }}" aria-controls="actor-library"
++       title="{{ t('archive.viewer.resize','Drag to resize or double-click to reset') }}"></div>
++  {% endif %}
++  <section class="af-controls"{% if actor %} id="actor-library"{% endif %}>
++    {% include "_persona.html" %}
+     <nav class="af-tabs" aria-label="{{ t('archive.visual.adjust') }}">
++      {% if actor %}
++      <button type="button" aria-controls="af-backgrounds" aria-pressed="true" title="{{ t('archive.visual.background') }}">{{ glyph("scene") }}{{ t("archive.viewer.scene","Scene") }}</button>
++      <button type="button" aria-controls="af-poses" aria-pressed="false">{{ glyph("motion") }}{{ t("archive.characters.motion") }}</button>
++      <button type="button" id="weapon-launch" aria-controls="weapon-picker" aria-pressed="false" disabled>{{ glyph("sword") }}{{ t("archive.schedule.weapon") }}</button>
++      {% if expressions %}<button type="button" aria-controls="af-face" aria-pressed="false" title="{{ face_title }}">{{ glyph("face") }}{{ t("archive.viewer.face","Face") }}</button>{% endif %}
++      {% if siblings|length > 1 %}<button type="button" aria-controls="af-siblings" aria-pressed="false" title="{{ t('archive.characters.costume') }}">{{ glyph("outfit") }}{{ t("archive.viewer.outfit","Outfit") }}</button>{% endif %}
++      {% else %}
+       <button type="button" aria-controls="af-backgrounds" aria-pressed="true">{{ t("archive.visual.background") }}</button>
+       {% if motions %}<button type="button" aria-controls="af-poses" aria-pressed="false">{{ t("archive.characters.motion") }}</button>{% endif %}
++      {% if expressions %}<button type="button" aria-controls="af-face" aria-pressed="false">{{ face_title }}</button>{% endif %}
+       {% if siblings|length > 1 %}<button type="button" aria-controls="af-siblings" aria-pressed="false">{{ sibling_title or t("archive.characters.costume") }}</button>{% endif %}
++      {% endif %}
+     </nav>
++    {% if actor %}{% include "_weapons.html" %}{% endif %}
+     <div id="af-backgrounds">
+       {% if photos %}
+       <div class="af-sources">
+@@ -55,9 +89,24 @@
+       </label>
+       {% endif %}
+       </div>
++      {% if backgrounds|length > 16 %}
++      <div class="set-filter">
++        <select id="set-group" aria-label="{{ t('archive.viewer.location_group', 'Location group') }}">
++          <option value="">{{ t('archive.viewer.all_sets', 'All sets') }}</option>
++          {% for group, title in [('viewer',t('archive.viewer.locations','Character Viewer')), ('field',t('archive.viewer.fields','Fields')), ('tower',t('archive.viewer.tower','Tower')), ('studio',t('archive.viewer.classics','Studio & classics'))] %}
++          <option value="{{ group }}">{{ title }}</option>
++          {% endfor %}
++        </select>
++        <input type="search" id="set-search" placeholder="{{ t('archive.viewer.find_set', 'Find a set') }}"
++               aria-label="{{ t('archive.viewer.find_set', 'Find a set') }}" autocomplete="off">
++      </div>
++      <p class="note" id="no-sets" role="status" hidden>{{ t('common.visual.empty') }}</p>
++      {% endif %}
+       <div class="af-scenes" id="af-sets">
+         {% for key, label, installed in backgrounds %}
+-        <button type="button" data-setting="{{ key }}" aria-pressed="false"{% if installed %} data-environment="/media/environment/{{ key }}.glb?v={{ visual_version }}"{% endif %}>
++        <button type="button" data-setting="{{ key }}" aria-pressed="false" data-group="{{ stage_group(key) }}"
++          {% if key in locations %}data-place="{{ locations[key][2:]|tojson|forceescape }}"{% endif %}
++          {% if installed %}data-environment="/media/environment/{{ key }}.glb?v={{ visual_version }}"{% endif %}>
+           <i aria-hidden="true"></i>
+           <span>{{ label }}</span>
+         </button>
+@@ -76,33 +125,27 @@
+     </div>
+     {% if motions %}
+     <div id="af-poses" hidden>
+-      <div class="af-scrub" hidden>
+-        <button type="button" id="af-pause" class="v-subtle"
+-                data-pause="{{ t('archive.visual.motion_pause') }}"
+-                data-play="{{ t('archive.visual.motion_play') }}">{{ t("archive.visual.motion_pause") }}</button>
+-        <input id="af-time" type="range" min="0" max="1" step=".01" value="0"
+-               aria-label="{{ t('archive.visual.frame') }}">
+-        <output for="af-time" aria-live="off"></output>
+-      </div>
+-      <div class="chips">
+-        <button type="button" class="chip" data-motion="">{{ t("archive.characters.rest_pose") }}</button>
+-        {% for m in motions if m.group == "field" %}<button type="button" class="chip{% if m.clip == idle %} on{% endif %}" data-motion="{{ mtn(subject, m.clip) }}">{{ m.label }}</button>{% endfor %}
+-      </div>
+-      {% set battle = motions|selectattr("group", "equalto", "battle")|list %}
+-      {% if battle %}
+-      <details class="panel fold"><summary>{{ t("archive.characters.battle_motions", n=battle|length) }}</summary>
+-        <div class="chips">{% for m in battle %}<button type="button" class="chip{% if m.clip == idle %} on{% endif %}" data-motion="{{ mtn(subject, m.clip) }}">{{ m.label }}</button>{% endfor %}</div>
+-      </details>
+-      {% endif %}
++      {% include "_motions.html" %}
++    </div>
++    {% endif %}
++    {% if expressions %}
++    <div id="af-face" hidden>
++      {% include "_expressions.html" %}
+     </div>
+     {% endif %}
+     {% if siblings|length > 1 %}
+     <div id="af-siblings" hidden>
+       <div class="chips">
+-        {% for other, name in siblings %}<a class="chip{% if other == subject %} on{% endif %}" href="/viewer/{{ other }}"{% if other == subject %} aria-current="page"{% endif %}>{{ name }}</a>{% endfor %}
++        {% for other, name in siblings %}
++        <a class="chip{% if other == subject %} on{% endif %}" href="/viewer/{{ other }}"{% if other == subject %} aria-current="page"{% endif %}>
++          {% if actor and images %}<img width="52" height="52" alt="" loading="lazy" src="{{ img('thumb', 'ui/costume/' ~ other ~ '/' ~ other ~ '_standard.assetbundle') }}">{% endif %}
++          {{ name }}
++        </a>
++        {% endfor %}
+       </div>
+     </div>
+     {% endif %}
+   </section>
+ </div>
+ <script src="{{ asset('scenery.js') }}"></script>
++{% if actor %}<script defer src="{{ asset('studio.js') }}"></script>{% endif %}
+diff --git a/archive/templates/_subject.html b/archive/templates/_subject.html
+--- a/archive/templates/_subject.html
++++ b/archive/templates/_subject.html
+@@ -27,6 +27,11 @@
+   {% set scene = profile.backdrop or main_art %}
+ {% endif %}
+ {% set alternate = focus.card if is_pet else (profile.icon if is_person else costume.portrait) %}
++{% set show_draws = view == "costume" and appearances|default(none) is not none %}
++{% if show_draws %}
++  {% set parent = "/costume/" ~ focus.asset %}
++  {% set parent_label = t("archive.characters.costume") %}
++{% endif %}
+ <div class="af-context">
+   <a class="af-back" href="{{ parent }}" data-icon="back">{{ parent_label }}</a>
+   {% if not is_pet and not is_person %}<span class="af-context-note">{{ focus.name }}</span>{% endif %}
+@@ -35,14 +40,14 @@
+       <a href="/viewer/{{ focus.asset }}" class="af-model af-show" data-icon="cube" aria-label="{{ t('archive.characters.view_3d') }}"><span>{{ t("archive.characters.view_3d") }}</span><small aria-hidden="true">{{ t("archive.characters.three_d") }}</small></a>
+     {% endif %}
+   <div class="af-step" role="group" aria-label="{{ t('archive.menu.characters') }}">
+-    <a href="{% if position.previous %}{{ path }}{{ position.previous }}{% else %}{{ parent }}{% endif %}" data-icon="back" rel="prev"
++    <a href="{% if position.previous %}{{ path }}{{ position.previous }}{% if show_draws %}?tab=summons{% endif %}{% else %}{{ parent }}{% endif %}" data-icon="back" rel="prev"
+        aria-label="{{ t('archive.menu.prev') if position.previous else t('common.back') }}"></a>
+     <span>{{ position.position }} / {{ position.count }}</span>
+-    <a href="{% if position.next %}{{ path }}{{ position.next }}{% else %}{{ parent }}{% endif %}" data-icon="next" rel="next"
++    <a href="{% if position.next %}{{ path }}{{ position.next }}{% if show_draws %}?tab=summons{% endif %}{% else %}{{ parent }}{% endif %}" data-icon="next" rel="next"
+        aria-label="{{ t('archive.menu.next') if position.next else t('common.done') }}"></a>
+   </div></div>
+ </div>
+-<div class="af-columns af-profile">
++<div class="af-columns af-profile{% if show_draws %} af-draws{% endif %}">
+   <section class="af-portrait"{% if scene == main_art %} data-echo{% endif %}>
+     {% if images and scene %}<img class="af-scene" src="{{ img('view', scene) }}" alt="">{% endif %}
+     <div class="af-orbit" aria-hidden="true"></div>
+@@ -55,15 +60,23 @@
+     {% endif %}
+     <span class="af-unavailable" data-icon="photo" role="img" aria-label="{{ t('archive.visual.no_art') }}"{% if images and main_art %} hidden{% endif %}></span>
+     <div class="af-caption">
+-      <small>{{ parent_label if not is_person else t("archive.menu.characters") }}</small>
++      <small>{{ character.name if show_draws else parent_label if not is_person else t("archive.menu.characters") }}</small>
+       <h1>{{ character.name if is_person else focus.name }}</h1>
+       {% if is_person %}
+         <span>{{ t_count("archive.characters.costume_count", character.costumes|length) }}
+           {% if sounds and character.voices %} · {{ character.voices|length }} {{ t("archive.visual.samples") }}{% endif %}</span>
++      {% elif view == "costume" and summon_count|default(none) is not none and not show_draws %}
++        <div class="draw-link">
++          <span class="af-stars">{{ "★" * ((focus.rarity or 0) // 10) }}</span>
++          {% include "_summon_link.html" %}
++        </div>
+       {% elif focus.rarity is defined and focus.rarity %}<span class="af-stars">{{ "★" * (focus.rarity // 10) }}</span>{% endif %}
+     </div>
+   </section>
+   <section class="af-dossier">
++    {% if show_draws %}
++    {% include "_summons.html" %}
++    {% else %}
+     {% if not is_pet %}
+     <div class="af-subject-tabs" role="group" aria-label="{{ t('archive.menu.characters') }}" hidden>
+       {% if not is_person and costume.story %}<button type="button" data-pane="story">{{ t("archive.menu.story") }}</button>{% endif %}
+@@ -117,5 +130,6 @@
+         {% endfor %}
+       </div>
+     {% endif %}
++    {% endif %}
+   </section>
+ </div>
+diff --git a/archive/templates/characters.html b/archive/templates/characters.html
+--- a/archive/templates/characters.html
++++ b/archive/templates/characters.html
+@@ -52,6 +52,22 @@
+   </a>
+   {% endfor %}
+ </div>
++{% elif tab in ("props", "scenery") %}
++<link rel="stylesheet" href="{{ asset('viewer.css') }}">
++<div class="cards object-grid">
++  {% for item in objects %}
++  <a class="card" href="/viewer/{{ item.asset }}" data-section="{{ item.group }}" id="{{ item.asset }}">
++    <span class="art square object-art">
++      {% set idle = idle_motion(item.asset) %}
++      <span class="af-mini" aria-hidden="true" data-model="{{ mdl(item.asset) }}"
++            {% if idle %}data-pose="{{ mtn(item.asset,idle) }}"{% endif %}></span>
++    </span>
++    <strong>{{ item.name }}</strong>
++    <span class="note">{{ item.group }} · {{ item.code }}</span>
++  </a>
++  {% endfor %}
++</div>
++{% include "_models.html" %}
+ {% elif visual|default(false) %}
+   <div class="af-columns af-families">
+     <section class="af-portrait">
+diff --git a/archive/templates/costume.html b/archive/templates/costume.html
+--- a/archive/templates/costume.html
++++ b/archive/templates/costume.html
+@@ -1,25 +1,34 @@
+ {% extends "base.html" %}
++{% set summon_count = summon_count|default(none) %}
++{% set appearances = appearances|default(none) %}
+ {% block content %}
++{% if summon_count is not none %}<link rel="stylesheet" href="{{ asset('draws.css') }}">{% endif %}
+ {% if visual|default(false) %}
+ {% include "_subject.html" %}
+ {% else %}
+ <p class="crumb"><a href="/">{{ t("archive.menu.archive") }}</a> › <a href="/characters">{{ t("archive.menu.characters") }}</a> › <a href="/characters/{{ costume.character.id }}">{{ costume.character.name }}</a></p>
+ <h1>{{ costume.name }}</h1>
++{% if appearances %}
++<a class="button ghost" href="/costume/{{ costume.asset }}">‹ {{ t("archive.characters.costume") }}</a>
++{% include "_summons.html" %}
++{% else %}
+ {% if images and costume.full %}
+ <a class="art full" href="{{ img("full", costume.full) }}"><img src="{{ img("view", costume.full) }}" alt="{{ t("archive.characters.full_art", name=costume.name) }}"></a>
+ {% endif %}
+ {% if has_model(costume.asset) %}<a class="button" href="/viewer/{{ costume.asset }}">{{ t("archive.characters.view_3d") }}</a>{% endif %}
++{% if summon_count is not none %}{% include "_summon_link.html" %}{% endif %}
+ {% if costume.story %}
+ <div class="panel"><article class="record"><h3>{{ t("archive.characters.costume_story") }}</h3><p>{{ costume.story|prose|safe }}</p></article></div>
++{% endif %}
+ {% endif %}
+ {% endif %}
+ {% endblock %}
+ {% block footer %}
+ {% if not visual|default(false) %}
+ <footer class="pager">
+-  {% if costume.previous %}<a class="button ghost" href="/costume/{{ costume.previous }}">‹ {{ t("archive.menu.prev") }}</a>{% else %}<a class="button ghost" href="/characters/{{ costume.character.id }}">‹ {{ t("common.back") }}</a>{% endif %}
++  {% if costume.previous %}<a class="button ghost" href="/costume/{{ costume.previous }}{% if appearances %}?tab=summons{% endif %}">‹ {{ t("archive.menu.prev") }}</a>{% else %}<a class="button ghost" href="/characters/{{ costume.character.id }}">‹ {{ t("common.back") }}</a>{% endif %}
+   <span>{{ costume.position }} / {{ costume.count }}</span>
+-  {% if costume.next %}<a class="button" href="/costume/{{ costume.next }}">{{ t("archive.menu.next") }} ›</a>{% else %}<a class="button" href="/characters/{{ costume.character.id }}">{{ t("common.done") }}</a>{% endif %}
++  {% if costume.next %}<a class="button" href="/costume/{{ costume.next }}{% if appearances %}?tab=summons{% endif %}">{{ t("archive.menu.next") }} ›</a>{% else %}<a class="button" href="/characters/{{ costume.character.id }}">{{ t("common.done") }}</a>{% endif %}
+ </footer>
+ {% endif %}
+ {% endblock %}
+diff --git a/archive/templates/occasion.html b/archive/templates/occasion.html
+--- a/archive/templates/occasion.html
++++ b/archive/templates/occasion.html
+@@ -77,8 +77,9 @@
+     {% endif %}
+   </section>
+   <section class="au-body ad-content">
++    {% if drops|default(none) %}{% include "_draw_costumes.html" %}{% endif %}
+     {% if features %}
+-      <h2 class="v-label">{{ t("archive.visual.featured") }} · {{ features|length }}</h2>
++      <h2 class="v-label">{{ t("archive.costume.exchange", "Exchange items") if tab == "summons" else t("archive.visual.featured") }} · {{ features|length }}</h2>
+       <div class="ad-features">{% for x in features %}{{ product(x,true) }}{% endfor %}</div>
+     {% endif %}
+     {% if tab == 'summons' and item.medal %}
+@@ -125,7 +126,7 @@
+       <p class="note" data-blank hidden>{{ t("common.visual.empty") }}</p>
+     </div>
+     {% endif %}
+-    {% if not shops and not item.levels and not item.seasons and not item.medal %}
++    {% if not drops|default(none) and not shops and not item.levels and not item.seasons and not item.medal %}
+       <p class="note">{{ t("archive.visual.only_dates") }}</p>
+     {% endif %}
+   </section>
+diff --git a/archive/templates/schedule_summon.html b/archive/templates/schedule_summon.html
+--- a/archive/templates/schedule_summon.html
++++ b/archive/templates/schedule_summon.html
+@@ -5,6 +5,7 @@
+ <p class="crumb"><a href="/">{{ t("archive.menu.archive") }}</a> › <a href="/schedule?tab=summons">{{ t("archive.schedule.summons") }}</a></p>
+ <h1>{{ item.title }}</h1>
+ {{ s.banner(item.hero, item.title) }}
++{% if drops|default(none) %}{% include "_draw_costumes.html" %}{% endif %}
+ <div class="panel">
+   {% if item.get("additional") %}
+   <article class="record">
+diff --git a/archive/templates/viewer.html b/archive/templates/viewer.html
+--- a/archive/templates/viewer.html
++++ b/archive/templates/viewer.html
+@@ -1,6 +1,11 @@
+ {% extends "base.html" %}
+ {% block content %}
++<link rel="stylesheet" href="{{ asset('viewer.css') }}">
++{% set can_equip = equipment|default(false) and motions|selectattr("group", "equalto", "battle")|list|length > 0 %}
++{% if can_equip %}<link rel="stylesheet" href="{{ asset('weapons.css') }}">{% endif %}
+ {% if visual|default(false) %}
++{% set actor = can_equip %}
++{% if actor %}<link rel="stylesheet" href="{{ asset('studio.css') }}">{% endif %}
+ {% include "_studio.html" %}
+ {% else %}
+ <p class="crumb"><a href="/">{{ t("archive.menu.archive") }}</a>{% for href, label in crumbs %} › <a href="{{ href }}">{{ label }}</a>{% endfor %} › {{ t("archive.characters.three_d") }}</p>
+@@ -15,17 +20,17 @@
+ </div>
+ <div class="voicebar"><button type="button" class="chip on" id="spin" aria-pressed="true">{{ t("archive.characters.turning") }}</button></div>
+ {% if motions %}
++{% include "_persona.html" %}
+ <h2 class="bracket-header">{{ t("archive.characters.motion") }}</h2>
+-<div class="chips">
+-  <button type="button" class="chip" data-motion="">{{ t("archive.characters.rest_pose") }}</button>
+-  {% for m in motions if m.group == "field" %}<button type="button" class="chip{% if loop.first %} on{% endif %}" data-motion="{{ mtn(subject, m.clip) }}">{{ m.label }}</button>{% endfor %}
++<div id="af-poses">
++{% include "_motions.html" %}
+ </div>
+-{% set battle = motions|selectattr("group", "equalto", "battle")|list %}
+-{% if battle %}
+-<details class="panel fold"><summary>{{ t("archive.characters.battle_motions", n=battle|length) }}</summary>
+-<div class="chips">{% for m in battle %}<button type="button" class="chip" data-motion="{{ mtn(subject, m.clip) }}">{{ m.label }}</button>{% endfor %}</div>
+-</details>
+ {% endif %}
++{% if expressions %}
++<div id="af-face">
++<h2 class="bracket-header">{{ face_title }}</h2>
++{% include "_expressions.html" %}
++</div>
+ {% endif %}
+ {% if siblings|length > 1 %}
+ <h2 class="bracket-header">{{ sibling_title or t("archive.characters.costume") }}</h2>

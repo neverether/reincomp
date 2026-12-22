@@ -22,7 +22,7 @@ ROOT = HERE.parents[1]
 NATIVE = HERE.parent / "native_player"
 sys.path.insert(0, str(HERE.parent))
 import game_regions
-from native_release import (add_desktop_pages, archive_sources, checked_archive_import, overview_overlay,
+from native_release import (add_desktop_pages, archive_3d_overlay, archive_sources, checked_archive_import, overview_overlay,
                             prepare_desktop_app, server_overlay)
 
 SKIP = shutil.ignore_patterns("__pycache__", "*.py[co]")
@@ -100,6 +100,7 @@ def add_bunker(runtime, bunker, work, wheels=None, go=None, window=None, game_pl
         str(archive.with_name("resource_workers.go")): str(NATIVE / "resource_workers.go"),
         str(archive.with_name("resource_memory_linux.go")): str(HERE / "resource_memory_linux.go"),
         **{str(k): str(v) for k, v in overview_overlay(server, work).items()},
+        **{str(k): str(v) for k, v in archive_3d_overlay(server, work).items()},
     }}), encoding="utf-8")
     tools = runtime / "tools"
     tools.mkdir(exist_ok=True)
