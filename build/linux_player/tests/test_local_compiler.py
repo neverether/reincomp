@@ -101,6 +101,43 @@ class FirstLaunch(unittest.TestCase):
         with patch.dict(os.environ, REINCOMP_COMPILE="other"), self.assertRaises(ValueError):
             web_launch.compilation_mode()
 
+    @patch.dict(os.environ, {"DISPLAY": ":1", "REINCOMP_COMPILE": ""})
+    def test_native_choice_and_cancel(self):
+        with patch.object(web_launch, "launch_dialog") as open_dialog:
+            for code, choice in [(10, "background"), (11, "all")]:
+                open_dialog.return_value.wait.return_value = code
+                self.assertEqual(web_launch.compilation_mode(), choice)
+                open_dialog.assert_called_with("choice")
+            open_dialog.return_value.wait.return_value = 2
+            with self.assertRaisesRegex(ValueError, "cancelled"):
+                web_launch.compilation_mode()
+
+    def test_job_progress_and_link(self):
+        parse = web_launch.compiler_progress
+        self.assertEqual(parse(b"2.3s Compiling game code 400/800\n"),
+                         (52, "Compiling game code 400/800"))
+        self.assertEqual(parse(b"Compiling game code 8383/8383")[0], 94)
+        self.assertEqual(parse(b"Linking Linux game code...")[0], 95)
+        for line in [b"Compiling game code 1/0", b"Compiling game code 3/2", b"unrelated"]:
+            self.assertIsNone(parse(line))
+
+    def test_progress_is_optional_and_closes_on_error(self):
+        with patch.object(web_launch, "launch_dialog") as start:
+            with web_launch.setup_progress(False) as report:
+                report(10, "Compiling game code")
+            start.assert_not_called()
+            ui = start.return_value
+            ui.poll.return_value = None
+            with self.assertRaisesRegex(RuntimeError, "test failure"):
+                with web_launch.setup_progress(True) as report:
+                    report(25, "Compiling game code")
+                    ui.stdin.write.assert_called_with(b"25 Compiling game code\n")
+                    ui.stdin.write.side_effect = BrokenPipeError
+                    report(26, "Compiling game code")
+                    raise RuntimeError("test failure")
+            ui.stdin.close.assert_called_once()
+            ui.wait.assert_called_once()
+
     def test_prepared_runtime_never_prompts_or_compiles(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

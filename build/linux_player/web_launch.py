@@ -5,8 +5,10 @@
 The launcher in the runtime starts the server, Bunker and the game, and runs this
 for the one step that is Python's.
 """
+from contextlib import contextmanager
 import os
 from pathlib import Path
+import re
 import shutil
 import signal
 import subprocess
@@ -15,6 +17,62 @@ import tempfile
 
 RUNTIME = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+
+def launch_dialog(kind):
+    helper = RUNTIME / "tools/first-launch-ui"
+    if (not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+            or not helper.is_file()):
+        return None
+    env = os.environ.copy()
+    # Use the same private GTK libraries as Bunker, only in the UI process.
+    webkit = RUNTIME / "webkit"
+    if (webkit / "lib/libgtk-3.so.0").is_file():
+        env["LD_LIBRARY_PATH"] = str(webkit / "lib")
+        env["XDG_DATA_DIRS"] = str(webkit / "share") + ":" + env.get("XDG_DATA_DIRS", "/usr/local/share:/usr/share")
+    try:
+        return subprocess.Popen([helper, kind], env=env, stdin=subprocess.PIPE if kind == "progress"
+                                else subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+    except OSError:
+        return None
+
+
+def compiler_progress(line):
+    match = re.search(rb"Compiling game code (\d+)/(\d+)", line)
+    if match:
+        done, total = map(int, match.groups())
+        if 0 <= done <= total and total:
+            return 10 + done * 84 // total, f"Compiling game code {done}/{total}"
+    if b"Linking Linux game code" in line:
+        return 95, "Linking game code"
+    return None
+
+
+@contextmanager
+def setup_progress(interactive):
+    ui = launch_dialog("progress") if interactive else None
+
+    def report(value, text):
+        if ui and ui.poll() is None:
+            try:
+                ui.stdin.write(f"{value} {text}\n".encode())
+                ui.stdin.flush()
+            except BrokenPipeError:
+                pass  # A closed display must never invalidate a working install.
+
+    try:
+        yield report
+    finally:
+        if ui:
+            try:
+                ui.stdin.close()
+            except BrokenPipeError:
+                pass
+            try:
+                ui.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                ui.kill()
+                ui.wait()
 
 
 def compilation_mode():
@@ -27,6 +85,13 @@ def compilation_mode():
                "New areas may pause while they load.\n\nCompile everything first to avoid "
                "background work while playing. This can take tens of minutes.")
     if os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
+        dialog = launch_dialog("choice")
+        if dialog:
+            result = dialog.wait()
+            if result in (10, 11):
+                return "background" if result == 10 else "all"
+            if result == 2:
+                raise ValueError("Setup cancelled")
         if shutil.which("zenity"):
             result = subprocess.run(["zenity", "--question", "--title=First launch", "--width=460",
                                      "--text="+message, "--ok-label=Compile in background",
@@ -66,7 +131,8 @@ def prepare_player(root, state):
     mode = compilation_mode() if offline else None
     from package_assets import stage
     print("Preparing the Linux game data from your APK…", flush=True)
-    with tempfile.TemporaryDirectory(dir=state) as tmp:
+    interactive = offline and not os.environ.get("REINCOMP_COMPILE")
+    with setup_progress(interactive) as report, tempfile.TemporaryDirectory(dir=state) as tmp:
         work = Path(tmp)
         compiler = None
         if offline:
@@ -77,14 +143,24 @@ def prepare_player(root, state):
                                         stderr=subprocess.STDOUT, start_new_session=True)
             print(f"Compiling Linux game code. See {log}", flush=True)
         try:
+            def assets(phase, pct):
+                if phase == "extract":
+                    report(pct // 20, "Extracting game files")
+                else:
+                    report(5 + pct // 20, "Converting game assets")
+
             stage(root / "game.apk", work, (root / "global-metadata.dat").read_bytes(),
-                  linux=True, japanese=state.name == ".reincomp-jp")
+                  linux=True, japanese=state.name == ".reincomp-jp",
+                  progress=assets if interactive else None)
             if compiler:
+                report(10, "Compiling game code")
                 with log.open("wb") as output:
                     for line in compiler.stdout:
                         output.write(line)
                         output.flush()
-                        if b"Compiling game code" in line or b"Linking Linux" in line:
+                        status = compiler_progress(line)
+                        if status:
+                            report(*status)
                             print(line.decode(errors="replace").strip(), flush=True)
                 if compiler.wait():
                     raise RuntimeError(f"Linux compilation failed. See {log}. Launch again to resume.")
@@ -98,6 +174,7 @@ def prepare_player(root, state):
             if compiler:
                 compiler.stdin.close()
                 compiler.stdout.close()
+        report(98, "Installing game files")
         data = work / "Reincarnation_Data"
         for src in (RUNTIME / "Reincarnation_Data").rglob("*"):
             if src.is_file():
@@ -112,6 +189,7 @@ def prepare_player(root, state):
         (work / "tools").symlink_to(RUNTIME / "tools", target_is_directory=True)
         shutil.rmtree(work / "data")  # Temporary APK extraction made by stage().
         work.rename(player)
+        report(100, "Game files ready")
     return player
 
 

@@ -214,10 +214,13 @@ def builder(root, state, mode, player):
             if table:
                 directory_job = pool.submit(assemble, table, directory(heads, resident, gen))
             pending.extend(pool.submit(build, i) for i in order[split:])
+            last_report = start
             for n, future in enumerate(as_completed(pending), 1):
                 future.result()
-                if n % 50 == 0 or n == len(selected):
-                    print(f"{time.monotonic()-start:.2f}s Compiling game code {n}/{len(selected)}", flush=True)
+                now = time.monotonic()
+                if now - last_report >= 1 or n == len(selected):
+                    print(f"{now-start:.2f}s Compiling game code {n}/{len(selected)}", flush=True)
+                    last_report = now
             spring.result()
             if table:
                 directory_job.result()

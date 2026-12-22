@@ -53,8 +53,10 @@ metadata, and packages the EXE and PAK.
 On the player's PC the EXE verifies the package and original files, then
 converts assets while its bundled tools translate Unity and IL2CPP and link
 the DLL. Setup waits for both operations and cancels the other on failure.
-The progress window tracks both. Compatible Global kits offer background
-or full compilation on first launch. For a silent install use
+The Bunker progress window tracks both. On compatible Global kits, select
+**Compile in background** or **Compile everything first** and then
+**Start compilation**. Background compilation is selected initially.
+For a silent install use
 `-prepare -compile background` (the default) or `-prepare -compile all`.
 Full compilation skips the background driver on future launches.
 The build log is `.bunker-player/compiler.log`.
@@ -116,7 +118,9 @@ requires textual IR editing keeps its separate path.
 Build the Linux x86-64 launcher from this tree. On the Ubuntu 24.04 build
 host, use a matching unpacked runtime and its original CMake assembly tree.
 The kit builder checks the two game libraries and copies only host code,
-compiler tools and recipes. The optional local tar needs `game.apk`,
+compiler tools and recipes. Install `pkg-config` and `libgtk-3-dev` on
+the build host, or pass `--dialog PATH` with the GTK 3 executable built
+from `build/linux_player/first_launch_ui.c`. The optional local tar needs `game.apk`,
 `global-metadata.dat`, `original-master.bin.e`, `20240404193219.bin.e`
 and `notices.zip` from the Global installation.
 
@@ -127,7 +131,11 @@ python3 build/linux_player/make_first_launch.py --runtime <prepared-runtime> \
   --package-inputs <game-inputs> --archive <new-local.tar>
 ```
 
-Extract into a writable Linux filesystem and run `./Play.sh`. For an
+Extract into a writable Linux filesystem and run `./Play.sh`. The first
+interactive launch offers the same two compilation modes as Windows.
+The GTK progress window follows asset conversion, completed compiler jobs
+and linking. If GTK is unavailable, the existing desktop or terminal
+prompt and console progress remain available. For an
 unattended first install use `--prepare-only --compile background` or
 `--prepare-only --compile all` and supply the usual resource archive or
 `--assets` directory. The kit includes LLVM 18 and binutils. Linking uses

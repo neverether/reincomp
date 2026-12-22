@@ -60,7 +60,7 @@ def bundle_tools(out):
     (native / "manifest.json").write_text(json.dumps({p.name: digest(p) for p in sorted(native.iterdir())}))
 
 
-def bundle(runtime, assembly, lib, toolchain, launcher, out):
+def bundle(runtime, assembly, lib, toolchain, launcher, out, dialog=None):
     if (assembly / "game-region.txt").read_text().strip() != "global":
         raise ValueError("Only the Global Linux build has a startup profile")
     if digest(runtime / "GameAssembly.so") != digest(assembly / "GameAssembly.so"):
@@ -101,6 +101,13 @@ def bundle(runtime, assembly, lib, toolchain, launcher, out):
     kit.mkdir()
     shutil.copyfile(launcher, out / "launcher")
     (out / "launcher").chmod(0o755)
+    ui = out / "tools/first-launch-ui"
+    if dialog:
+        shutil.copyfile(dialog, ui)
+    else:
+        flags = subprocess.check_output(["pkg-config", "--cflags", "--libs", "gtk+-3.0"], text=True)
+        subprocess.run(["gcc", "-O2", HERE / "first_launch_ui.c", "-o", ui, *shlex.split(flags)], check=True)
+    ui.chmod(0o755)
     for script in ("web_launch.py", "local_compiler.py"):
         shutil.copyfile(HERE / script, out / "tools" / script)
     for script in ("package_assets.py", "desktop_bundles.py", "desktop_shader.py"):
@@ -138,7 +145,7 @@ def package(runtime, inputs, archive):
         raise ValueError("Use a separate archive and a compiler-only runtime")
     tag = hashlib.sha256()
     for name in ("compiler/plan.json", "tools/native/manifest.json", "tools/local_compiler.py",
-                 "tools/web_launch.py", "launcher"):
+                 "tools/web_launch.py", "tools/first-launch-ui", "launcher"):
         tag.update(digest(runtime / name).encode())
     name = "runtime-" + tag.hexdigest()[:16]
     script = (HERE / "offline_play.sh").read_text().replace("@RUNTIME@", name).encode()
@@ -158,10 +165,11 @@ if __name__ == "__main__":
         parser.add_argument("--"+key, type=Path, required=True)
     parser.add_argument("--package-inputs", type=Path, help="Folder with Global game inputs for a local tar")
     parser.add_argument("--archive", type=Path, help="Output .tar for --package-inputs")
+    parser.add_argument("--dialog", type=Path, help="Use an already built first_launch_ui.c GTK executable")
     args = vars(parser.parse_args())
     inputs, archive = args.pop("package_inputs"), args.pop("archive")
     if bool(inputs) != bool(archive):
         parser.error("Use --package-inputs and --archive together")
-    bundle(**{key:value.resolve() for key,value in args.items()})
+    bundle(**{key:value.resolve() if value else None for key,value in args.items()})
     if inputs:
         package(args["out"].resolve(), inputs.resolve(), archive.resolve())

@@ -68,7 +68,7 @@ func prepareTogether(convert, compile preparationTask, update func(string, int))
 			case code == 88 && assets < 88:
 				update("Finishing asset conversion", total)
 			case assets < 88:
-				update(fmt.Sprintf("Converting assets · Compiling code %d%%", (code-9)*100/79), total)
+				update("Converting assets and compiling code", total)
 			default:
 				update(label, total)
 			}
