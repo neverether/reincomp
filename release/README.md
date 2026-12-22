@@ -32,6 +32,12 @@ python release/desktop.py build 0.6.1
 tagged, the checkout has uncommitted changes, or the Bunker pin is not the
 tag's commit.
 
+For local release testing before Bunker is published, set
+`REINCOMP_LOCAL_BUNKER` and `BUNKER_CHECKOUT` to the prepared repository
+with the candidate tag at the pinned commit. Use the same repository for
+`pipeline.bunker_repo`. The public repository must have that exact tag
+and commit before `publish` can upload any files.
+
 `build` writes to `<work>/<version>` (an empty folder each time):
 
 - `Nier Reincarnation.exe`, linked the way the web builder links it,

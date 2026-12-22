@@ -24,7 +24,7 @@ README = '''re[in]comp
 2. Run reincomp.exe. The first start prepares and imports them: about 20 GB, several minutes.
 
 reincomp.exe -export-save backup.zip   writes a backup of your save
-reincomp.exe -import-save backup.zip   restores one (also one made by Bunker on a phone)
+reincomp.exe -import-save backup.zip   adds players from a backup, keeping existing players
 reincomp.exe -nosound                  plays without sound
 
 Ctrl+B in the game opens and closes the Bunker (Pod Programs), when the pods folder is here.

@@ -284,6 +284,7 @@ static void prepareBunkerMenuCallbacks(){
         if(mama)flyingMomUpdate.store(il2cpp_class_get_method_from_name(mama,"Update",0),std::memory_order_release);
         P header=il2cpp_class_from_name(image,"Dark.View.HeadUpDisplay.Header","HeaderButtons");
         if(header){
+            bunker_filter_directory("../data/server");
             desktopHeaderReady=desktop_bunker_tap_address() && bunker_button_init(bunkerApi,bunkerLog,showBunkerFromHeader)==0;
             bunkerLog(desktopHeaderReady?"Bunker header button: ready":"Bunker header button: could not resolve the original header");
             headerStart.store(il2cpp_class_get_method_from_name(header,"Start",0),std::memory_order_release);

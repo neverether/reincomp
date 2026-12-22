@@ -1,7 +1,6 @@
 """Local Archive checks. BUNKER_CHECKOUT may point at the prepared release pin.
 Set ARCHIVE_DUMP to an extracted revisions/0 for model and motion integration tests.
 """
-import json
 import os
 from pathlib import Path
 import shutil
@@ -48,19 +47,13 @@ class Viewer(unittest.TestCase):
             release.prepare_desktop_app(app)
             self.assertEqual((app / "web/static/js/content.js").read_text("utf-8").count("window.BunkerTimeline("), 1)
             env = dict(os.environ, PYTHONPATH=os.pathsep.join(map(str, (app, app / "tools"))))
-            subprocess.run([sys.executable, "-B", str(NATIVE / "archive_3d/tests/verify_staged.py")],
+            subprocess.run([sys.executable, "-B", str(BUNKER / "android/tools/test_archive_studio.py")],
                            check=True, env=env, cwd=temp)
 
     @unittest.skipUnless(shutil.which("go") and (SERVER / "mobile/unityasset").exists(),
                          "requires Go and the prepared server")
     def test_converter(self):
-        with tempfile.TemporaryDirectory() as temp:
-            work = Path(temp)
-            sources = release.archive_3d_overlay(SERVER, work)
-            sources[SERVER / "mobile/unityasset/rig_test.go"] = NATIVE / "archive_3d/tests/rig_test.go"
-            overlay = work / "viewer.json"
-            overlay.write_text(json.dumps({"Replace": {str(k): str(v) for k, v in sources.items()}}), encoding="utf-8")
-            subprocess.run(["go", "test", "-overlay=" + str(overlay), "-run", "^TestArchive",
+        subprocess.run(["go", "test", "-run", "^TestArchive",
                             "./mobile/unityasset"], check=True, cwd=SERVER, env=dict(os.environ, CGO_ENABLED="0"))
 
 

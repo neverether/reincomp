@@ -14,7 +14,7 @@ import tempfile
 from zipfile import ZipFile
 
 HERE = Path(__file__).resolve().parent
-PODS = ("android_content.py", "bunker_content.py", "desktop_japanese.json",
+PODS = ("android_content.py", "bunker_content.py", "japanese_campaigns.json",
         "web/static/css/content.css", "web/static/js/content.js", "web/templates/patcher.html")
 SERVERS = {"windows": "server/bunker-server.exe", "linux": "bunker-server"}
 BUNDLE = re.compile(r"ui\)gacha\)(en|ja)\)(limited_[0-9]+|step_up_[0-9]+)\)"
@@ -68,7 +68,9 @@ def stage(source, revision, output, platform):
             or hashlib.md5(panel_tags).hexdigest() != tags["md5"]):
         raise ValueError("the combined tag.txt failed verification")
 
-    rules = json.loads(checked("pods/app/desktop_japanese.json"))
+    rules = json.loads(checked("pods/app/japanese_campaigns.json"))
+    # The legacy English art pack only covers the 26 Global additions.
+    rules = [r for r in rules if not r.get("archive_home")]
     campaigns = {r["asset"] for r in rules}
     japanese = set(index.get("japanese", []))
     if japanese and japanese != JAPANESE:

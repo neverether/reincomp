@@ -24,7 +24,7 @@ class DesktopAssets(unittest.TestCase):
         with TemporaryDirectory() as temp:
             overlay = native_release.windows_server_overlay(server, Path(temp))
             files = json.loads(overlay.read_bytes())["Replace"]
-            source = Path(files[str(details)]).read_text(encoding="utf-8")
+            source = Path(files.get(str(details), details)).read_text(encoding="utf-8")
             regional = (server / "internal/translation/translator.go").resolve()
             self.assertIn("UseJapaneseText(", Path(files.get(str(regional), regional)).read_text(encoding="utf-8"))
             self.assertIn("desktopConsumableName(key)", source)
@@ -47,8 +47,11 @@ class DesktopAssets(unittest.TestCase):
             self.assertIn("binding-picker", (app / "web/static/js/controls.js").read_text(encoding="utf-8"))
             for _ in range(2):
                 native_release.add_mod_pages(app)
-            self.assertTrue((app / "pod_static.py").is_file())
-            self.assertTrue(native_release.ui_backported(app))
+            self.assertTrue((app / "bunker_http/static.py").is_file())
+            shared = Path(CHECKOUT) / "android/app/src/main/python"
+            for name in ("external_mods/game.py", "external_mods/bundles.py", "archive/draws.json",
+                         "patcher/patch_masterdata.py", "patcher/master_digest.py", "japanese_campaigns.json"):
+                self.assertEqual((app / name).read_bytes(), (shared / name).read_bytes(), name)
             self.assertIn("static_prefix", (app / "web/templates/base.html").read_text(encoding="utf-8"))
             home = (app / "web/templates/index.html").read_text(encoding="utf-8")
             self.assertEqual(home.count('program("/mods"'), 1)
@@ -162,7 +165,7 @@ class BrowserChecks(unittest.TestCase):
 class ArchiveControls(BrowserChecks):
     def test_close_up_label_with_focus_and_hover(self):
         from jinja2 import Template
-        viewer = native_release.NATIVE / "archive_3d/archive"
+        viewer = self.app / "archive"
         controls = Template((viewer / "templates/_expressions.html").read_text("utf-8")).render(
             expressions=[], t=self.labels.get)
         page = self.browser.new_page(viewport={"width": 393, "height": 852})

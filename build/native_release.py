@@ -40,6 +40,49 @@ def module(name, path):
     return obj
 
 
+def verify_bunker(bunker, pin=None):
+    """Check the exact source revision even when several checkouts share VERSION."""
+    pin = pin or json.loads((ROOT/'bunker.lock.json').read_bytes())['bunker']
+    if 'v' + (bunker/'VERSION').read_text().strip() != pin['release']:
+        raise ValueError('Bunker version differs from bunker.lock.json')
+    if (bunker/'.git').exists():
+        revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=bunker, text=True).strip()
+        if revision != pin['commit']:
+            raise ValueError(f"Bunker {revision} differs from pinned commit {pin['commit']}")
+    return bunker
+
+
+def pinned_bunker(work, given=None, offline=False):
+    """Use the matching checkout locally, or fetch the exact commit in a revision-keyed cache."""
+    pin = json.loads((ROOT/'bunker.lock.json').read_bytes())['bunker']
+    if given:
+        return verify_bunker(given.resolve(), pin)
+    if configured := os.environ.get('BUNKER_CHECKOUT'):
+        return verify_bunker(Path(configured).resolve(), pin)
+    cached = work/('bunker-' + pin['commit'])
+    sibling = ROOT.parent/'bunker'
+    if (sibling/'.git').exists():
+        try:
+            return verify_bunker(sibling, pin)
+        except ValueError:
+            pass
+    if (cached/'.git').exists():
+        return verify_bunker(cached, pin)
+    if offline:
+        raise ValueError('Supply the matching prepared Bunker checkout with --bunker')
+    work.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=work) as tmp:
+        checkout = Path(tmp)/'source'
+        run('git', 'init', checkout)
+        run('git', 'config', 'core.autocrlf', 'false', cwd=checkout)
+        run('git', 'remote', 'add', 'origin', pin['repository'], cwd=checkout)
+        run('git', 'fetch', '--depth=1', 'origin', pin['commit'], cwd=checkout)
+        run('git', 'checkout', '--detach', 'FETCH_HEAD', cwd=checkout)
+        verify_bunker(checkout, pin)
+        checkout.rename(cached)
+    return cached
+
+
 def archive_server_source(a, bunker, work, go):
     """Prepare the pinned Go module shared by Bunker's server and Archive."""
     server = bunker/'server'
@@ -47,12 +90,12 @@ def archive_server_source(a, bunker, work, go):
         return server
     if a.no_download and not (server/'mobile').is_dir():
         raise ValueError('Supply a prepared Bunker server checkout with --bunker for an offline build')
-    if a.bunker:
-        # An explicitly supplied checkout belongs to the player. Generate in our cache.
-        copy = work/('bunker-build-source-'+(bunker/'VERSION').read_text().strip())
+    if a.bunker or bunker.resolve() == (ROOT.parent/'bunker').resolve():
+        # Generate missing sources in our cache, never in the developer checkout.
+        copy = work/('bunker-build-source-'+json.loads((ROOT/'bunker.lock.json').read_bytes())['bunker']['commit'])
         if not copy.exists():
             run('git', 'clone', '--config', 'core.autocrlf=false', '--no-hardlinks', bunker, copy)
-        bunker = copy
+        bunker = verify_bunker(copy)
         server = bunker/'server'
     if not (server/'mobile').is_dir():
         run('git','submodule','update','--init','--recursive', *(['--no-fetch'] if a.no_download else []), cwd=bunker)
@@ -119,254 +162,36 @@ def patch_runtime_library(image, bunker, work, cxx, region='global'):
 def prepare_story_challenges(app):
     # Bunker has the fixed-party rule. The launcher runs this before the server starts (story_enemies.go).
     shutil.copy2(NATIVE/'migrate_story_enemies.py', app)
-    prepare_mod_library(app)
-
-
-def prepare_mod_library(app, mobile=None):
-    # Keep the extra layer in the shared transformation, including calendar
-    # rebuilds, restored snapshots and pre-launch migrations.
-    shutil.copytree(NATIVE/'external_mods', app/'external_mods', dirs_exist_ok=True,
-                    ignore=shutil.ignore_patterns('__pycache__', '*.py[co]'))
-    path = app/'android_challenges.py'
-    source = path.read_text(encoding='utf-8')
-    if 'from external_mods import tables' not in source:
-        for old, new in (
-            ('import msgpack\n', 'import msgpack\nfrom external_mods import tables as external_tables\n'),
-            ('if not changes_data(settings) and not words:', 'if not changes_data(settings) and not words and not external_tables.selected():'),
-            ('if changes_data(settings) or words:', 'if changes_data(settings) or words or external_tables.selected():'),
-            ('    android_master_text.apply(toc, blob, changed, words)',
-             '    android_master_text.apply(toc, blob, changed, words)\n    external_tables.apply(toc, blob, changed)'),
-            ('imported = (changes_data(settings) or want["texts"])',
-             'imported = (changes_data(settings) or want["texts"] or external_tables.selected())'),
-        ):
-            if source.count(old) != 1:
-                raise ValueError(f'Bunker challenge integration changed at {old!r}')
-            source = source.replace(old, new)
-        path.write_text(source, encoding='utf-8')
-    if 'external_effects.effective(' not in source:
-        marker = '    return android_mods.read_settings()'
-        if source.count(marker) != 1:
-            raise ValueError('Bunker challenge settings changed')
-        source = source.replace(marker, '    from external_mods import effects as external_effects\n'
-                                '    return external_effects.effective(android_mods.read_settings())')
-        path.write_text(source, encoding='utf-8')
-    pages = [app/'android_mods.py', app/'web/templates/mods.html', app/'web/static/js/mods.js']
-    if 'external_effects.effective(' not in pages[0].read_text(encoding='utf-8'):
-        with tempfile.TemporaryDirectory() as scratch:
-            for original, patched in patched_sources(pages, NATIVE/'external-settings.patch', Path(scratch)).items():
-                shutil.copyfile(patched, original)
-    if 'hardEnemiesSubjugation' not in source:
-        with tempfile.TemporaryDirectory() as scratch:
-            for original, patched in patched_sources([path, pages[0]], NATIVE/'hard-enemies.patch', Path(scratch)).items():
-                shutil.copyfile(patched, original)
-    prepare_challenge_text(app, mobile)
-
-
-def prepare_challenge_text(app, mobile):
-    # Use a new help key so older packs cannot promise that bosses are always exempt.
-    english = {
-        "pods.mods.mod.hard_enemies_scope": "Multiplies enemy HP, attack and defense. Main-story battles with a fixed party stay unchanged.",
-        "pods.mods.mod.include_subjugation": "Include Subjugation bosses",
-        "pods.mods.mod.include_subjugation_info": "Applies the Hard enemies multiplier to Subjugation bosses. Rewards still depend on your score. Has no effect when Hard enemies is off.",
-    }
-    paths = [app/'bunker_en.json']
-    if mobile:
-        # When running the tests in a checkout, bunker_text prefers this catalogue.
-        paths.append(mobile/'translations/bunker/en.json')
-    for path in paths:
-        if path.is_file():
-            data = json.loads(path.read_bytes())
-            if any(data.get(k) != v for k, v in english.items()):
-                data.update(english)
-                path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + '\n', encoding='utf-8', newline='\n')
-    path = app/'shipped_languages/it.json'
-    if path.is_file():
-        pack = json.loads(path.read_bytes())
-        italian = {
-            "pods.mods.mod.hard_enemies_scope": "Moltiplica HP, attacco e difesa dei nemici. Gli scontri della storia principale con gruppo fisso restano invariati.",
-            "pods.mods.mod.include_subjugation": "Includi i boss di soggiogamento",
-            "pods.mods.mod.include_subjugation_info": "Applica il moltiplicatore di Nemici più forti ai boss di soggiogamento. Le ricompense dipendono ancora dal punteggio. Non ha effetto se Nemici più forti è disattivato.",
-        }
-        if any(pack['bunker'].get(k) != v for k, v in italian.items()):
-            pack['bunker'].update(italian)
-            path.write_text(json.dumps(pack, ensure_ascii=False, separators=(',', ':')) + '\n', encoding='utf-8', newline='\n')
-
-
-def prepare_challenge_tests(tools):
-    """Update Bunker's tests in a disposable desktop test tree or the integrated mobile tree."""
-    for name in ('test_challenges.py', 'test_challenges_live.py', 'test_master_text_live.py', 'test_mods.py'):
-        path = tools/name
-        if path.is_file() and 'hardEnemiesSubjugation' not in path.read_text(encoding='utf-8'):
-            with tempfile.TemporaryDirectory() as scratch:
-                patch = NATIVE/'tests'/path.with_suffix('.patch').name
-                shutil.copyfile(patched_sources([path], patch, Path(scratch))[path], path)
-    mods = tools/'test_mods.py'
-    if mods.is_file() and 'freeHiddenStories' not in mods.read_text(encoding='utf-8'):
-        apply_gameplay_patch(tools.parents[1], 'pods', '--include=android/tools/test_mods.py')
-
-
-def prepare_input_bindings(app, mobile=None):
-    """Backport the editor to the pinned Python tree and mobile adapters when needed."""
-    def apply(path, patch):
-        run('git', '-c', 'core.autocrlf=false', 'apply', '--no-index', '--ignore-space-change',
-            NATIVE/patch, cwd=path,
-            env={**os.environ, 'GIT_CEILING_DIRECTORIES': str(path.resolve().parent)})
-    if not (app/'input_bindings.py').exists():
-        apply(app, 'control-bindings.patch')
-    if mobile is not None:
-        cpp = mobile/'android/app/src/main/cpp'
-        if not (cpp/'mobile_bindings.h').exists():
-            apply(mobile, 'mobile-bindings.patch')
-        if not (cpp/'control_bindings.h').exists():
-            shutil.copyfile(NATIVE/'control_bindings.h', cpp/'control_bindings.h')
-
-
-def prepare_calendar_bonuses(app):
-    """Backport the historical quest drops and box routes to Bunker 2.2.0."""
-    calendar = app/'android_calendar.py'
-    if 'def add_run_bonuses(' not in calendar.read_text(encoding='utf-8'):
-        with tempfile.TemporaryDirectory() as scratch:
-            patched = patched_sources([calendar], NATIVE/'calendar-bonuses.patch', Path(scratch))
-            shutil.copyfile(patched[calendar], calendar)
-    if 'variation_levels.json' not in calendar.read_text(encoding='utf-8'):
-        with tempfile.TemporaryDirectory() as scratch:
-            patched = patched_sources([calendar], NATIVE/'variation-levels.patch', Path(scratch))
-            shutil.copyfile(patched[calendar], calendar)
-    for name in ('variation_runs.json', 'variation_levels.json'):
-        if not (app/name).exists():
-            shutil.copyfile(NATIVE/'summons'/name, app/name)
 
 
 def prepare_content(app):
-    """Stage the picker, calendar and standalone builder from the same preset."""
-    from game_regions import PROFILES
-    patcher = app/'patcher/patch_masterdata.py'
-    files = [app/'android_patcher.py', app/'android_content.py', patcher, app/'android_calendar.py']
-    if 'def _content_defaults(' not in files[0].read_text(encoding='utf-8'):
-        with tempfile.TemporaryDirectory() as scratch:
-            for original, patched in patched_sources(files, NATIVE/'content.patch', Path(scratch)).items():
-                shutil.copyfile(patched, original)
-    prepare_calendar_bonuses(app)
-    if 'def register_builder(' not in files[0].read_text(encoding='utf-8'):
-        with tempfile.TemporaryDirectory() as scratch:
-            startup = [files[0], app/'android_runtime.py']
-            for original, patched in patched_sources(startup, NATIVE/'builder-install.patch', Path(scratch)).items():
-                shutil.copyfile(patched, original)
-    recipes = json.loads((NATIVE/'everything.json').read_bytes())
-    defaults = {profile['masterSHA256']: recipes[key] for key, profile in PROFILES.items()}
-    lines = patcher.read_text(encoding='utf-8').splitlines(keepends=True)
-    index, = (i for i, line in enumerate(lines) if line.startswith('BUILDER_DEFAULTS = '))
-    lines[index] = f'BUILDER_DEFAULTS = {defaults!r}\n'
-    patcher.write_text(''.join(lines), encoding='utf-8', newline='\n')
-    # Recognise both native and browser-compressed copies without modifying a save.
-    selections = builder_selections()
-    reader = (ROOT/'recompiler/web/master_digest.py').read_text(encoding='utf-8')
-    (patcher.parent/'master_digest.py').write_text(
-        reader + f'\nBUILDER_SELECTIONS = {selections!r}\n', encoding='utf-8', newline='\n')
+    require_shared(app, 'japanese_campaigns.json', 'patcher/patch_masterdata.py',
+                   'patcher/master_digest.py', 'variation_runs.json', 'variation_levels.json')
 
 
-def ui_backported(app):
-    return ((app/'bunker_http').is_dir()
-            or 'pod_static.mount(' in (app/'android_runtime.py').read_text(encoding='utf-8'))
+def require_shared(root, *files):
+    missing = [name for name in files if not (root/name).is_file()]
+    if missing:
+        raise ValueError(f"Prepare the pinned Bunker checkout first. Missing {', '.join(missing)}")
 
 
 def prepare_archive_3d(app):
-    """Extend the pinned Archive in the staged player, leaving the checkout alone."""
-    source = NATIVE/'archive_3d'
-    if 'MODEL_VERSION =' not in (app/'archive/media.py').read_text(encoding='utf-8'):
-        run('git', '-c', 'core.autocrlf=false', 'apply', '--no-index', '--ignore-space-change',
-            source/'archive.patch', cwd=app,
-            env={**os.environ, 'GIT_CEILING_DIRECTORIES': str(app.resolve().parent)})
-    shutil.copytree(source/'archive', app/'archive', dirs_exist_ok=True,
-                    ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
+    require_shared(app, 'archive/draws.json', 'archive/static/studio.js', 'archive/static/weapons.js')
 
 
 def prepare_desktop_app(app):
-    # Backport Bunker's UI changes to the staged copy until the release pin
-    # includes them. Keep the player's checkout and its revision untouched.
-    # Bunker's shared HTTP package (bunker_http) mounts the versioned static
-    # files itself, so its runtime no longer calls pod_static.mount.
-    if not ui_backported(app):
-        run('git', '-c', 'core.autocrlf=false', 'apply', '--no-index', '--ignore-space-change',
-            NATIVE/'bunker-ui.patch', cwd=app,
-            env={**os.environ, 'GIT_CEILING_DIRECTORIES': str(app.resolve().parent)})
-        shutil.copyfile(NATIVE/'pod_static.py', app/'pod_static.py')
-    prepare_input_bindings(app)
+    require_shared(app, 'input_bindings.py', 'bunker_http/static.py', 'external_mods/bundles.py',
+                   'external_mods/game.py', 'external_mods/tables.py')
     prepare_desktop_cursor(app)
-    prepare_native_movement_option(app)
-    if 'def game_texts(' not in (app/'bunker_text.py').read_text(encoding='utf-8'):
-        run('git', '-c', 'core.autocrlf=false', 'apply', '--no-index', '--ignore-space-change',
-            NATIVE/'archive-language.patch', cwd=app,
-            env={**os.environ, 'GIT_CEILING_DIRECTORIES': str(app.resolve().parent)})
     prepare_archive_3d(app)
-    prepare_gameplay_mod(app)
     prepare_story_challenges(app)
     prepare_content(app)
-    summons = NATIVE/'summons'
-    picker = [app/'android_content.py', app/'bunker_content.py',
-              app/'web/static/js/content.js', app/'web/static/css/content.css', app/'web/templates/patcher.html']
-    if 'def japanese_campaigns(' not in picker[0].read_text(encoding='utf-8'):
-        with tempfile.TemporaryDirectory() as scratch:
-            for original, patched in patched_sources(picker, summons/'picker.patch', Path(scratch)).items():
-                shutil.copyfile(patched, original)
-    shutil.copyfile(summons/'japanese.json', app/'desktop_japanese.json')
     prepare_timeline(app)
 
 
 def prepare_timeline(app, web_root=None):
-    """Share one timeline between Pod Programs and the historical Archive."""
-    source = NATIVE/'timeline'
-    # On phones the Archive is tracked directly but the web tree is generated
-    # from overlays/python. Keep each part independently repeatable.
-    web_root = web_root or app
-    for root, folder, script in ((app, 'archive', 'static/programme.js'),
-                                 (web_root, 'web', 'static/js/content.js')):
-        if 'window.BunkerTimeline(' not in (root/folder/script).read_text(encoding='utf-8'):
-            run('git', '-c', 'core.autocrlf=false', 'apply', '--no-index', '--ignore-space-change',
-                f'--include={folder}/*', source/'timeline.patch', cwd=root,
-                env={**os.environ, 'GIT_CEILING_DIRECTORIES': str(root.resolve().parent)})
-    shutil.copytree(source/'static', web_root/'web/static', dirs_exist_ok=True)
-
-
-def prepare_native_movement_option(app, mobile=None):
-    """Native gamepad movement (docs/gamepad-movement.md) as a Controller page setting on every player, so
-    that saving the page keeps it. The game reads native_movement= from controller.conf."""
-    controller, platforms = app/'android_controller.py', app/'android_platforms.py'
-    source = controller.read_text(encoding='utf-8')
-    if '"native_movement"' not in source:
-        steps = (('\nLABELS = {\n', '\nOPTIONS["native_movement"] = SWITCH\nDEFAULTS["native_movement"] = "off"\nLABELS = {\n'),
-                 ('    "ring_fade": ("pods.controller.setting.ring_fade", "pods.controller.setting.ring_fade_info"),\n',
-                  '    "ring_fade": ("pods.controller.setting.ring_fade", "pods.controller.setting.ring_fade_info"),\n'
-                  '    "native_movement": ("pods.controller.setting.native_movement", "pods.controller.setting.native_movement_info"),\n'))
-        for old, new in steps:
-            if source.count(old) != 1:
-                raise ValueError(f'Bunker controller settings changed at {old!r}')
-            source = source.replace(old, new)
-        controller.write_text(source, encoding='utf-8', newline='\n')
-    for path in (controller, platforms):
-        source = path.read_text(encoding='utf-8')
-        if 'native_movement=native_movement' in source:
-            continue
-        for old, new in (('ring_fade: str = Form("on"),', 'ring_fade: str = Form("on"), native_movement: str = Form("off"),'),
-                         ('ring_fade=ring_fade', 'ring_fade=ring_fade, native_movement=native_movement')):
-            if source.count(old) != 1:
-                raise ValueError(f'Bunker controller page changed in {path.name} at {old!r}')
-            source = source.replace(old, new)
-        path.write_text(source, encoding='utf-8', newline='\n')
-    english = {
-        "pods.controller.setting.native_movement": "Native gamepad movement",
-        "pods.controller.setting.native_movement_info": "The left stick walks through the game's own movement instead of a simulated finger, "
-            "and the D-pad walks on the field. Off by default. On a phone it applies to the field: real-time battles still steer with the finger.",
-    }
-    paths = [app/'bunker_en.json']
-    if mobile:
-        paths.append(mobile/'translations/bunker/en.json')
-    for path in paths:
-        if path.is_file():
-            data = json.loads(path.read_bytes())
-            if any(data.get(k) != v for k, v in english.items()):
-                data.update(english)
-                path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + '\n', encoding='utf-8', newline='\n')
+    require_shared(app, 'archive/static/programme.js')
+    require_shared(web_root or app, 'web/static/js/run-timeline.js', 'web/static/css/run-timeline.css')
 
 
 def prepare_desktop_cursor(app):
@@ -437,27 +262,9 @@ def add_desktop_pages(app):
 
 
 def add_mod_pages(app):
-    # The directory has a single Mods entry. Both sources share its header.
-    path = app/'web/templates/base.html'
-    source = path.read_text(encoding='utf-8')
-    marker = '  <main>'
-    enabled = '{% if active in ("mods", "external-mods") and request.app.state.external_mods %}'
-    sheet = '  <link rel="stylesheet" href="{{ static_prefix }}/static/external-mods.css">'
-    sources = '\n    ' + enabled + """
-    <nav class="mod-sources" aria-label="Mod source">
-      {% for key, name in [("mods", "Built-in mods"), ("external-mods", "External mods")] %}
-      {% if active == key %}<span aria-current="page">{{ name }}</span>
-      {% else %}<a href="/{{ key }}">{{ name }}</a>{% endif %}
-      {% endfor %}
-    </nav>
-    {% endif %}"""
-    if sources not in source and '<nav class="mod-sources"' not in source:
-        if source.count(marker) != 1 or source.count('</head>') != 1:
-            raise ValueError('Pod Programs main section changed')
-        source = source.replace('</head>', f'  {enabled}\n{sheet}\n  {{% endif %}}\n</head>')
-        path.write_text(source.replace(marker, marker + sources), encoding='utf-8')
-    for name in ('external-mods.css', 'external-mods.js'):
-        shutil.copy2(NATIVE/name, app/'web/static'/name)
+    require_shared(app, 'web/static/external-mods.css', 'web/static/external-mods.js')
+    if '<nav class="mod-sources"' not in (app/'web/templates/base.html').read_text(encoding='utf-8'):
+        raise ValueError('The prepared Bunker app lacks the shared Mods navigation')
 
 
 def adapt_desktop_archive(app):
@@ -480,290 +287,21 @@ def adapt_desktop_archive(app):
     patcher.write_text(page, encoding='utf-8')
 
 
-def quest_overlay(source, work):
-    """Share the quest fixes and their tests across both desktop servers."""
-    internal = (source/'internal').resolve()
-    quests = internal/'questflow'
-    replacements = {}
-    missions = quests/'quest_mission.go'
-    if 'h.Config.QuestMissionBigWinBonusPower' not in missions.read_text(encoding='utf-8'):
-        files = [internal/'masterdata/config.go', internal/'masterdata/quest.go',
-                 missions, quests/'quest_mission_test.go']
-        replacements = patched_sources(files, NATIVE/'force-bonus.patch', work/'force-bonus-overlay')
-        replacements[quests/'force_bonus_test.go'] = NATIVE/'tests/force_bonus_test.go'
-
-    # Bunker 1.17.3 leaves the Cage active when the first scene after a
-    # door reports UpdateMainQuestSceneProgress. A newer prepared checkout
-    # can already include Bunker's lunar-tear-cage-exit.patch.
-    scene = quests/'scene.go'
-    if 'if user.PortalCageStatus.IsCurrentProgress && !user.MainQuest.SavedContext.Active' not in scene.read_text(encoding='utf-8'):
-        replacements[scene] = patched_go_file(scene, NATIVE/'cage-exit.patch', work/'cage-overlay')
-    return replacements
-
-
-def external_gameplay_overlay(source, work):
-    """The server and both phone libraries read exactly the same local rule document."""
-    internal = (source/'internal').resolve()
-    files = [internal/'mods/mods.go', internal/'runtime/granter.go']
-    overlay = {}
-    if 'withExternal(' not in files[0].read_text(encoding='utf-8'):
-        overlay = patched_sources(files, NATIVE/'external-gameplay.patch', work/'external-gameplay')
-    mods = overlay.get(files[0], files[0])
-    if 'HardEnemiesSubjugation' not in mods.read_text(encoding='utf-8'):
-        overlay[files[0]] = patched_go_file(mods, NATIVE/'hard-enemies-server.patch', work/'hard-enemies')
-    overlay[internal/'mods/external.go'] = NATIVE/'external-gameplay.go'
-    services = [internal/'service'/file for file in ('data.go', 'quest_main.go', 'quest_event.go', 'quest_extra.go')]
-    if 'mods.ExternalStory(' not in services[0].read_text(encoding='utf-8'):
-        overlay.update(patched_sources(services, NATIVE/'external-progress.patch', work/'external-progress'))
-    overlay[internal/'mods/external_progress.go'] = NATIVE/'external-progress.go'
-    # Keep local policies when importing a save. All backup writers use
-    # the same optional checkpoint document produced by PrepareBackup.
-    mobile = internal.parent/'mobile'
-    overlay[mobile/'external_saves.go'] = NATIVE/'external-saves.go'
-    for file, marker, patch in [(mobile/'saves.go', 'restoreStories(stage)', 'external-saves'),
-                                (mobile/'server.go', 'prepareStories(root)', 'external-backup'),
-                                (internal.parent/'cmd/bunker-server/saves.go', 'external-checkpoints.json',
-                                 'external-export')]:
-        if marker not in file.read_text(encoding='utf-8'):
-            overlay[file] = patched_go_file(file, NATIVE/(patch+'.patch'), work/patch)
-    return overlay
-
-
-def calendar_overlay(source, work, replacements):
-    """Backport the calendar's event boxes and reconstructed notice corrections."""
-    internal = (source/'internal').resolve()
-
-    def apply_stage(name, *targets):
-        # Prepared phone trees may already contain some of the calendar fixes.
-        inputs = [replacements.get(target, target) for target in targets]
-        changes = patched_sources(inputs, NATIVE/(name + '.patch'), work/name)
-        for target, original in zip(targets, inputs):
-            replacements[target] = changes[original]
-
-    boxes = internal/'masterdata/bunker_variation_boxes.go'
-    stock = internal/'masterdata/bunker_variation_stock.go'
-    events = internal/'masterdata/bunker_variation_events.go'
-    draw = internal/'gacha/bunker_eventbox.go'
-    catalog = internal/'masterdata/bunker_event_summons.go'
-    details = internal/'service/bunker_prize_details.go'
-    if not boxes.is_file():
-        apply_stage('variation-boxes', draw, catalog, details)
-    if not stock.is_file():
-        apply_stage('variation-stock', draw, catalog)
-    if not events.is_file():
-        apply_stage('variation-events', draw, catalog, details)
-        # The service and masterdata files have the same basename.
-        apply_stage('variation-progress', internal/'service/bunker_event_summons.go')
-        for file in (boxes, stock, events, internal/'gacha/bunker_variation_test.go'):
-            replacements[file] = NATIVE/'summons'/file.name
-
-    # On mobile the handler comes from upstream during prepare.py. The
-    # desktop already has the generated file, possibly patched above.
-    handler = internal/'gacha/handler.go'
-    original = replacements.get(handler, handler)
-    if original.is_file() and 'h.Granter.GrantFullAs(user, model.PossessionTypeCompanion' not in original.read_text(encoding='utf-8'):
-        replacements[handler] = patched_sources([original], NATIVE/'variation-companions.patch',
-                                                work/'variation-companions', strip=4)[original]
-
-    target = (source/'internal/service/bunker_notices.go').resolve()
-    original = replacements.get(target, target)
-    if 'func correctEventRewards(' not in original.read_text(encoding='utf-8'):
-        replacements[target] = patched_go_file(original, NATIVE/'event-notices.patch', work/'event-notices')
-
-
-# Bunker's fixes for re[in]comp 1.2 reports (pieces, repeat costumes, Zenith
-# drops, hard explores, Lost Items piles): new files by package, and the
-# changes to existing files as Bunker's overlays/ and patches/ hold them.
-REPORTED = NATIVE/'reported'
-REPORTED_FILES = {
-    'store': ('bunker_pieces.go', 'bunker_pieces_test.go'),
-    'masterdata': ('bunker_dup_awaken.go', 'bunker_dup_awaken_test.go'),
-    'gacha': ('bunker_dup_grade.go', 'bunker_dup_grade_test.go'),
-    'questflow': ('bunker_rare_drops.go', 'bunker_rare_drops_test.go'),
-    'service': ('bunker_lost_items.go', 'bunker_reported_fixes_test.go'),
-}
-
-
-def changed_files(patch, prefix):
-    """The files a git patch changes, relative to prefix."""
-    names = re.findall(r'^\+\+\+ b/(\S+)$', patch.read_text(encoding='utf-8'), re.M)
-    return [name.removeprefix(prefix) for name in names if name.startswith(prefix)]
-
-
-def apply_gameplay_patch(root, patch, *filters):
-    run('git', '-c', 'core.autocrlf=false', 'apply', '--no-index', '--ignore-space-change', *filters,
-        NATIVE/f'gameplay-{patch}.patch', cwd=root,
-        env={**os.environ, 'GIT_CEILING_DIRECTORIES': str(root.resolve().parent)})
-
-
-def prepare_gameplay_mod(app):
-    """Apply the same Pod Program to Bunker's assembled desktop files."""
-    if 'freeHiddenStories' in (app/'android_mods.py').read_text(encoding='utf-8'):
-        return
-    files = {
-        'android/app/src/main/python/android_mods.py': app/'android_mods.py',
-        'overlays/python/web/static/js/mods.js': app/'web/static/js/mods.js',
-        'translations/bunker/en.json': app/'bunker_en.json',
-    }
-    with tempfile.TemporaryDirectory() as tmp:
-        root = Path(tmp)
-        for name, path in files.items():
-            (root/name).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(path, root/name)
-        apply_gameplay_patch(root, 'pods', '--exclude=android/tools/*')
-        for name, path in files.items():
-            shutil.copyfile(root/name, path)
-
-
-def stage_gameplay_fixes(bunker):
-    """Mobile builds regenerate Bunker's server and Pod Programs together."""
-    if (bunker/'overlays/server/internal/masterdata/bunker_hidden_stories.go').exists():
-        return False
-    apply_gameplay_patch(bunker, 'overlays')
-    apply_gameplay_patch(bunker, 'pods')
-    shutil.copyfile(NATIVE/'gameplay-hooks.patch', bunker/'patches/zzzzzzzzzzzzzzz-gameplay.patch')
-    return True
-
-
-def gameplay_overlay(source, work, replacements):
-    """Backport the shared gameplay fixes without writing to the pinned checkout."""
-    if (source/'internal/masterdata/bunker_hidden_stories.go').exists():
-        return
-    root = Path(tempfile.mkdtemp(prefix='gameplay-', dir=work)).resolve()
-    for patch, prefix in [('overlays', 'overlays/server/'), ('hooks', 'server/')]:
-        for name in changed_files(NATIVE/f'gameplay-{patch}.patch', prefix):
-            target = (source/name).resolve()
-            current = replacements.get(target, target)
-            staged = root/prefix/name
-            if current.exists():
-                staged.parent.mkdir(parents=True, exist_ok=True)
-                staged.write_text(current.read_text(encoding='utf-8'), encoding='utf-8', newline='\n')
-            replacements[target] = staged
-        apply_gameplay_patch(root, patch)
-
-
-def reported_fixes_overlay(source, work, replacements):
-    """Backport Bunker's fixes for the 1.2 reports onto a prepared server."""
-    internal = (source/'internal').resolve()
-    if (internal/'store/bunker_pieces.go').is_file():
-        return
-    for package, names in REPORTED_FILES.items():
-        for name in names:
-            replacements[internal/package/name] = REPORTED/name
-    scratch = (work/'reported-fixes').resolve()
-    scratch.mkdir(parents=True, exist_ok=True)
-    for patch, prefix in ((REPORTED/'overlays.patch', 'overlays/server/'), (REPORTED/'hooks.patch', 'server/')):
-        for name in changed_files(patch, prefix):
-            target = (source/name).resolve()
-            staged = scratch/name
-            staged.parent.mkdir(parents=True, exist_ok=True)
-            staged.write_text(replacements.get(target, target).read_text(encoding='utf-8'), encoding='utf-8', newline='\n')
-            replacements[target] = staged
-        run('git', '-c', 'core.autocrlf=false', 'apply', '--no-index', '-p'+str(1+prefix.count('/')), patch,
-            cwd=scratch, env={**os.environ, 'GIT_CEILING_DIRECTORIES': str(scratch.parent)})
-
-
-def stage_reported_fixes(bunker):
-    """Put the same fixes in a Bunker build tree's overlays and patches.
-    Returns whether prepare.py must regenerate the server."""
-    overlays = bunker/'overlays/server/internal'
-    if (overlays/'store/bunker_pieces.go').is_file():
-        return False
-    run('git', '-c', 'core.autocrlf=false', 'apply', '--no-index', REPORTED/'overlays.patch', cwd=bunker,
-        env={**os.environ, 'GIT_CEILING_DIRECTORIES': str(bunker.parent)})
-    for package, names in REPORTED_FILES.items():
-        for name in names:
-            (overlays/package).mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(REPORTED/name, overlays/package/name)
-    shutil.copyfile(REPORTED/'hooks.patch', bunker/'patches/zzzzz-reported-fixes.patch')
-    return True
-
-
 def server_overlay(source, work):
-    """Shared desktop changes to the pinned Bunker server."""
-    replacements = quest_overlay(source, work)
-    replacements.update(external_gameplay_overlay(source, work))
-    for package, name in [('questflow', 'external_quest_test.go'), ('runtime', 'external_grant_test.go'),
-                          ('mods', 'external_progress_test.go'), ('mods', 'external_server_test.go')]:
-        replacements[(source/'internal'/package/name).resolve()] = NATIVE/'tests'/name
-    replacements[(source/'mobile/external_saves_test.go').resolve()] = NATIVE/'tests/external_saves_test.go'
-    # Backport regional language bundles and report when the client needs a fresh list.
-    translation = (source/'internal/translation').resolve()
-    if 'UseJapaneseText(' not in (translation/'translator.go').read_text(encoding='utf-8'):
-        files = [translation/name for name in ('build.go', 'listcache.go', 'pack.go', 'status.go',
-                                                'translator.go', 'translator_test.go')]
-        files.append((source/'mobile/platforms.go').resolve())
-        replacements.update(patched_sources(files, NATIVE/'regional-text.patch', work/'translation-overlay'))
-    # The Japanese library lacks a Map slide and some Global campaign images.
-    banners = (source/'internal/translation/banners.go').resolve()
-    if 'mapNewsPath' not in banners.read_text(encoding='utf-8'):
-        replacements[banners] = patched_go_file(banners, NATIVE/'desktop-map-news.patch', work/'news-overlay')
-        replacements[banners.with_name('desktop_map_news.go')] = NATIVE/'server/desktop_map_news.go'
-        replacements[banners.with_name('desktop_map_news_test.go')] = NATIVE/'tests/desktop_map_news_test.go'
-        replacements[banners.with_name('desktop_summon_art.go')] = NATIVE/'server/desktop_summon_art.go'
-        replacements[banners.with_name('desktop_summon_art_test.go')] = NATIVE/'tests/desktop_summon_art_test.go'
-    # Newer shared servers already include the regional catalogue and draw rules.
-    master = (source/'internal/masterdata').resolve()
-    if (master/'bunker_japanese.go').is_file():
-        calendar_overlay(source, work, replacements)
-        reported_fixes_overlay(source, work, replacements)
-        gameplay_overlay(source, work, replacements)
-        return replacements
-    summons = NATIVE/'summons'
-    originals = [master/name for name in ('gacha.go', 'bunker_content_summons.go',
-                                           'bunker_summon_rules.go', 'gacha_pool.go', 'shop.go')]
-    originals += [master.parent/name for name in ('store/types.go', 'gacha/draw.go',
-                                                  'gacha/bunker_guarantee.go', 'gacha/handler.go',
-                                                  'gacha/bunker_mods.go')]
-    replacements.update(patched_sources(originals, summons/'catalog.patch', work/'catalog-overlay'))
-    replacements[master.parent/'gacha/desktop_slots_test.go'] = summons/'slots_test.go'
-    service = master.parent/'service'
-    draws = [service/name for name in ('gacha.go', 'bunker_gacha_details.go',
-                                        'bunker_gacha_page.go', 'bunker_notices.go', 'shop.go')]
-    replacements.update(patched_sources(draws, summons/'draw.patch', work/'draw-overlay'))
-    calendar_overlay(source, work, replacements)
-    reported_fixes_overlay(source, work, replacements)
-    replacements[service/'desktop_regional_details.go'] = summons/'details.go'
-    replacements[service/'desktop_summons_test.go'] = summons/'service_test.go'
-    for name in ('reruns.go', 'reruns_test.go', 'japanese.go', 'japanese.json', 'japanese_test.go'):
-        replacements[master/('desktop_'+name)] = summons/name
-    return replacements
+    """All gameplay, content, imports and translations are owned by Bunker."""
+    require_shared(source, 'internal/translation/map_news.go', 'internal/translation/summon_art.go',
+                   'internal/masterdata/bunker_japanese.go', 'internal/gacha/bunker_all_in_one.go',
+                   'internal/masterdata/bunker_hidden_stories.go', 'mobile/add_players.go',
+                   'mobile/resource_workers.go', 'mobile/unityasset/humanoid.go')
+    # Desktop support and license pages link to the player and its bundled licenses.
+    octo = (source/'internal/service/octo.go').resolve()
+    return {octo: patched_go_file(octo, NATIVE/'desktop-static-pages.patch', work/'web-overlay'),
+            octo.with_name('desktop_pages.go'): NATIVE/'server/desktop_pages.go',
+            octo.with_name('desktop_pages_test.go'): NATIVE/'tests/desktop_pages_test.go'}
 
 
 def windows_server_overlay(source, work):
-    # Bunker 2.0.5 handles Windows master snapshots, replaceable asset
-    # handles, and notice pack paths in the shared server.
-    web = (source/'internal/service/bunker_panel_web.go').resolve()
-    shared = server_overlay(source, work)
-    # Starts from the shared overlay's page, which keeps its header on top.
-    pages = shared.get(web, web).read_text(encoding='utf-8')
-    category = 'panel_mission|thumbnail|banner|character|weapon'
-    if pages.count(category) != 1:
-        raise ValueError('The pinned Bunker notice image routes changed')
-    portraits = (work/'windows-notice-images.go').resolve()
-    portraits.write_text(pages.replace(category, category+'|companion'), encoding='utf-8')
-    details = web.with_name('bunker_gacha_details.go')
-    # Bunker 2.1 ships the regional summon details directly. Older releases
-    # supply the same file through the desktop backport in server_overlay.
-    summon_details = patched_go_file(shared.get(details, details), NATIVE/'desktop-consumables.patch',
-                                     work/'summons-overlay')
-    octo = (source/'internal/service/octo.go').resolve()
-    static_pages = patched_go_file(octo, NATIVE/'desktop-static-pages.patch', work/'web-overlay')
-    list_bin = web.with_name('listbin.go')
-    resource_index = patched_go_file(list_bin, NATIVE/'desktop-resource-index.patch', work/'web-overlay')
-    mobile = (source/'mobile/server.go').resolve()
-    notice_delivery = patched_go_file(shared.get(mobile, mobile), NATIVE/'notice-delivery.patch', work/'web-overlay')
-    return windows_archive_overlay(source, work, {
-        **shared,
-        web: portraits,
-        details: summon_details, web.with_name('desktop_consumables.go'): NATIVE/'server/desktop_consumables.go',
-        web.with_name('desktop_consumables_test.go'): NATIVE/'tests/desktop_consumables_test.go',
-        octo: static_pages, octo.with_name('desktop_pages.go'): NATIVE/'server/desktop_pages.go',
-        octo.with_name('desktop_pages_test.go'): NATIVE/'tests/desktop_pages_test.go',
-        list_bin: resource_index,
-        web.with_name('asset_index_test.go'): NATIVE/'tests/asset_index_test.go',
-        mobile: notice_delivery,
-    })
+    return windows_archive_overlay(source, work, server_overlay(source, work))
 
 
 def build_windows_server(go, source, work, destination, env):
@@ -789,101 +327,15 @@ def patched_sources(originals, patch, scratch, strip=1):
     return patched
 
 
-def checked_archive_import(archive, work):
-    # Keep verification inside the texture pack import guard.
-    return patched_go_file(archive, NATIVE/'windows-resource-import.patch', work/'import-overlay')
-
-
-def builder_selections():
-    from game_regions import PROFILES
-    cards = json.loads((NATIVE/'overview.json').read_bytes())
-    return {p['masterTablesSHA256']: cards[region]['selection'] for region, p in PROFILES.items()}
-
-
-def overview_profiles():
-    """Embed the manual preset's counts and home IDs for each verified master."""
-    from game_regions import PROFILES
-    defaults = json.loads((NATIVE/'overview.json').read_bytes())
-    lines = ['package overview', '', 'var builderProfiles = map[string]builderProfile{']
-    for region, profile in PROFILES.items():
-        card = defaults[region]
-        homes = ', '.join(f'{i}: true' for i in card['homes'])
-        lines.extend([
-            f'\t"{profile["masterTablesSHA256"]}": {{',
-            f'\t\thomes: map[int]bool{{{homes}}},',
-            f'\t\tsummons: {card["summons"]}, events: {card["events"]}, fallback: {json.dumps(card["fallback"])},',
-            '\t},',
-        ])
-    lines += ['}', '', 'var builderSelections = map[string]string{']
-    for digest, selection in builder_selections().items():
-        raw = json.dumps(selection, separators=(',', ':'))
-        lines.append(f'\t"{digest}": {json.dumps(raw)},')
-    return '\n'.join([*lines, '}', ''])
-
-
 def overview_overlay(source, work):
-    home = (source/'mobile/overview').resolve()
-    if not (home/'home.js').is_file():
-        return {}
-    scratch = (work/'overview-overlay').resolve()
-    scratch.mkdir(parents=True, exist_ok=True)
-    # Go embeds the page and computes its CSP hashes from these same bytes.
-    overlay = {}
-    if 'restTimer' not in (home/'home.js').read_text(encoding='utf-8'):
-        overlay.update(patched_sources([home/'home.html', home/'home.js', home/'home.css'],
-                                       NATIVE/'bunker-overview.patch', scratch))
-    # Bunker releases before the overview's own update banner. The launcher
-    # falls back to its dialog for a page that does not announce it.
-    if "send('update-'" not in (home/'home.js').read_text(encoding='utf-8'):
-        pages = [overlay.get(home/name, home/name) for name in ('home.html', 'home.js', 'home.css', 'page.go')]
-        updated = patched_sources(pages, NATIVE/'overview-updates.patch', scratch/'updates')
-        overlay.update({home/page.name: target for page, target in updated.items()})
-    catalog = home/'catalog.go'
-    code = catalog.read_text(encoding='utf-8')
-    if 'missingCatalogue(data, tools)' not in code:
-        original = catalog
-        # Upgrade previously staged mobile trees before applying the new patch.
-        if 'builderTableDigests' in code or 'builderProfiles' in code:
-            if 'builderProfiles' in code:
-                code = code[:code.index('type builderProfile struct')] + code[code.index('func (c *catalog) schedule('):]
-                code = code.replace('\tvar selected map[int]bool\n\tcal, err', '\tcal, err').replace(
-                    '\tif out.Mode != "calendar" && selected == nil {', '\tvar selected map[int]bool\n\tif out.Mode != "calendar" {')
-            start = code.index('\t} else if os.IsNotExist(err)', code.index('func (c *catalog) schedule('))
-            end = code.index('\n\t}\n\tif out.Mode == "setup"', start)
-            original = scratch/'catalog.go'
-            original.write_text(code[:start] + code[end+1:], encoding='utf-8', newline='\n')
-        overlay[catalog] = patched_go_file(original, NATIVE/'overview-content.patch', scratch)
-    content = home/'content.go'
-    if 'supplementSelection(' not in content.read_text(encoding='utf-8'):
-        overlay[content] = patched_go_file(content, NATIVE/'overview-summons.patch', scratch)
-    overlay[home/'builder_install.go'] = NATIVE/'server/builder_install.go'
-    # A prepared mobile tree may be staged again after a preset update.
-    profiles = scratch/'builder_profiles.go'
-    profiles.write_text(overview_profiles(), encoding='utf-8', newline='\n')
-    overlay[home/profiles.name] = profiles
-    overlay[(source/'internal/masterdata/memorydb/table_digest.go').resolve()] = NATIVE/'server/table_digest.go'
-    return overlay
-
-
-def archive_3d_overlay(source, work):
-    home = (source/'mobile/unityasset').resolve()
-    additions = NATIVE/'archive_3d'
-    overlay = {}
-    if 'sources := actorSources{' not in (home/'model.go').read_text(encoding='utf-8'):
-        overlay = patched_sources([home/'model.go', home/'animation.go'],
-                                  additions/'unityasset.patch', work/'archive-3d-overlay')
-    for name in ('actor_sources.go', 'humanoid.go'):
-        overlay[home/name] = additions/name
-    return overlay
+    require_shared(source, 'mobile/overview/builder_install.go', 'mobile/overview/builder_profiles.go',
+                   'internal/masterdata/memorydb/table_digest.go')
+    return {}
 
 
 def windows_archive_overlay(source, work, extra=None):
-    # Apply the same streaming verifier to the server's local imports and
-    # the Archive helper's resumable HTTP imports.
-    archive = (source/'mobile/archive.go').resolve()
-    checked = checked_archive_import(archive, work)
-    replacements = {archive: checked, archive.with_name('resource_workers_windows.go'): NATIVE/'resource_workers.go',
-                    **overview_overlay(source, work), **(extra or archive_3d_overlay(source, work))}
+    require_shared(source, 'mobile/resource_workers.go', 'mobile/unityasset/humanoid.go')
+    replacements = {**overview_overlay(source, work), **(extra or {})}
     overlay = (work/('windows-server-overlay.json' if extra else 'windows-archive-overlay.json')).resolve()
     overlay.write_text(json.dumps({'Replace': {str(k): str(v) for k,v in replacements.items()}}), encoding='utf-8')
     return overlay
@@ -1014,6 +466,15 @@ def prepare(a, folder, work, server, deps, pods, bunker, cxx):
     patched = work/MASTER
     run(python,'-I','-X','utf8',folder/'pods/app/patcher/patch_masterdata.py','--input',a.master,'--output',patched)
     shutil.copy2(patched, data/'import-master.bin.e')
+    env = os.environ.copy()
+    if a.no_download:
+        env.update(GOPROXY='off', GOTOOLCHAIN='local')
+    packaged_server = folder/'server/bunker-server.exe'
+    if server is not None:
+        shutil.copy2(server, packaged_server)
+    else:
+        build_windows_server(go, server_source, work, packaged_server, env)
+    server = packaged_server
     imported = data/'assets'
     receipt = work/'imported-assets.json'
     source = {'master':digest(patched), 'archive':digest(a.assets), 'server':digest(server)}
@@ -1057,14 +518,6 @@ def prepare(a, folder, work, server, deps, pods, bunker, cxx):
         (game/destination).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(player/name, game/destination)
     build_player_entry(cxx, player/'WindowsPlayer.exe', game/'WindowsPlayer.exe', work)
-    env = os.environ.copy()
-    if a.no_download:
-        env.update(GOPROXY='off', GOTOOLCHAIN='local')
-    packaged_server = folder/'server/bunker-server.exe'
-    if a.unpinned_server:
-        shutil.copy2(server, packaged_server)
-    else:
-        build_windows_server(go, server_source, work, packaged_server, env)
     build_archive_helper(go, server_source, work, game, env)
     run(cxx, '-std=c++17', '-O2', '-static', '-municode', '-mwindows', NATIVE/'resource-window.cpp',
         ROOT/'host/bunker_view.cpp', '-lole32', '-luuid', '-lcomdlg32', '-lshell32', '-o', game/'resource-window.exe')

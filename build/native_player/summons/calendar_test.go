@@ -41,15 +41,17 @@ func TestCalendarAutomataMedals(t *testing.T) {
 		}
 	}
 
-	// Only pickups travel in the result. Both types of clear must credit
-	// the resonant bonus once, including the two skip batches in the report.
+	// The result screen subtracts the bonus from the first drop of that item.
+	// Both the displayed total and inventory must include the bonus exactly once.
 	u.Status.StaminaMilliValue = 2_000_000
 	h.HandleEventQuestStart(u, 510, first, true, 1, 0)
 	win := h.HandleEventQuestFinish(u, 510, first, false, false, 0)
-	if medals(win.DropRewards)[25] != 7 || u.ConsumableItems[25] != 7+15 || u.ConsumableItems[149] != 0 {
-		t.Fatalf("battle: pickups %v, Automata %d, Bronze %d", medals(win.DropRewards), u.ConsumableItems[25], u.ConsumableItems[149])
+	if medals(win.DropRewards)[25] != 7+15 || u.ConsumableItems[25] != 7+15 || u.ConsumableItems[149] != 0 {
+		t.Fatalf("battle: drops %v, Automata %d, Bronze %d", medals(win.DropRewards), u.ConsumableItems[25], u.ConsumableItems[149])
 	}
-	for _, skips := range []int32{6, 100} {
+	// At ten stamina per skip a 100-run batch exceeds the 999 stamina cap.
+	for _, skips := range []int32{6, 99, 1} {
+		u.Status.StaminaMilliValue = 999_000
 		before := u.ConsumableItems[25]
 		u.ConsumableItems[h.Config.ConsumableItemIdForQuestSkipTicket] = skips
 		out, err := h.HandleQuestSkip(u, first, 510, skips, 1, 0)
@@ -57,8 +59,8 @@ func TestCalendarAutomataMedals(t *testing.T) {
 			t.Fatal(err)
 		}
 		got := u.ConsumableItems[25] - before
-		if medals(out.DropRewards)[25] != skips*7 || got != skips*(7+15) || u.ConsumableItems[149] != 0 {
-			t.Fatalf("%d skips: pickups %v, Automata %d, Bronze %d", skips, medals(out.DropRewards), got, u.ConsumableItems[149])
+		if medals(out.DropRewards)[25] != skips*(7+15) || got != skips*(7+15) || u.ConsumableItems[149] != 0 {
+			t.Fatalf("%d skips: drops %v, Automata %d, Bronze %d", skips, medals(out.DropRewards), got, u.ConsumableItems[149])
 		}
 	}
 

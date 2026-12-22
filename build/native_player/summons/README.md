@@ -1,14 +1,14 @@
-# Optional JP only summons on Global desktop
+# Optional summons on desktop
 
-The desktop builder applies these overlays to the Bunker revision in [bunker.lock.json](../../../bunker.lock.json). Both server builds use the same rules. The prepared Pod Programs app gets a copy of [japanese.json](japanese.json) as `desktop_japanese.json`. An explicitly supplied prebuilt server must include the matching changes.
+The [pinned Bunker checkout](../../../bunker.lock.json) supplies the Android, iOS, Windows and Linux catalogs. The shared server and Pod Programs use the same `japanese_campaigns.json`. The artwork tools here still use the original 26-entry manifest for that pack.
 
 ## Selection
 
-The 26 approved assets are listed one by one. A home mapping must match the Global home ID, summon destination and art together. Ten entries reuse Global homes. Three already have catalog entries and seven need a rule. The remaining sixteen have independent destinations and no historical Global dates. The server publishes the valid mappings in `summon-list.json`, including closed entries.
+Global offers 39 optional summons. Thirteen of these are also optional on JP. The other 26 are Global additions. A home mapping must match the Global home ID, summon destination and art together. Ten entries reuse Global homes. Three already have catalog entries and seven need a rule. The remaining sixteen have independent destinations and no historical Global dates. The server publishes the valid mappings in `summon-list.json`, including closed entries.
 
-With calendar replay off, open **Content → Summons → Filters → JP only**. Select **Show only** to browse the 26 additions or **Hide** to leave them out of the results. These view settings and **Clear filters** leave the open campaigns unchanged.
+With calendar replay off, open **Content → Summons → Filters → JP only**. Select **Show only** to browse optional campaigns or **Hide** to leave them out of the results. These view settings and **Clear filters** leave the open campaigns unchanged.
 
-Use **Choose** to check individual campaigns or select all 26. Press **Done** and **Show results** to update the draft, then review and apply the changes. Canceling Filters discards pending choices. The normal Everything preset leaves these campaigns off.
+Use **Choose** to check individual campaigns or select all available entries. Press **Done** and **Show results** to update the draft, then review and apply the changes. Canceling Filters discards pending choices. The normal Everything preset leaves these campaigns off.
 
 Selecting **Abstract Soldier Summons** (Lars) also checks **Record: Valley of Light**. Selecting **Abstract Exile Summons** (Rion) checks **Record: City of Discontent**. The picker shows both changes in Review. Undo reverses them together. Clearing a summon in the same draft only removes a Record that the draft selected automatically. Already selected events stay open and you can edit Record choices separately. Existing saved selections are unchanged until edited.
 
@@ -23,11 +23,11 @@ The **Record events** switch in **Shops** controls these two exchanges independe
 
 Turning **Record events** off in Shops leaves the selected quests open. Their **Exchange** shortcut can still lead to the ordinary Medals store. The two event shops stay closed. While the corresponding JP only summon is selected, the server rejects a cached purchase for a closed Record shop before spending any medals. Turning Record shops back on lets players spend medals they already earned.
 
-A standalone picker key is 100,000,000 plus its destination. The server requires a patched Global master, the explicit selection in both `summons.open` and `summons.japanese` in `content.json`, and an open home when one is assigned. The Japanese master keeps its own campaigns. Calendar replay does not install the optional rules.
+A standalone picker key is 100,000,000 plus its destination. The server requires a patched Global master, the explicit selection in both `summons.open` and `summons.japanese` in `content.json`, and an open home when one is assigned. The Japanese master keeps its own campaigns and supports the thirteen shared additions. Calendar replay does not install the optional rules.
 
 For reruns 159 and 414 the calendar-off calculation honors Content's explicit open or closed end. Original data and replay still derive their windows from medal conversion. Disabled exchanges do not award unusable medals.
 
-The picker and details show the active server rules. Some prices, pools and limits use desktop defaults where historical records are incomplete. #85 features Fire weapons and #160 limits its guaranteed slot to Fire. Water Vol. 1 includes Machine Axe from Global's earlier Water pool to cover the advertised 2H category without adding a 4★ character. New Year's Vol. 3 has no medal payout or shop because the original exchange could not be verified.
+The picker and details show the active server rules. Each platform uses the same prices, pools and limits. #85 features Fire weapons and #160 limits its guaranteed slot to Fire. Water Vol. 1 includes Machine Axe from Global's earlier Water pool to cover the advertised 2H category without adding a 4★ character. New Year's Vol. 3 has no medal payout or shop because the original exchange could not be verified.
 
 Unity's basic carousel needs at least two pages. Image-only campaigns include an example from their pool, and single-card campaigns without an image also show the paired weapon. Only the featured list controls pickup labels. The service tests check that every example is obtainable and every advertised weapon type has a positive rate.
 
@@ -48,32 +48,9 @@ The runner checks the real first-run picker list, each selection, the ordinary h
 
 ### Fresh builds and Everything open
 
-The standalone patcher runs before the server can publish its summon catalogue.
-[everything.json](../everything.json) stores the arguments produced by the picker
-for each verified regional master. The build embeds them in the standalone script
-used by the desktop kits and integrated mobile builds. Explicit patcher options
-and other input files bypass these defaults.
+The shared patcher embeds the approved regional presets. With Everything open, the patched Global catalog has 546 summons and 132 events. The patched JP catalog has 574 summons and 146 events. Both exclude optional entries. The All in One mod has its own switch.
 
-The same verification run uses the server's summon list and the regional
-picker configuration to generate [overview.json](../overview.json). This
-includes the exact picker choices and server selection to record on a verified
-first launch. Desktop tools and both integrated mobile launchers preserve
-existing calendars, imports and saved selections. Overview can show the
-regional counts and banner before the server and editor have generated their
-catalogues. Its usual date, display order and artwork rules choose the banner.
-The default counts are 512 summons and 124 events on Global, and 497 summons
-and 138 events on Japanese. Global's 26 optional offers require an explicit
-selection.
-
-When changing the preset or the pinned server catalogue, run the command above
-with both original masters and `--write-defaults` to regenerate both files. Check
-the resulting changes, rebuild both masters in the kit's Pyodide and update the
-byte and table fingerprints in [regions.json](../../../game/regions.json) and
-[build-objects.mjs](../../../recompiler/web/build-objects.mjs). Run the command
-again without `--write-defaults` to verify that a fresh build, the picker and a
-return from calendar replay produce the same master. This also compares the
-first Overview card with the card after applying Everything open and checks
-that both registration paths leave existing choices alone.
+Run the command above with both original masters to verify the preset order, table digests, first Overview card and calendar replay. If the preset changes in Bunker, rebuild the supported masters with the kit's Pyodide and update [regions.json](../../../game/regions.json) and [build-objects.mjs](../../../recompiler/web/build-objects.mjs) together.
 
 ## English in-game notices
 

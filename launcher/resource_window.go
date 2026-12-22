@@ -931,10 +931,7 @@ func startLauncherWithOffer(root, server, assets, master, dump string, ready, in
 				}
 				w.mu.Lock()
 				if action == "import-save" {
-					w.status = "Save restored. Your previous save is in data/server.before-import."
-					if l.linux {
-						w.status = "Save restored. Your previous save is in .reincomp/save.before-import."
-					}
+					w.status = "Players imported."
 				} else {
 					w.status = "Save backup complete."
 				}

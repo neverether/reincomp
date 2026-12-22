@@ -85,7 +85,7 @@ func main() {
 	silent := flag.Bool("nosound", false, "turn the game's sound off")
 	exportLogs := flag.String("export-logs", "", "write the diagnostic logs to a new .zip, then stop")
 	exportSave := flag.String("export-save", "", "write a backup of the save to this .zip, then stop")
-	importSave := flag.String("import-save", "", "replace the save with this backup (.zip, or a game.db), then stop")
+	importSave := flag.String("import-save", "", "add players from this backup (.zip, or a game.db), then stop")
 	prepareOnly := flag.Bool("prepare", false, "prepare the game files, then stop")
 	compileMode := flag.String("compile", "", "first install of an offline Windows compiler package: background or all")
 	fullscreen := flag.Bool("fullscreen", false, "start the native player in borderless fullscreen")
@@ -1025,11 +1025,7 @@ func saves(root, exportTo, importFrom string) error {
 		return fmt.Errorf("%s", strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(string(out)), "bunker-server: ")))
 	}
 	if importFrom != "" {
-		if l.linux {
-			fmt.Println("The save was restored. The one it replaced is kept in " + data + ".before-import.")
-		} else {
-			fmt.Println("The save was restored. The one it replaced is kept in data\\server.before-import.")
-		}
+		fmt.Println("Players imported.")
 	} else {
 		fmt.Println("The save was written to " + exportTo)
 	}

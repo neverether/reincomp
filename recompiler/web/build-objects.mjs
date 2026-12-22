@@ -19,15 +19,15 @@ export const profiles = {
     label:"Global", masterName:"20240404193219.bin.e",
     apkSHA256:"9ded0797ee607b6892b531ba3a02f4c4510774f5fe098ccada78ccff881c9209",
     masterSHA256:"60555788242de9a0580b0d86f6d109d67bd9cabd16d7bcda9b9a99745f270778",
-    patchedMasterSHA256:"4ae6359cefe76eeea0c9dd6e818adc86bbe609405febe5f7014ac9f3486894f8",
-    masterTablesSHA256:"5c695c81b2790fbed57ec5cdb07788a43e01588292aa33912cc1b9d7cc575f19"
+    patchedMasterSHA256:"3c0d488ed0152e7faf7ac4ce7a35a432b89b48e2268993d01d816e8de4e22e98",
+    masterTablesSHA256:"9045d023113d7ba9d1430c9875c9f03714b21d5a231abcb59f1218b7024eea26"
   },
   jp: {
     label:"Japanese", masterName:"20240405123139.bin.e",
     apkSHA256:"25b6326c610290dd1f581fc3b41e60efb1126172aae45804d5345caa0b653609",
     masterSHA256:"13730fb40bafaeace7a4eedb3dc9029200bac3ccdc334035bb6d2aebc2209b69",
-    patchedMasterSHA256:"62883c200747c81cda6e3536400a8523e172e512fda70bd4131b8a6bf2e4ffd2",
-    masterTablesSHA256:"ae3243b37962b14a63db5a64318aef7e100b8502cf614da10ad2c53982e11a4a"
+    patchedMasterSHA256:"1b41b1f5d07d6870a1dd9825fc17bd80be490e525000904338a5b22cf2692b48",
+    masterTablesSHA256:"00f00bd0f119d0c91ce7c9b34a57856f16b68912ead0f7b864e566623b0bbce8"
   }
 };
 

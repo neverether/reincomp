@@ -55,6 +55,7 @@ def header_source(mobile):
         '    bunker_pad_prepare(resolve);\n': '',
         '    bunker_pad_install();\n': '',
         'free(type);': 'il2cpp_free(type);',
+        '#include "in_game_filter.h"': '#define FILTER_TAP_ADDRESS desktop_bunker_tap_address()\n#include "in_game_filter.h"',
         'FIELD(action, f_method_ptr, void *) = (void *)tap;':
             'FIELD(action, f_method_ptr, void *) = desktop_bunker_tap_address();',
         'start_original(self, method);': '(void)method;',
@@ -67,7 +68,7 @@ def header_source(mobile):
             'call(m_set_spacing, seen->layout, (void *[]){&want});\n'
             '        desktop_refresh_header_layout(seen->row);',
         'pthread_t thread;\n    if (pthread_create(&thread, NULL, install, NULL)) return -1;\n    pthread_detach(thread);\n    return 0;':
-            'return look_up();',
+            '(void)install; return look_up();',
     },('extern void bunker_startup_header(void *);\n' if backport else '') +
        'extern void il2cpp_free(void *);\nextern void *desktop_bunker_tap_address(void);\n'
        'extern void desktop_refresh_header_layout(void *row);\n'

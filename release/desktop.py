@@ -121,6 +121,20 @@ def machine(path, tools_needed=TOOLS):
     return tools
 
 
+def verify_bunker_tag(pin, local=None):
+    """Allow a local candidate tag for QA. Publication always checks the public repository."""
+    tag = 'refs/tags/' + pin['release']
+    repository_path = str(Path(local).resolve(strict=True)) if local else pin['repository']
+    remote = subprocess.run(['git', 'ls-remote', '--exit-code', repository_path, tag + '^{}', tag],
+                            capture_output=True, text=True)
+    commits = {ref: commit for commit, ref in (line.split() for line in remote.stdout.splitlines())}
+    tagged = commits.get(tag + '^{}') or commits.get(tag)
+    if remote.returncode or not tagged or tagged != pin['commit']:
+        where = 'local' if local else 'public'
+        raise ValueError(f'{where} Bunker tag {pin["release"]} must point to {pin["commit"]}, '
+                         f'found {tagged or "no matching tag"}')
+
+
 def check(version):
     """Return the release's facts, or stop with what is wrong."""
     problems = []
@@ -134,12 +148,13 @@ def check(version):
     if git('status', '--porcelain', '--untracked-files=no'):
         problems.append('the checkout has uncommitted changes')
     bunker = read(ROOT/'bunker.lock.json')['bunker']
-    remote = subprocess.run(['git', 'ls-remote', bunker['repository'], f'refs/tags/{bunker["release"]}^{{}}',
-                             f'refs/tags/{bunker["release"]}'], capture_output=True, text=True)
-    commits = {line.split()[1]: line.split()[0] for line in remote.stdout.splitlines()}
-    tagged = commits.get(f'refs/tags/{bunker["release"]}^{{}}') or commits.get(f'refs/tags/{bunker["release"]}')
-    if tagged != bunker['commit']:
-        problems.append(f'bunker.lock.json pins {bunker["release"]} at {bunker["commit"]}, but the tag is at {tagged}')
+    try:
+        candidate = os.getenv('REINCOMP_LOCAL_BUNKER')
+        verify_bunker_tag(bunker, candidate)
+        if candidate:
+            log(f'Checking local candidate tag in {candidate}. Publication requires the public tag.')
+    except (OSError, ValueError) as error:
+        problems.append(str(error))
     portable = read(ROOT/'release.lock.json')['portable']
     kit = bunker['browserKit']['file']
     previous = re.fullmatch(r'bunker-windows-browser-(.+)-reincomp-(.+)\.zip', kit)
@@ -349,6 +364,7 @@ def pack(version, out):
     bunker = bunker_lock['bunker']
     release = {'version': version, 'commit': report['commit'], 'bunker': report['bunker'],
                'bunkerRelease': bunker['release'], 'bunkerRepository': bunker['repository'],
+               'bunkerCommit': report['bunkerCommit'],
                'exe': report['exe'], 'runtimeManifestSHA256': runtime_digest, 'kit': kit, 'linux': linux}
     write(publish_dir/'release.json', release)
     write(ROOT/'release.lock.json', release_lock)
@@ -600,6 +616,11 @@ def publish(version, files):
         raise SystemExit(f'{files} holds reincomp {release["version"]}')
     check_files(files, release)
     check_checkout(release)
+    pin = read(ROOT/'bunker.lock.json')['bunker']
+    if (release['bunkerRelease'], release['bunkerRepository'], release['bunkerCommit']) != (
+            pin['release'], pin['repository'], pin['commit']):
+        raise SystemExit('The Bunker source pin changed since the build')
+    verify_bunker_tag(pin)
     reincomp = repository(git('remote', 'get-url', 'origin'))
     bunker = repository(release['bunkerRepository'])
     tag = 'v' + version

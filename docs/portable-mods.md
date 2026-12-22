@@ -91,11 +91,11 @@ and [monthly Mama Medal exchanges](playing.md#spending-monthly-mama-medals)
 for Android and iOS. Run the step before the builder patches the original
 master data. These features work with no external mods enabled.
 
-The older integration lives in [prepare_mobile_mods.py](../build/prepare_mobile_mods.py). Install a build containing the manager before importing ZIPs.
+Both mobile packages use Bunker's bundled mod manager and renderer.
 
-1. Use a dedicated Bunker source tree at the release in `bunker.lock.json`. Run Bunker's normal `scripts/prepare.py` step first.
-2. From the re[in]comp repository run `python build/prepare_mobile_mods.py /path/to/prepared/bunker`. This modifies that source tree in place. The step is repeatable on an integrated tree. For a new upstream preparation, start with a fresh checkout since Bunker checks its generated files for local edits.
-3. Install Rust 1.86+ and Cargo. Use `rustup target add aarch64-linux-android` for Android, `rustup target add aarch64-apple-ios` for iPhones or `rustup target add aarch64-apple-ios-sim` for Apple Silicon simulators. On Android run the normal `android/tools/build_native.sh` and Gradle build. On iOS perform the integration before `ios/tools/build_python.py` and `ios/tools/build_framework.sh`, then build and sign with the Apple toolchain. Keep the modified Python tree, templates and native renderer together.
+1. Use the Bunker revision in `bunker.lock.json` and run its `scripts/prepare.py`.
+2. Run `python build/prepare_mobile_mods.py /path/to/prepared/bunker` from re[in]comp to check the revision and shared features. The checker reruns Bunker's preparation step if the generated Archive or timeline is stale.
+3. Install Rust 1.86+ and Cargo. Use `rustup target add aarch64-linux-android` for Android, `rustup target add aarch64-apple-ios` for iPhones or `rustup target add aarch64-apple-ios-sim` for Apple Silicon simulators. On Android run the normal `android/tools/build_native.sh` and Gradle build. On iOS perform the integration before `ios/tools/build_python.py` and `ios/tools/build_framework.sh`, then build and sign with the Apple toolchain. Package the generated Python tree, templates and native renderer together.
 4. Test on each device with local play. Import your book, change an option, launch from Subquests, follow each branch and exit. Check a drag through the list does not activate a story. Disable and apply, verify the entry disappears, then remove the pack and reimport it to verify the saved option.
 
 The same build step installs the scene adapter, Python pack reader, server rules and native camera and gameplay modules. Rebuild the server, player and manager together. Replacing only the web UI leaves the game without its scene controller or gameplay hooks.

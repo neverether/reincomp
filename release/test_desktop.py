@@ -16,6 +16,24 @@ import desktop  # noqa: E402
 SHA = 'a' * 64
 
 
+class CandidateSource(unittest.TestCase):
+    def test_local_tag_never_substitutes_for_publication(self):
+        pin = {'repository': 'https://example.test/bunker', 'release': 'v2.9.0', 'commit': 'a' * 40}
+        tag = 'refs/tags/v2.9.0'
+        refs = f'{"b"*40}\t{tag}\n{pin["commit"]}\t{tag}^{{}}\n'
+        with patch.object(desktop.subprocess, 'run') as run:
+            run.return_value = argparse.Namespace(returncode=0, stdout=refs)
+            desktop.verify_bunker_tag(pin, Path.cwd())
+            self.assertEqual(run.call_args.args[0][3], str(Path.cwd().resolve()))
+            run.return_value = argparse.Namespace(returncode=2, stdout='')
+            with self.assertRaisesRegex(ValueError, 'public Bunker tag'):
+                desktop.verify_bunker_tag(pin)
+            self.assertEqual(run.call_args.args[0][3], pin['repository'])
+            run.return_value = argparse.Namespace(returncode=0, stdout=f'{"b"*40}\t{tag}\n')
+            with self.assertRaisesRegex(ValueError, 'local Bunker tag'):
+                desktop.verify_bunker_tag(pin, Path.cwd())
+
+
 class CompilerSelection(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()

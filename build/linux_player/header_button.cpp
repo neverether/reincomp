@@ -87,6 +87,7 @@ void prepare() {
         } else say("Bunker Arena mods: could not resolve the original battle HUD");
     }
     if (!window) return;
+    if (root && *root) bunker_filter_directory((std::string(root)+"/save").c_str());
     auto type=assembly ? il2cpp_class_from_name(il2cpp_assembly_get_image(assembly),
         "Dark.View.HeadUpDisplay.Header","HeaderButtons") : nullptr;
     if (!type || bunker_button_init(linuxBunkerResolve,say,open)!=0) {

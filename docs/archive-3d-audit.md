@@ -42,13 +42,13 @@ comprise 767 battle motions, 350 field motions and 228 expressions.
 
 ### Costume and summon data
 
-The [offline generator](../build/native_player/archive_3d/catalogue/catalogue.py)
+Bunker’s offline generator (`scripts/archive_catalogue/catalogue.py`)
 uses the pinned player's banner rules, eligible draw slots and costume IDs.
 The weapon mapping comes from the player's `CostumeWeaponPairings` table,
 based on @Keziah's costume link export. The archive includes numeric lookups
 and banner keys. It reads names, art and dates from the installed edition.
 
-The Global check matched 40,743 costume and draw combinations, including
+The original Global audit matched 40,743 costume and draw combinations, including
 optional Japanese campaigns. JP matched 39,181. Each edition also has 14 draws
 without a separate schedule entry, including nine ticket summons. They have
 their own detail pages. For example, Gayle's **Yuletide Hunter** appears in
@@ -62,16 +62,14 @@ reads no player inventory. To verify the generated index when updating the
 player pin, use a prepared Bunker server and the two original masters.
 
 ```sh
-python build/native_player/archive_3d/catalogue/catalogue.py --check --server PATH_TO_SERVER --global-master PATH_TO_GLOBAL_MASTER --jp-master PATH_TO_JP_MASTER
+python /path/to/bunker/scripts/archive_catalogue/catalogue.py --check --server PATH_TO_SERVER --global-master PATH_TO_GLOBAL_MASTER --jp-master PATH_TO_JP_MASTER
 ```
 
 Omit `--check` to regenerate the lookup after reviewing the source rules.
 
-The [converter and viewer changes](../build/native_player/archive_3d/) and
-[shared visual timeline](../build/native_player/timeline/) apply when staging
-the pinned desktop player. The [mobile preparation step](portable-mods.md#building-the-mobile-players)
-installs the same changes for Android and iOS. The model and motion caches
-have independent versions. No manual index rebuild is needed.
+The converter, viewer and visual timeline ship in the shared Bunker source.
+The desktop and [mobile preparation steps](portable-mods.md#building-the-mobile-players)
+check those files before packaging. The model and motion caches have independent versions.
 
 ## Original audit
 

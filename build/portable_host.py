@@ -46,14 +46,7 @@ def run(*cmd, **opts):
 
 
 def public_bunker(work):
-    bunker = work/('bunker-'+BUNKER['release'])
-    if not bunker.exists():
-        run('git','-c','core.autocrlf=false','clone','--config','core.autocrlf=false','--branch',BUNKER['release'],'--depth','1',
-            '--recurse-submodules',BUNKER['repository'],bunker)
-    revision = subprocess.check_output(['git','rev-parse','HEAD'],cwd=bunker,text=True).strip()
-    if revision != BUNKER['commit']:
-        raise ValueError('Bunker source revision differs from the release')
-    return bunker
+    return native_release.pinned_bunker(work)
 
 
 def build_go(bunker, work, go, game, region='global'):

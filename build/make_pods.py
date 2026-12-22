@@ -14,9 +14,9 @@ DIR then holds python/ (the runtime), packages/, app/ (the pages),
 WebView2Loader.dll, Microsoft's Evergreen Bootstrapper and licenses/.
 Nothing in it comes from the game.
 """
-import argparse, json, shutil, subprocess, sys, zipfile
+import argparse, shutil, subprocess, sys, zipfile
 from pathlib import Path
-from native_release import prepare_desktop_app
+from native_release import add_desktop_pages, prepare_desktop_app, verify_bunker
 from webview2 import bootstrapper
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -36,10 +36,8 @@ def main():
     source = a.bunker / 'android/app/src/main/python'
     if not (source / 'desktop_runtime.py').is_file() or not (source / 'web').is_dir():
         sys.exit(f'{source} is not prepared: run scripts/prepare.py in the Bunker checkout')
-    release = json.loads((ROOT / 'bunker.lock.json').read_text())['bunker']['release']
+    verify_bunker(a.bunker)
     version = (a.bunker / 'VERSION').read_text().strip()
-    if 'v' + version != release:
-        sys.exit(f'The Bunker checkout is {version}; bunker.lock.json pins {release}')
     out = a.out
     out.mkdir(parents=True)
     with zipfile.ZipFile(a.python) as z:
@@ -53,6 +51,7 @@ def main():
     shutil.rmtree(out / 'packages/bin', ignore_errors=True)
     shutil.copytree(source, out / 'app', ignore=SKIP)
     prepare_desktop_app(out / 'app')
+    add_desktop_pages(out / 'app')
     shutil.copy2(a.loader, out / 'WebView2Loader.dll')
     bootstrapper(out)
 

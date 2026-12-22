@@ -42,9 +42,6 @@ def pins():
     """What can be downloaded: name -> (url, sha256)."""
     lock = json.loads((ROOT / 'release.lock.json').read_text())
     found = {name: (entry['url'], entry['sha256']) for name, entry in lock.items() if 'url' in entry}
-    bunker = json.loads((ROOT / 'bunker.lock.json').read_text())['bunker']
-    server = bunker['server']['windows-x86_64']
-    found['server'] = (f'{bunker["repository"]}/releases/download/{bunker["release"]}/{server["file"]}', server['sha256'])
     return found
 
 
@@ -201,7 +198,10 @@ def main():
         if a.no_download:
             ap.error('--no-download requires --'+name)
         return download(work/'downloads',name)
-    deps, pods, server = (part(k) for k in ('deps','pods','server'))
+    deps, pods = part('deps'), part('pods')
+    if a.unpinned_server and not a.server:
+        ap.error('--unpinned-server requires --server')
+    server = part('server') if a.server else None
     # The upscalers' vendor runtimes ship beside the game: AMD FSR 3.1 and 4,
     # and NVIDIA DLSS. Each must be the revision release.lock.json pins.
     a.upscaler_runtimes = {}
@@ -241,21 +241,13 @@ def main():
                  [sys.executable, builder, '--llvm', clang.parent.parent,
                   '--work', work/'toolchain-source', '--out', toolchain])
             (toolchain/'built').touch()
-    if not a.unpinned_server and sha256(server)!=pins()['server'][1]:
+    server_pin = json.loads((ROOT / 'bunker.lock.json').read_bytes())['bunker']['server']['windows-x86_64']
+    if server and not a.unpinned_server and sha256(server) != server_pin['sha256']:
         ap.error('Bunker server hash differs from bunker.lock.json')
-    pin = json.loads((ROOT/'bunker.lock.json').read_text())['bunker']
-    bunker = a.bunker or work/('bunker-'+pin['release'])
-    if not bunker.is_dir():
-        if a.no_download or a.bunker:
-            ap.error('Supply the pinned Bunker checkout with --bunker')
-        step('Fetching Bunker source', ['git','clone','--config','core.autocrlf=false','--branch',pin['release'],'--depth','1',pin['repository'],bunker])
-    bunker = bunker.resolve()
-    if 'v'+(bunker/'VERSION').read_text().strip()!=pin['release']:
-        ap.error('The Bunker checkout must match bunker.lock.json')
-    if not a.bunker or (bunker/'.git').exists():
-        revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=bunker, text=True).strip()
-        if revision != pin['commit']:
-            ap.error('The Bunker source revision must match bunker.lock.json')
+    try:
+        bunker = native_release.pinned_bunker(work, a.bunker, a.no_download)
+    except ValueError as error:
+        ap.error(str(error))
     folder = a.out.resolve()/'reincomp'
     if folder.exists():
         ap.error(f'{folder} already exists. Use a new output directory to preserve that installation.')

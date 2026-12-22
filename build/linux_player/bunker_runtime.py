@@ -22,8 +22,8 @@ ROOT = HERE.parents[1]
 NATIVE = HERE.parent / "native_player"
 sys.path.insert(0, str(HERE.parent))
 import game_regions
-from native_release import (add_desktop_pages, archive_3d_overlay, archive_sources, checked_archive_import, overview_overlay,
-                            prepare_desktop_app, server_overlay)
+from native_release import (add_desktop_pages, archive_sources, overview_overlay, require_shared,
+                            prepare_desktop_app, server_overlay, verify_bunker)
 
 SKIP = shutil.ignore_patterns("__pycache__", "*.py[co]")
 
@@ -69,10 +69,8 @@ def add_bunker(runtime, bunker, work, wheels=None, go=None, window=None, game_pl
     server = bunker / "server"
     if not (source / "desktop_runtime.py").is_file() or not (source / "web").is_dir() or not (server / "gen/proto/gacha.pb.go").is_file():
         raise ValueError(f"{bunker} is not prepared: run scripts/prepare.py in the Bunker checkout")
-    release = json.loads((ROOT / "bunker.lock.json").read_text())["bunker"]["release"]
+    verify_bunker(bunker)
     version = (bunker / "VERSION").read_text().strip()
-    if "v" + version != release:
-        raise ValueError(f"The Bunker checkout is {version}; bunker.lock.json pins {release}")
     env = {**os.environ, "GOOS": "linux", "GOARCH": "amd64", "CGO_ENABLED": "0"}
     plan = json.loads(game_plan.read_text()) if game_plan else None
     region = game_regions.identify(plan["apkSHA256"]) if plan else "global"
@@ -92,15 +90,10 @@ def add_bunker(runtime, bunker, work, wheels=None, go=None, window=None, game_pl
     work = work.resolve()
     work.mkdir(parents=True, exist_ok=True)
     build_linux_server(go, server, runtime / "bunker-server", version, env, work)
-    archive = (server / "mobile/archive.go").resolve()
-    checked = checked_archive_import(archive, work)
+    require_shared(server, "mobile/resource_workers.go", "mobile/unityasset/humanoid.go")
     overlay = work / "linux-archive-overlay.json"
     overlay.write_text(json.dumps({"Replace": {
-        str(archive): str(checked),
-        str(archive.with_name("resource_workers.go")): str(NATIVE / "resource_workers.go"),
-        str(archive.with_name("resource_memory_linux.go")): str(HERE / "resource_memory_linux.go"),
-        **{str(k): str(v) for k, v in overview_overlay(server, work).items()},
-        **{str(k): str(v) for k, v in archive_3d_overlay(server, work).items()},
+        str(k): str(v) for k, v in overview_overlay(server, work).items()
     }}), encoding="utf-8")
     tools = runtime / "tools"
     tools.mkdir(exist_ok=True)

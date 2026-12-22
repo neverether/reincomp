@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 import unittest
 
-ARCHIVE = Path(__file__).resolve().parents[1] / "archive_3d/archive"
+ARCHIVE = Path(os.environ.get("BUNKER_CHECKOUT", Path(__file__).resolve().parents[4] / "bunker")) / "android/app/src/main/python/archive"
 
 # Supply the tab host and a delayed model loader. No game resources, WebGL or
 # local server are required to exercise selection, navigation and cancellation.

@@ -122,10 +122,6 @@ func TestBuilderOverview(t *testing.T) {
 		t.Fatal(err)
 	}
 	write(t, filepath.Join(data, "profile.json"), string(raw))
-	if os.Getenv("REINCOMP_WRITE_DEFAULTS") == "1" {
-		return
-	}
-
 	first := check("all")
 	if first.Items != items || first.Summons != len(selected) {
 		t.Fatalf("fresh Overview %+v, want %+v and %d summons", first, items, len(selected))

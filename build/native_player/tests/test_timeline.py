@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 import unittest
 
-STATIC = Path(__file__).resolve().parents[1] / "timeline/static"
+STATIC = Path(os.environ.get("BUNKER_CHECKOUT", Path(__file__).resolve().parents[4] / "bunker")) / "overlays/python/web/static"
 
 PAGE = """
 <!doctype html>

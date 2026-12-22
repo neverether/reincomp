@@ -487,14 +487,14 @@ under `android/app/src/main/python/`. Rebuild the host, Archive helper,
 server and Pod Programs together. The default build still uses the release
 in `bunker.lock.json`.
 
-The Windows server and both desktop Archive helpers apply
-`build/native_player/windows-resource-import.patch` to the pinned Bunker
-source. Bunker 2.0 holds its texture pack import guard while the launcher
-verifies each file. Check the patch whenever you change the Bunker pin.
-Set `BUNKER_CHECKOUT` to the prepared release checkout and run
-`python -m unittest discover -s build/native_player/tests -p test_resource_import.py`.
-The test applies the patch in a temporary folder and checks that the
-source checkout is unchanged.
+Windows and Linux build from the Bunker commit in `bunker.lock.json`. Set
+`BUNKER_CHECKOUT` to a matching checkout or place it beside re[in]comp as
+`bunker`. For an unpublished commit use the local checkout. Run Bunker's
+`scripts/prepare.py` to generate the server and Pod Programs files first.
+Bunker supplies the parallel archive reader and verifies each entry before
+reporting progress. Use
+`python -m unittest discover -s build/native_player/tests -p test_resource_import.py`
+to check the prepared source.
 
 To verify the local build, start without a saved design preference.
 Check the first-run or signed-out overview, then
@@ -514,11 +514,9 @@ The deps are what ships beside the game: `angle/` (ANGLE's `libEGL.dll`,
 They are a zip on this project's 0.1.0 release. ANGLE is built with this
 project's patches, which are in `third_party/angle/` with the pins of its
 sources; the other two DLLs come from the Firebase C++ SDK 9.6.0 and the
-Grpc.Core 2.26.0 package. The importer is Bunker's Windows executable pinned in
-`bunker.lock.json`. The playable folder builds the same pinned server with
-its release version embedded. Its lazy table reader keeps the 7.8 MB encrypted
-master in memory so that Pod Programs can replace the file while the server
-is paused. With `--unpinned-server`, the supplied executable is used for both
+Grpc.Core 2.26.0 package. The importer and the playable folder use the same server
+built from the pinned sources. The lazy table reader keeps the encrypted
+master in memory during file replacement. With `--unpinned-server`, the supplied executable is used for both
 import and gameplay.
 
 **Upscalers.** The build downloads AMD's FSR Vulkan loader and upscaler

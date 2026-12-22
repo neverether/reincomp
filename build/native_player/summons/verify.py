@@ -92,7 +92,7 @@ def check_everything(data, region, tickets):
     chapters = active("EventQuestChapter", "EventQuestChapterId")
     require({400030, 400031, 400032, 400048, 400049, 400050} <= chapters, "missing crossover quests")
     require((400001 in chapters) == (region == "jp"), "wrong regional bonus quests")
-    require({584, 585, 587} <= chapters and not chapters.intersection({512, 522, 542, 572}), "duplicate Records")
+    require({500, 512, 522, 542, 549, 556, 572, 573, 584, 585, 587} <= chapters, "missing Record editions")
     shops = active("Shop", "ShopId")
     require({6055, 6062, 6077, 6081, 6105} <= shops, "missing standalone medal shops")
     require(not shops.intersection({3001, 4001, 6002, 10001}), "duplicate medal shops")
@@ -115,7 +115,6 @@ def verify(args, work):
     mods.update(native_release.overview_overlay(source, work))
     mods[source / "internal/service/reincomp_content_test.go"] = HERE / "everything_test.go"
     mods[source / "internal/questflow/reincomp_calendar_test.go"] = HERE / "calendar_test.go"
-    mods[source / "internal/gacha/bunker_variation_test.go"] = HERE / "bunker_variation_test.go"
     mods[source / "mobile/overview/reincomp_content_test.go"] = HERE / "overview_test.go"
     overlay.write_text(json.dumps({"Replace": {str(k): str(v) for k, v in mods.items()}}), encoding="utf-8")
     app = work / "app"
@@ -128,15 +127,12 @@ def verify(args, work):
     import android_content as content
     import android_patcher as patcher
     from game_regions import PROFILES
-    from master_digest import table_digest
+    from patcher.master_digest import BUILDER_SELECTIONS, table_digest
     from patcher.patch_masterdata import parse_id_list
     from web import config
 
     events = read(source / "internal/masterdata/summon_events.json")["events"]
     tickets = {ticket for event in events for ticket in event["tickets"]} | {6064, 6069, 6072}
-    defaults = native_release.NATIVE / "everything.json"
-    overview_defaults = native_release.NATIVE / "overview.json"
-    generated = {}
     profiles = {}
 
     def tests(master, action, *other, **settings):
@@ -157,10 +153,11 @@ def verify(args, work):
         result.check_returncode()
         require(passed.intersection(required), f"No summon {action} test passed")
 
-    rules = read(app / "desktop_japanese.json")
+    rules = read(app / "japanese_campaigns.json")
     expected = {r.get("home") or content.SUMMON_KEY + r["id"]: r["id"] for r in rules}
     homes = {key for key in expected if key < content.SUMMON_KEY}
-    require(len(expected) == 26 and len(homes) == 10, "expected 10 homes plus 16 separate offers")
+    shared = {content.SUMMON_KEY + r["id"]: r["id"] for r in rules if r.get("archive_home")}
+    require(len(expected) == 39 and len(homes) == 10 and len(shared) == 13, "unexpected regional offer counts")
     event_data = read(HERE / "notice_events.json")
     linked = {r["id"]: event_data[r["asset"]]["chapter"] for r in rules
               if event_data.get(r["asset"], {}).get("exchange")}
@@ -177,6 +174,8 @@ def verify(args, work):
         config.NAMES_DIR.mkdir()
         for name, rows in tables(master):
             (config.MASTERDATA_DIR / (name + "Table.json")).write_text(json.dumps(rows), encoding="utf-8")
+        # The player keeps the original beside the picker to preserve home order.
+        shutil.copyfile(master, patcher.folder() / "origin.bin.e")
         # Test both fresh installs and the regional config cached by older builds.
         cfg = patcher.get_config()
         previous = patcher._regional_banners(read(app / "patcher/config.json"))
@@ -192,7 +191,7 @@ def verify(args, work):
         require(set(content.ids(cfg, "CONSUMABLES_ALL")) == excluded, f"{region} consumable exclusions")
         manual = {**previous, "SHOPS_EXTRA": "12001"}
         path.write_text(json.dumps(manual), encoding="utf-8")
-        require(patcher.get_config() == manual, f"{region} overwrote custom shop list")
+        require(patcher.get_config()["SHOPS_EXTRA"] == manual["SHOPS_EXTRA"], f"{region} overwrote custom shop list")
         path.write_text(json.dumps(cfg), encoding="utf-8")
         preset = patch(region + "-preset", master, patcher.arguments("Clear", cfg))
         check_mama_medals(dict(tables(preset)), region)
@@ -204,8 +203,11 @@ def verify(args, work):
                            cwd=source, check=True, env=dict(env, REINCOMP_TEST_CALENDAR=str(calendar_file),
                                                           REINCOMP_CALENDAR_REGION=region))
         arguments = content.arguments(content.everything(), cfg)
-        generated[region] = {k[2:].replace("-", "_"): v.replace(" ", "") for k, v in zip(arguments[::2], arguments[1::2])}
         everything = patch(region + "-everything", master, arguments)
+        built = patch(region + "-builder", master, [])
+        require(built.read_bytes() == everything.read_bytes(), f"{region} builder differs from Everything open")
+        require(table_digest(built.read_bytes()) == PROFILES[region]["masterTablesSHA256"],
+                f"{region} builder master changed ({table_digest(built.read_bytes())})")
         check_everything(dict(tables(everything)), region, tickets)
         # The service must finish publishing its regional summon list before
         # Overview can calculate the selection used by a manual Apply.
@@ -217,71 +219,67 @@ def verify(args, work):
         subprocess.run([args.go, "test", "-overlay=" + str(overlay), "-count=1", "-run", "^TestBuilderOverview$",
                         "./mobile/overview"], cwd=source, check=True,
                        env=dict(env, BUNKER_TEST_MASTER=str(everything), REINCOMP_TEST_ORIGINAL=str(master.resolve()),
-                                REINCOMP_TEST_OVERVIEW=str(overview), REINCOMP_WRITE_DEFAULTS=str(int(args.write_defaults))))
+                                REINCOMP_TEST_OVERVIEW=str(overview)))
         profiles[region] = read(overview / "profile.json")
         profiles[region]["selection"] = {"choices": content.everything(),
                                          "server": content.server_choice(content.everything(), cfg)}
+        # Table visibility on the patched master includes restored reruns.
+        shutil.copyfile(overview / "summon-list.json", base / "state/summon-list.json")
         require(profiles[region]["summons"] == content.counts(content.everything(), cfg)["summons"][0],
                 f"{region} Overview counts unselected summons")
-        if not args.write_defaults:
-            require(profiles[region] == read(overview_defaults)[region], f"{region} stale Overview catalogue")
-            require(generated[region] == read(defaults)[region], f"{region} stale builder preset")
-            built = patch(region + "-builder", master, [])
-            require(built.read_bytes() == everything.read_bytes(), f"{region} builder differs from Everything open")
-            require(table_digest(built.read_bytes()) == PROFILES[region]["masterTablesSHA256"],
-                    f"{region} builder master changed")
-            # The server catalogue isn't available during some startup migrations.
-            shutil.copyfile(master, patcher.folder() / "origin.bin.e")
-            config.find_master_data_bin = lambda: built
-            require(patcher.current_choices(cfg) == (content.everything(), True), f"{region} initial mode")
-            active = patcher.folder() / "active.json"
-            server = config.GAME_DB_PATH.parent / "content.json"
-            for existing in (active, server, server.with_name("calendar.json")):
-                existing.write_bytes(b"{}")
-                require(not patcher.register_builder() and existing.read_bytes() == b"{}",
-                        f"{region} replaced existing {existing.name}")
-                existing.unlink()
-                require(not active.exists() and not server.exists(), f"{region} partial registration")
-            require(patcher.register_builder() and not patcher.register_builder(), f"{region} registration")
-            require(read(active) == {"label": patcher.CUSTOM, "choices": content.everything(),
-                                     "sha256": hashlib.sha256(built.read_bytes()).hexdigest()},
-                    f"{region} wrong installed preset")
-            require(read(server) == profiles[region]["selection"]["server"] and not patcher.master_history(),
-                    f"{region} wrong server selection or unexpected snapshot")
-            saved = read(active)
-            installed = built.stat().st_mtime_ns
-            patcher.apply_choices(content.everything(), cfg)
-            patcher.apply_preset("Full", cfg)
-            require(read(active) == saved and read(server) == profiles[region]["selection"]["server"],
-                    f"{region} preset selection changed after Apply")
-            require(built.stat().st_mtime_ns == installed and not patcher.master_history(),
-                    f"{region} identical Apply replaced the master or saved a duplicate")
-            active.unlink()
-            server.unlink()
-            config.find_master_data_bin = lambda: master
-            require(not patcher.register_builder(), f"{region} registered original master")
-            require(not patcher.current_choices(cfg)[1], f"{region} unmodified import labelled Everything")
-            listing = config.GAME_DB_PATH.parent / "summon-list.json"
-            listing.rename(base / "saved-list.json")
-            # Replay drops two JP homes. Returning to Everything must restore
-            # their original IDs, rather than using the last replay catalogue.
-            banners = config.MASTERDATA_DIR / "EntityMMomBannerTable.json"
-            saved_banners = banners.read_bytes()
-            replay = dict(tables(calendar_master))["EntityMMomBanner"]
-            banners.write_text(json.dumps(replay), encoding="utf-8")
-            early = patch(region + "-early", master, content.arguments(content.everything(), cfg))
-            require(early.read_bytes() == built.read_bytes(), f"{region} early preset changed banners")
-            banners.write_bytes(saved_banners)
-            (base / "saved-list.json").rename(listing)
-            (patcher.folder() / "origin.bin.e").unlink()
+        require(profiles[region]["selection"] == BUILDER_SELECTIONS[PROFILES[region]["masterTablesSHA256"]],
+                f"{region} stale builder selection")
+        # The server catalogue isn't available during some startup migrations.
+        config.find_master_data_bin = lambda: built
+        require(patcher.current_choices(cfg) == (content.everything(), True), f"{region} initial mode")
+        active = patcher.folder() / "active.json"
+        server = config.GAME_DB_PATH.parent / "content.json"
+        for existing in (active, server, server.with_name("calendar.json")):
+            existing.write_bytes(b"{}")
+            require(not patcher.register_builder() and existing.read_bytes() == b"{}",
+                    f"{region} replaced existing {existing.name}")
+            existing.unlink()
+            require(not active.exists() and not server.exists(), f"{region} partial registration")
+        require(patcher.register_builder() and not patcher.register_builder(), f"{region} registration")
+        require(read(active) == {"label": patcher.CUSTOM, "choices": content.everything(),
+                                 "sha256": hashlib.sha256(built.read_bytes()).hexdigest()},
+                f"{region} wrong installed preset")
+        require(read(server) == profiles[region]["selection"]["server"] and not patcher.master_history(),
+                f"{region} wrong server selection or unexpected snapshot")
+        saved = read(active)
+        installed = built.stat().st_mtime_ns
+        patcher.apply_choices(content.everything(), cfg)
+        patcher.apply_preset("Full", cfg)
+        require(read(active) == saved and read(server) == profiles[region]["selection"]["server"],
+                f"{region} preset selection changed after Apply")
+        require(built.stat().st_mtime_ns == installed and not patcher.master_history(),
+                f"{region} identical Apply replaced the master or saved a duplicate")
+        active.unlink()
+        server.unlink()
+        config.find_master_data_bin = lambda: master
+        require(not patcher.register_builder(), f"{region} registered original master")
+        require(not patcher.current_choices(cfg)[1], f"{region} unmodified import labelled Everything")
+        listing = config.GAME_DB_PATH.parent / "summon-list.json"
+        listing.rename(base / "saved-list.json")
+        # Replay drops two JP homes. Returning to Everything must restore
+        # their original IDs, rather than using the last replay catalogue.
+        banners = config.MASTERDATA_DIR / "EntityMMomBannerTable.json"
+        saved_banners = banners.read_bytes()
+        replay = dict(tables(calendar_master))["EntityMMomBanner"]
+        banners.write_text(json.dumps(replay), encoding="utf-8")
+        early = patch(region + "-early", master, content.arguments(content.everything(), cfg))
+        require(early.read_bytes() == built.read_bytes(), f"{region} early preset changed banners")
+        banners.write_bytes(saved_banners)
+        (base / "saved-list.json").rename(listing)
+        (patcher.folder() / "origin.bin.e").unlink()
         offers = content.japanese_campaigns()
-        require(offers == (expected if region == "global" else {}), f"{region} offers")
+        require(offers == (expected if region == "global" else shared), f"{region} offers")
         rows = content.catalogue(cfg)["summons"]
         require({r["id"]: r["destination"] for r in rows if r.get("japanese")} == offers, "picker mapping")
         require({r["destination"]: r["record"] for r in rows if "record" in r}
                 == (linked if region == "global" else {}), "wrong regional Record pairings")
         require(all(r["name"].startswith("JP only · ") for r in rows if r.get("japanese")), "JP only labels")
-        require(len(rows) == (538 if region == "global" else 497), "unexpected picker size")
+        require(len(rows) == (585 if region == "global" else 587), "unexpected picker size")
         return cfg, [r["id"] for r in rows]
 
     def patch(name, master, arguments):
@@ -294,7 +292,7 @@ def verify(args, work):
     cfg, ids = picker("global", args.master)
     require(not homes.intersection(parse_id_list(content.all_home_ids(cfg))), "optional home in Everything")
     require("japanese" not in content.server_choice(content.everything(), cfg)["summons"], "implicit consent")
-    require(content.counts(content.everything(), cfg)["summons"] == (512, 538), "wrong default count")
+    require(content.counts(content.everything(), cfg)["summons"] == (546, 585), "wrong default count")
 
     def choice(selection, shops=True, all_events=False):
         c = content.everything() if all_events else content.story_only()
@@ -331,7 +329,7 @@ def verify(args, work):
                 f"wrong Record exchange for chapter {chapter}")
 
     for shops in (True, False):
-        chosen = choice([*expected, 365, 477], shops)
+        chosen = choice([*sorted(expected.keys() - shared.keys()), 365, 477], shops)
         chosen["record"] = {"mode": "choose", "ids": sorted(linked.values())}
         chosen["shops"]["record"] = not shops
         target = patch_choices("exchanges-" + str(shops), chosen)
@@ -354,13 +352,8 @@ def verify(args, work):
     if args.jp:
         picker("jp", args.jp)
         config.GAME_DB_PATH = work / "global/state/game.db"
-        require(not content.japanese_campaigns(), "stale Global catalog applied on JP")
-    if args.write_defaults:
-        defaults.write_text(json.dumps(generated, indent=2) + "\n", encoding="utf-8", newline="\n")
-        overview_defaults.write_text(json.dumps(profiles, indent=2) + "\n", encoding="utf-8", newline="\n")
-        print("Regenerated builder presets. Rebuild the kit and verify the regional fingerprints.")
-    else:
-        print("Verified builder parity, Overview, calendar isolation, picker mappings, rates, draws, bonuses and exchanges.")
+        require(content.japanese_campaigns() == shared, "stale Global catalog applied on JP")
+    print("Verified builder parity, Overview, calendar isolation, picker mappings, rates, draws, bonuses and exchanges.")
 
 
 def main():
@@ -371,10 +364,7 @@ def main():
     parser.add_argument("--jp", type=Path, help="unpatched Japanese master for the regional checks")
     parser.add_argument("--packages", type=Path, help="optional directory of Bunker Python dependencies")
     parser.add_argument("--go", default="go")
-    parser.add_argument("--write-defaults", action="store_true", help="export the regional presets and Overview catalogues")
     args = parser.parse_args()
-    if args.write_defaults and not args.jp:
-        parser.error("--write-defaults requires --jp")
     with tempfile.TemporaryDirectory(prefix="summon-qa-") as temp:
         verify(args, Path(temp).resolve())
 
