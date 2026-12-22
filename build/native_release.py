@@ -200,6 +200,9 @@ def prepare_challenge_tests(tools):
             with tempfile.TemporaryDirectory() as scratch:
                 patch = NATIVE/'tests'/path.with_suffix('.patch').name
                 shutil.copyfile(patched_sources([path], patch, Path(scratch))[path], path)
+    mods = tools/'test_mods.py'
+    if mods.is_file() and 'freeHiddenStories' not in mods.read_text(encoding='utf-8'):
+        apply_gameplay_patch(tools.parents[1], 'pods', '--include=android/tools/test_mods.py')
 
 
 def prepare_input_bindings(app, mobile=None):
@@ -296,6 +299,7 @@ def prepare_desktop_app(app):
             NATIVE/'archive-language.patch', cwd=app,
             env={**os.environ, 'GIT_CEILING_DIRECTORIES': str(app.resolve().parent)})
     prepare_archive_3d(app)
+    prepare_gameplay_mod(app)
     prepare_story_challenges(app)
     prepare_content(app)
     summons = NATIVE/'summons'
@@ -586,6 +590,58 @@ def changed_files(patch, prefix):
     return [name.removeprefix(prefix) for name in names if name.startswith(prefix)]
 
 
+def apply_gameplay_patch(root, patch, *filters):
+    run('git', '-c', 'core.autocrlf=false', 'apply', '--no-index', '--ignore-space-change', *filters,
+        NATIVE/f'gameplay-{patch}.patch', cwd=root,
+        env={**os.environ, 'GIT_CEILING_DIRECTORIES': str(root.resolve().parent)})
+
+
+def prepare_gameplay_mod(app):
+    """Apply the same Pod Program to Bunker's assembled desktop files."""
+    if 'freeHiddenStories' in (app/'android_mods.py').read_text(encoding='utf-8'):
+        return
+    files = {
+        'android/app/src/main/python/android_mods.py': app/'android_mods.py',
+        'overlays/python/web/static/js/mods.js': app/'web/static/js/mods.js',
+        'translations/bunker/en.json': app/'bunker_en.json',
+    }
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        for name, path in files.items():
+            (root/name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, root/name)
+        apply_gameplay_patch(root, 'pods', '--exclude=android/tools/*')
+        for name, path in files.items():
+            shutil.copyfile(root/name, path)
+
+
+def stage_gameplay_fixes(bunker):
+    """Mobile builds regenerate Bunker's server and Pod Programs together."""
+    if (bunker/'overlays/server/internal/masterdata/bunker_hidden_stories.go').exists():
+        return False
+    apply_gameplay_patch(bunker, 'overlays')
+    apply_gameplay_patch(bunker, 'pods')
+    shutil.copyfile(NATIVE/'gameplay-hooks.patch', bunker/'patches/zzzzzzzzzzzzzzz-gameplay.patch')
+    return True
+
+
+def gameplay_overlay(source, work, replacements):
+    """Backport the shared gameplay fixes without writing to the pinned checkout."""
+    if (source/'internal/masterdata/bunker_hidden_stories.go').exists():
+        return
+    root = Path(tempfile.mkdtemp(prefix='gameplay-', dir=work)).resolve()
+    for patch, prefix in [('overlays', 'overlays/server/'), ('hooks', 'server/')]:
+        for name in changed_files(NATIVE/f'gameplay-{patch}.patch', prefix):
+            target = (source/name).resolve()
+            current = replacements.get(target, target)
+            staged = root/prefix/name
+            if current.exists():
+                staged.parent.mkdir(parents=True, exist_ok=True)
+                staged.write_text(current.read_text(encoding='utf-8'), encoding='utf-8', newline='\n')
+            replacements[target] = staged
+        apply_gameplay_patch(root, patch)
+
+
 def reported_fixes_overlay(source, work, replacements):
     """Backport Bunker's fixes for the 1.2 reports onto a prepared server."""
     internal = (source/'internal').resolve()
@@ -638,17 +694,20 @@ def server_overlay(source, work):
                                                 'translator.go', 'translator_test.go')]
         files.append((source/'mobile/platforms.go').resolve())
         replacements.update(patched_sources(files, NATIVE/'regional-text.patch', work/'translation-overlay'))
-    # The Japanese Map announcement references an image absent from the 3.7.1 library.
+    # The Japanese library lacks a Map slide and some Global campaign images.
     banners = (source/'internal/translation/banners.go').resolve()
     if 'mapNewsPath' not in banners.read_text(encoding='utf-8'):
         replacements[banners] = patched_go_file(banners, NATIVE/'desktop-map-news.patch', work/'news-overlay')
         replacements[banners.with_name('desktop_map_news.go')] = NATIVE/'server/desktop_map_news.go'
         replacements[banners.with_name('desktop_map_news_test.go')] = NATIVE/'tests/desktop_map_news_test.go'
+        replacements[banners.with_name('desktop_summon_art.go')] = NATIVE/'server/desktop_summon_art.go'
+        replacements[banners.with_name('desktop_summon_art_test.go')] = NATIVE/'tests/desktop_summon_art_test.go'
     # Newer shared servers already include the regional catalogue and draw rules.
     master = (source/'internal/masterdata').resolve()
     if (master/'bunker_japanese.go').is_file():
         calendar_overlay(source, work, replacements)
         reported_fixes_overlay(source, work, replacements)
+        gameplay_overlay(source, work, replacements)
         return replacements
     summons = NATIVE/'summons'
     originals = [master/name for name in ('gacha.go', 'bunker_content_summons.go',

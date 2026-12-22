@@ -25,7 +25,7 @@ def verify(bunker, apps, masters, work):
     native_release.prepare_challenge_tests(tools)
     server = (bunker / "server").resolve()
     settings = server / "internal/mods/mods.go"
-    overlay = native_release.external_gameplay_overlay(server, work)
+    overlay = native_release.server_overlay(server, work)
     target = work / "server/internal/mods/mods.go"
     target.parent.mkdir(parents=True)
     shutil.copyfile(overlay.get(settings, settings), target)

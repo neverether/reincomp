@@ -97,6 +97,13 @@ Mama Points still have their own exchange.
 See [what Everything open includes](builder-content.md) for details about
 summons, exchanges and rewards.
 
+## Hidden Stories
+
+Complete a story's missions to unlock it in the Library. To read all Hidden
+Stories for free, open **Bunker → Pod Programs → Mods → World**, turn on
+**Unlock Hidden Stories**, save and restart the game. Turn it off and restart
+to see only the stories you earned. Your mission progress stays intact.
+
 ## Hard enemies in Subjugation
 
 Open **Bunker → Pod Programs → Mods → Challenges**, choose a **Hard enemies**

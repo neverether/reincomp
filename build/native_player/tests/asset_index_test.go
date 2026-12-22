@@ -99,7 +99,7 @@ func TestDesktopQuestAndBattleAssets(t *testing.T) {
 	}
 	ResetOctoCaches()
 	t.Cleanup(ResetOctoCaches)
-	handler := NewOctoHTTPServer("", root).Handler()
+	handler := NewOctoHTTPServer("", root, nil).Handler()
 	for id, digest := range map[string]string{
 		// Eternal Steps banner and exchange item.
 		"FLWweu": "e1f4438429eaccadcac9777ca468b707",

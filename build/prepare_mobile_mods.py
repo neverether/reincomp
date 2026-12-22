@@ -10,7 +10,7 @@ import tempfile
 from native_release import (NATIVE, ROOT, add_mod_pages, archive_3d_overlay, calendar_overlay, external_gameplay_overlay,
                             overview_overlay, prepare_archive_3d, prepare_calendar_bonuses, prepare_challenge_tests,
                             prepare_content, prepare_input_bindings, prepare_mod_library, prepare_native_movement_option,
-                            prepare_timeline, stage_reported_fixes)
+                            prepare_timeline, stage_gameplay_fixes, stage_reported_fixes)
 from native_player.mod_player import add_player_support, add_story_skip
 
 
@@ -227,6 +227,7 @@ def prepare(bunker):
             shutil.copyfile(source, target)
     # The 1.2 report fixes go in the same overlays, plus their hook patch.
     staged = stage_reported_fixes(bunker)
+    staged = stage_gameplay_fixes(bunker) or staged
     staged = stage_mobile_archive(bunker) or staged
     companion_patch = bunker / "patches/zz-variation-companions.patch"
     # Bunker 2.8.1 already includes this backport in lunar-tear-vanilla.patch.
