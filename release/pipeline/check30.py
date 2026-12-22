@@ -28,7 +28,11 @@ with tarfile.open(archive,'r|gz') as tar:
    assert content.get('region','global')==reg
    assert content['metadata']['patchedSHA256']==(top/('install-'+reg)/'.qa-verified').read_text()
   elif p.name=='pods/VERSION':assert tar.extractfile(p).readline().strip()==b'Bunker @BUNKER@'
-  elif p.name=='pods/app/japanese_campaigns.json':assert len(json.load(tar.extractfile(p)))==26
+  elif p.name=='pods/app/japanese_campaigns.json':
+   expected=json.loads((top/'b/server/internal/masterdata/japanese_campaigns.json').read_bytes())
+   actual=json.load(tar.extractfile(p))
+   assert expected and actual==expected,'packaged campaign data differs from the pinned Bunker catalog'
+   print(reg,len(actual),'campaigns match the pinned Bunker catalog')
   elif p.name in ['bunker-window','bunker-server','launcher','Reincarnation.x86_64','tools/archive-media']: assert p.mode & 0o111, p.name
 assert set(needed)<=seen,set(needed)-seen
 print(reg,len(seen),'files verified, upscaling libraries',[p for p in sorted(seen) if p.endswith('.so') and ('Fsr' in p or 'dlss' in p.lower())])

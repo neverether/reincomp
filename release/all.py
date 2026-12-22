@@ -91,6 +91,10 @@ class Release:
                    # Downloads and Go's caches are kept on the release drive between releases.
                    'REINCOMP_DOWNLOADS': str(self.drive/'cache/downloads'),
                    'REINCOMP_GO_CACHE': str(self.drive/'cache/go')}
+            # The Windows native compiler helper invokes docker.exe through Go's
+            # executable lookup. Give it the same Docker CLI as the pipeline.
+            if sys.platform == 'win32' and (docker := shutil.which('docker.exe')):
+                env['PATH'] = str(Path(docker).parent) + ';' + env.get('PATH', '')
             code = subprocess.run([str(a) for a in args], cwd=cwd, env=env, stdout=log, stderr=subprocess.STDOUT,
                                   stdin=subprocess.DEVNULL).returncode
         if code:
