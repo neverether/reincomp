@@ -189,7 +189,7 @@ int main(int argc, char **argv) {
     g_signal_connect(page, "draw", G_CALLBACK(grid), NULL);
     GtkWidget *head = box(page, "header", GTK_ORIENTATION_HORIZONTAL, 0);
     GtkWidget *brand = box(head, NULL, GTK_ORIENTATION_VERTICAL, 2);
-    label(brand, "mark", "LUNAR TEAR // BUILD TERMINAL");
+    label(brand, "mark", "REINCOMP // BUILD TERMINAL");
     label(brand, "brand", "BUNKER");
     spacer(head);
     gtk_widget_set_valign(label(head, "platform", "LINUX / X86-64"), GTK_ALIGN_CENTER);

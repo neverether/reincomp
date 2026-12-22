@@ -165,7 +165,7 @@ func (d *buildDialog) surface(dc uintptr) {
 		d.fill(dc, d.grid, 0, y, 700, 1)
 	}
 	d.fill(dc, d.ink, 0, 84, 700, 1)
-	d.text(dc, d.ink, 11, "LUNAR TEAR // BUILD TERMINAL", 30, 16, 435, 20, lineLeft)
+	d.text(dc, d.ink, 11, "REINCOMP // BUILD TERMINAL", 30, 16, 435, 20, lineLeft)
 	d.text(dc, d.ink, 20, "B U N K E R", 30, 37, 390, 31, lineLeft)
 	d.fill(dc, d.ink, 511, 20, 159, 44)
 	d.fill(dc, d.paper, 512, 21, 157, 42)
