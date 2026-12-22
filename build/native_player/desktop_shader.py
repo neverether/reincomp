@@ -122,10 +122,11 @@ def shader_tree_with_byte_blob(root):
 
 def save_shader(shader):
     reader = shader.object_reader
+    # The APK strips its type trees. Resolve the same versioned schema as
+    # UnityPy's save_typetree so we can still write compressedBlob in bulk.
     root = reader.serialized_type.node if reader.serialized_type else None
     if not root:
-        shader.save()
-        return
+        root = reader._get_typetree_node()
     endian = reader.reader.endian
     write = getattr(root, 'shader_write_plan', None) if endian == '<' else None
     if write is None:

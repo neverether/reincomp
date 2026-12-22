@@ -7,7 +7,7 @@ function allowedPath(path) {
   return path.split("/").every(part => part.length && !/[. ]$/.test(part) && !/[<>:"\\|?*\x00-\x1f]/.test(part) &&
     !/^(?:con|prn|nul|aux|(?:com|lpt)[1-9¹²³])(?:\.|$)/i.test(part));
 }
-export async function packageExe(launcher, files) {
+export async function packageExe(launcher, files, {firstLaunch = false} = {}) {
   const parts = [launcher], entries = [];
   const paths = new Set();
   let payloadBytes = 0;
@@ -35,7 +35,7 @@ export async function packageExe(launcher, files) {
     }
     const entry = { path, size: blob.size, chunks };
     let packed = blob;
-    if (path === "game/GuestRuntime.dll") {
+    if (path === "game/GuestRuntime.dll" || (firstLaunch && path.startsWith("game/compiler/") && blob.size >= 1024 * 1024)) {
       // Translated x64 code repeats instruction sequences across methods.
       // Store it compressed to keep the single-file download comfortably
       // below the Windows PE file-size limit.
@@ -51,7 +51,13 @@ export async function packageExe(launcher, files) {
   for (const path of ["game/windowsplayer.exe","server/bunker-server.exe","data/import-master.bin.e"]) {
     if (!paths.has(path)) throw new Error("Missing portable player member " + path);
   }
-  const format = entries.some(entry => entry.compression) ? 2 : 1;
+  if (firstLaunch) {
+    if (paths.has("game/guestruntime.dll")) throw new Error("Unexpected precompiled runtime");
+    for (const name of ["node.exe","native/first-launch.mjs","tools/lift.exe","tools/poll.exe","tools/coff.exe","tools/ld.exe"]) {
+      if (!paths.has("game/compiler/" + name)) throw new Error("Missing first-launch compiler member " + name);
+    }
+  }
+  const format = firstLaunch ? 3 : entries.some(entry => entry.compression) ? 2 : 1;
   const manifest = encoder.encode(JSON.stringify({ format, files: entries }));
   if (manifest.length>32*1024*1024 || !Number.isSafeInteger(payloadBytes)) throw new Error("Player package exceeds the installer's limits");
   const footer = new Uint8Array(28);

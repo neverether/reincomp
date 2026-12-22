@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -15,6 +17,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -61,8 +65,53 @@ func immutableMember(name string) bool {
 }
 
 type installation struct {
-	root  string
-	close func()
+	root   string
+	close  func()
+	staged bool
+}
+
+type installWindow func() (update func(string, int), close func())
+
+var openInstallWindow installWindow
+
+// The helper reports progress per phase. Keep its diagnostics for the
+// existing error dialog and accept older helpers that don't report progress.
+func runAssetConversion(cmd *exec.Cmd, update func(string, int)) error {
+	cmd.Env = append(cmd.Environ(), "REINCOMP_INSTALL_PROGRESS=1")
+	var stderr, output bytes.Buffer
+	cmd.Stderr = &stderr
+	lines, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	scanner := bufio.NewScanner(lines)
+	for scanner.Scan() {
+		line := scanner.Text()
+		phase, number, _ := strings.Cut(line, " ")
+		value, err := strconv.Atoi(number)
+		if err != nil || value < 0 || value > 100 {
+			fmt.Fprintln(&output, line)
+			continue
+		}
+		switch phase {
+		case "extract":
+			update("Extracting Android assets", 40+value*20/100)
+		case "convert":
+			update("Converting assets for Windows", 60+value*28/100)
+		default:
+			fmt.Fprintln(&output, line)
+		}
+	}
+	if scanner.Err() != nil {
+		lines.Close()
+	}
+	if err := errors.Join(scanner.Err(), cmd.Wait()); err != nil {
+		return fmt.Errorf("preparing the APK assets: %w\n%s%s", err, output.String(), stderr.String())
+	}
+	return nil
 }
 
 // packageFooter reads the package footer at the end of f. found is false for a
@@ -137,7 +186,11 @@ func splitPackage(exe string, f *os.File, start, size int64) error {
 // (one-file builds) or from the data file beside it (two-file builds: the same
 // bytes, cut where the executable ends). Saves and settings never appear in
 // the package manifest.
-func playerInstallation(exe string) (installation, error) {
+func playerInstallation(exe string, open installWindow) (installation, error) {
+	return installPlayer(exe, open, "")
+}
+
+func installPlayer(exe string, open installWindow, mode string) (installation, error) {
 	outer := filepath.Dir(exe)
 	f, err := os.Open(exe)
 	if err != nil {
@@ -165,7 +218,7 @@ func playerInstallation(exe string) (installation, error) {
 		data, openErr := os.Open(name)
 		if errors.Is(openErr, fs.ErrNotExist) {
 			if _, e := os.Stat(filepath.Join(outer, "game")); e == nil || runtime.GOOS != "windows" {
-				return installation{outer, func() {}}, nil
+				return installation{outer, func() {}, false}, nil
 			}
 			return installation{}, fmt.Errorf("%s is missing.\n\nThis build is two files. Put %s in the same folder as %s:\n%s",
 				filepath.Base(name), filepath.Base(name), filepath.Base(exe), outer)
@@ -198,24 +251,33 @@ func playerInstallation(exe string) (installation, error) {
 	if err = json.Unmarshal(raw, &manifest); err != nil {
 		return installation{}, err
 	}
-	if manifest.Format != 1 && manifest.Format != 2 {
+	localCompile := manifest.Format == 3
+	if manifest.Format != 1 && manifest.Format != 2 && !localCompile {
 		return installation{}, errors.New("unsupported Windows player package version")
 	}
 	var total uint64
+	var unpacked int64
 	seen := make(map[string]bool)
 	for _, part := range manifest.Files {
 		key := strings.ToLower(part.Path)
 		_, pathErr := filepath.Localize(part.Path)
-		validEncoding := part.Compression == "" && part.StoredSize == 0 || manifest.Format == 2 && part.Compression == "gzip" && part.StoredSize > 0
+		validEncoding := part.Compression == "" && part.StoredSize == 0 || manifest.Format >= 2 && part.Compression == "gzip" && part.StoredSize > 0
 		if pathErr != nil || !immutableMember(part.Path) || seen[key] || !validEncoding || part.Size < 0 || uint64(part.diskSize()) > body-total ||
 			uint64(len(part.Chunks)) != (uint64(part.Size)+packageChunk-1)/packageChunk {
 			return installation{}, fmt.Errorf("invalid player package member %q", part.Path)
 		}
 		seen[key] = true
 		total += uint64(part.diskSize())
+		unpacked += part.Size
 	}
 	if total != body || !seen["game/windowsplayer.exe"] || !seen["server/bunker-server.exe"] || !seen["data/import-master.bin.e"] {
 		return installation{}, errors.New("incomplete Windows player package")
+	}
+	staged := localCompile && seen["game/compiler/native/profile-global.json"]
+	if localCompile {
+		if err = checkCompilerMembers(seen); err != nil {
+			return installation{}, err
+		}
 	}
 	fingerprint := fmt.Sprintf("%x", sha256.Sum256(raw))
 	install := filepath.Join(outer, playerDirectory)
@@ -259,11 +321,45 @@ func playerInstallation(exe string) (installation, error) {
 		}
 	}
 	cleanUpdateStages(outer)
-	if existing, err := root.ReadFile(".package"); err == nil && string(existing) == fingerprint {
-		keep = true
-		split()
-		return installation{install, release}, nil
+	if existing, err := root.ReadFile(".package"); err == nil {
+		expected := fingerprint
+		if localCompile {
+			size, e := runtimeSize(root)
+			err = e
+			expected += fmt.Sprintf(" %d", size)
+		}
+		if staged && string(existing) == expected+" all" {
+			staged = false
+			expected += " all"
+		}
+		if err == nil && string(existing) == expected {
+			keep = true
+			split()
+			return installation{install, release, staged}, nil
+		}
 	}
+	canStage := staged
+	staged, err = selectCompilation(canStage, open != nil, mode)
+	if err != nil {
+		return installation{}, err
+	}
+	update := func(string, int) {}
+	if open != nil {
+		show, closeWindow := open()
+		defer closeWindow()
+		lastText, lastPercent := "", -1
+		update = func(text string, percent int) {
+			if percent >= lastPercent && (text != lastText || percent != lastPercent) {
+				show(text, percent)
+				lastText, lastPercent = text, percent
+			}
+		}
+	}
+	prepareProgress := update
+	if localCompile {
+		prepareProgress = func(text string, percent int) { update(text, percent/10) }
+	}
+	prepareProgress("Preparing game files", 0)
 	// A launcher that was closed mid-install leaves its staging folder. This
 	// launcher holds the lock, so every staging folder here is abandoned.
 	if items, listErr := os.ReadDir(install); listErr == nil {
@@ -286,6 +382,7 @@ func playerInstallation(exe string) (installation, error) {
 	defer stage.Close()
 	source := io.NewSectionReader(f, end-n-int64(body), int64(body))
 	buffer := make([]byte, packageChunk)
+	var written int64
 	for _, part := range manifest.Files {
 		name, _ := filepath.Localize(part.Path)
 		if err = stage.MkdirAll(filepath.Dir(name), 0755); err != nil {
@@ -322,6 +419,8 @@ func playerInstallation(exe string) (installation, error) {
 				break
 			}
 			left -= int64(len(chunk))
+			written += int64(len(chunk))
+			prepareProgress("Verifying and unpacking game files", int(40*written/unpacked))
 		}
 		if compressed != nil {
 			if err == nil {
@@ -338,21 +437,33 @@ func playerInstallation(exe string) (installation, error) {
 		}
 	}
 	if seen["game/package_assets.py"] {
+		prepareProgress("Checking the APK and master data", 40)
 		if err := checkOriginals(filepath.Join(incoming, "data", "game-sound.apk"), filepath.Join(incoming, "data", "original-master.bin.e")); err != nil {
 			return installation{}, err
 		}
 		// Browser builds carry the player's original assets once. Convert them
 		// in the verified staging directory before publishing this generation.
-		convert := exec.Command(filepath.Join(incoming, "pods", "python", "python.exe"), "-I", "-B", "-X", "utf8",
-			filepath.Join(incoming, "game", "package_assets.py"), filepath.Join(incoming, "data", "game-sound.apk"), incoming,
-			filepath.Join(incoming, "data", "storage", "files", "il2cpp", "Metadata", "global-metadata.dat"))
-		if gameRegion == "jp" {
-			convert.Args = append(convert.Args, "--jp")
+		convert := func(ctx context.Context, report func(string, int)) error {
+			cmd := exec.CommandContext(ctx, filepath.Join(incoming, "pods", "python", "python.exe"), "-I", "-B", "-X", "utf8",
+				filepath.Join(incoming, "game", "package_assets.py"), filepath.Join(incoming, "data", "game-sound.apk"), incoming,
+				filepath.Join(incoming, "data", "storage", "files", "il2cpp", "Metadata", "global-metadata.dat"))
+			if gameRegion == "jp" {
+				cmd.Args = append(cmd.Args, "--jp")
+			}
+			hideHelperWindow(cmd)
+			return runAssetConversion(cmd, report)
 		}
-		hideHelperWindow(convert)
-		if out, e := convert.CombinedOutput(); e != nil {
-			return installation{}, fmt.Errorf("preparing the APK assets: %w\n%s", e, out)
+		if localCompile {
+			err = prepareTogether(convert, func(ctx context.Context, report func(string, int)) error {
+				return compileRuntime(ctx, root, incoming, staged, report)
+			}, update)
+		} else {
+			err = convert(context.Background(), prepareProgress)
 		}
+		if err != nil {
+			return installation{}, err
+		}
+		prepareProgress("Checking converted files", 88)
 		for _, dir := range []string{"game/WindowsPlayer_Data", "data/apk-assets", "data/native", "data/storage/files/il2cpp"} {
 			err = fs.WalkDir(os.DirFS(incoming), dir, func(name string, entry fs.DirEntry, e error) error {
 				if e != nil {
@@ -376,10 +487,46 @@ func playerInstallation(exe string) (installation, error) {
 			}
 		}
 	}
+	if localCompile {
+		update("Checking the compiled runtime", 88)
+		size, err := runtimeSize(stage)
+		if err != nil {
+			return installation{}, err
+		}
+		fingerprint += fmt.Sprintf(" %d", size)
+		if canStage && !staged {
+			fingerprint += " all"
+		}
+		// Deferred modules are built by the same verified compiler during play.
+		manifest.Files = slices.DeleteFunc(manifest.Files, func(part playerFile) bool {
+			return !staged && strings.HasPrefix(part.Path, "game/compiler/")
+		})
+		manifest.Files = append(manifest.Files, playerFile{Path: runtimePath})
+	}
 	if err = root.Remove(".package"); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return installation{}, err
 	}
-	for _, part := range manifest.Files {
+	// Fresh installs can publish the two large, verified asset trees in
+	// two renames. Merge file by file if a prior install is present or the
+	// filesystem doesn't support moving the directory.
+	update("Installing game files", 89)
+	if seen["game/package_assets.py"] {
+		for _, dir := range []string{"game/WindowsPlayer_Data", "data/apk-assets"} {
+			name := filepath.FromSlash(dir)
+			if _, e := root.Lstat(name); errors.Is(e, fs.ErrNotExist) {
+				if err = root.MkdirAll(filepath.Dir(name), 0755); err != nil {
+					return installation{}, err
+				}
+				if root.Rename(filepath.Join(filepath.Base(incoming), name), name) == nil {
+					manifest.Files = slices.DeleteFunc(manifest.Files, func(part playerFile) bool {
+						return strings.HasPrefix(part.Path, dir+"/")
+					})
+				}
+			}
+		}
+	}
+	for i, part := range manifest.Files {
+		update("Installing game files", 89+7*i/len(manifest.Files))
 		name, _ := filepath.Localize(part.Path)
 		if err = root.MkdirAll(filepath.Dir(name), 0755); err != nil {
 			return installation{}, err
@@ -395,6 +542,8 @@ func playerInstallation(exe string) (installation, error) {
 		return installation{}, err
 	}
 	keep = true
+	update("Finishing setup", 96)
 	split()
-	return installation{install, release}, nil
+	update("Game files ready", 100)
+	return installation{install, release, staged}, nil
 }

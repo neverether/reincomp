@@ -86,6 +86,27 @@ try {
   const cache = await shardCache(root, kit, plan, native);
   assert.equal((await cache.get("unity-00000")).targets, "defined 70000548\n");
   assert.deepEqual(fs.readdirSync(root), [keys.current]);
+
+  // The first-launch cache must recover interrupted or damaged pairs.
+  const local = await shardCache(path.join(tmp, "local"), kit, plan, native, () => {}, true);
+  const key = "unity-00001", targets = "defined 70000548\n";
+  async function commit() {
+    const partial = path.join(tmp, "pending.o");
+    fs.writeFileSync(partial, "compiled");
+    return local.put(key, partial, targets);
+  }
+  const {object} = await commit();
+  assert.deepEqual(await local.get(key, true), {object, targets});
+  fs.writeFileSync(object, "corrupted");
+  assert.equal(await local.get(key, true), undefined);
+  await commit();
+  fs.appendFileSync(path.join(local.dir, key + ".targets"), "extern 1\n");
+  assert.equal(await local.get(key, true), undefined);
+  await commit();
+  fs.unlinkSync(object);
+  assert.equal(await local.get(key, true), undefined);
+  await commit();
+  assert.deepEqual(await local.get(key, true), {object, targets});
 } finally {
   fs.rmSync(tmp, {recursive:true, force:true});
 }

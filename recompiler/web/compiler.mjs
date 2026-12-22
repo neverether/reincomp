@@ -82,8 +82,31 @@ async function preparedPlayer({apk,master,manifestHash,log}) {
   return packagePlayer({apk,master,patchedMaster,metadata,runtime,runtimeInfo,read,log});
 }
 
-export async function compileWindows({apk,master,log=()=>{},progress,workers,preparedRuntime}) {
+// With a first-launch kit, the site only prepares the inputs and packages
+// the offline compiler. The downloaded launcher owns the entire translation.
+export async function firstLaunchPlayer({apk,master,log,kit,patch=patchMaster}) {
+  const plan=JSON.parse(await (await checked("game-plan.json",kit.files["game-plan.json"])).text());
+  if((kit.region??"global")!==(plan.region??"global"))throw Error("The Windows kit and game plan target different regions.");
+  await verifyOriginalInputs(apk,master,plan);
+  const read=await openApk(apk), metadata=await patchedMember(read,plan.metadata);
+  log("Applying Bunker’s master data patch…");
+  const patchedMaster=await patch(master,plan.region);
+  log("Packing the offline compiler. The EXE will compile the game on first launch.");
+  const {parts,members}=kit.firstLaunchCompiler;
+  const chunks=[];
+  for(const name of parts)chunks.push(await checked(name,kit.files[name]));
+  const compiler=await openApk(new Blob(chunks));
+  return packagePlayer({apk,master,patchedMaster,metadata,read,log,compiler,members});
+}
+
+export async function compileWindows({apk,master,log=()=>{},progress,workers,preparedRuntime,firstLaunch=false}) {
   if(preparedRuntime!==undefined)return preparedPlayer({apk,master,manifestHash:preparedRuntime,log});
+  const kit=await (await get("kit.json")).json();
+  if(firstLaunch===true){
+    if(!kit.firstLaunchCompiler)throw Error("The selected kit has no offline compiler.");
+    return firstLaunchPlayer({apk,master,log,kit});
+  }
+  if(kit.firstLaunchCompiler)throw Error("The prepared Windows runtime is missing from this site.");
   const plan=await (await get("game-plan.json")).json();
   const recipe=await (await get("link/runtime-link.json")).json();
   if((recipe.region??"global")!==(plan.region??"global"))throw Error("The linker and game plan target different regions.");
@@ -116,7 +139,7 @@ export async function compileWindows({apk,master,log=()=>{},progress,workers,pre
   }finally{await linked.remove()}
 }
 
-export async function packagePlayer({apk,master,patchedMaster,metadata,runtime,runtimeInfo,read,log}) {
+export async function packagePlayer({apk,master,patchedMaster,metadata,runtime,runtimeInfo,read,log,compiler,members:compilerFiles}) {
     const player=await (await get("player.json")).json();
     const {bunkerVersion}=await (await get("kit.json")).json();
     if(!/^\d+\.\d+\.\d+$/.test(bunkerVersion))throw Error("Invalid Windows kit version");
@@ -130,7 +153,11 @@ export async function packagePlayer({apk,master,patchedMaster,metadata,runtime,r
         if(path==="game/WindowsPlayer.exe")blob=await brand(blob,player.icons.player,read);
         yield {path,blob};
       }
-      yield {path:"game/GuestRuntime.dll",blob:runtime,prepared:runtimeInfo};
+      if(compiler){
+        for(const path of compilerFiles)yield {path,blob:await compiler(path)};
+      }else{
+        yield {path:"game/GuestRuntime.dll",blob:runtime,prepared:runtimeInfo};
+      }
       yield {path:"game/windows-version.txt",blob:new Blob([bunkerVersion+"\n"])};
       yield {path:"data/original-master.bin.e",blob:master};
       yield {path:"data/import-master.bin.e",blob:patchedMaster};
@@ -145,5 +172,5 @@ export async function packagePlayer({apk,master,patchedMaster,metadata,runtime,r
       if(!noticePack.size||noticePack.size!==notices.size)throw Error("Incomplete Bunker notice pack");
       yield {path:"game/notices.zip",blob:noticePack};
     }
-    return await packageExe(launcher,members());
+    return await packageExe(launcher,members(),{firstLaunch:!!compiler});
 }

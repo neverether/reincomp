@@ -37,16 +37,23 @@ def main():
     parser.add_argument('--development', action='store_true',
                         help='report a new output digest for local source changes instead of reproducing a published EXE')
     add_compiler_options(parser)
+    parser.add_argument('--first-launch-tools', type=Path, metavar='DIR',
+                        help='pack Windows x64 tools and Node to compile locally on first launch')
     parser.add_argument('--shards', type=Path, help='persistent native object cache keyed by the kit, APK and tools')
     a = parser.parse_args()
     if os.name != 'nt' or sys.maxsize <= 2**32 or sys.version_info < (3,12):
         parser.error('Use 64-bit Windows Python 3.12 or newer')
     if not 1 <= a.jobs <= 64:
         parser.error('--jobs must be between 1 and 64')
-    a.native = compiler(parser, a)
-    if a.native:
+    if a.first_launch_tools:
+        if a.native or a.browser or a.check or a.shards:
+            parser.error('--first-launch-tools cannot be combined with build-time compilation options')
+        a.development = True
+    else:
+        a.native = compiler(parser, a)
+    if a.native or a.first_launch_tools:
         a.edge = None
-    for name in ('apk','master','unity_player','llvm','cxx','go','node','edge','unity_symbols','native'):
+    for name in ('apk','master','unity_player','llvm','cxx','go','node','edge','unity_symbols','native','first_launch_tools'):
         value = getattr(a,name)
         if value:
             if not value.exists():
@@ -84,7 +91,9 @@ def main():
         expected = lock.get('jp', {}).get('portable', {}).get('sha256', 'new')
     if a.development:
         expected = 'new'
-    if a.native:
+    if a.first_launch_tools:
+        run(a.node,HERE/'portable_first_launch.mjs',windows,a.apk,a.master,target)
+    elif a.native:
         run(a.node,HERE/'portable_native.mjs',site,a.apk,a.master,target,a.native,a.jobs,expected,
             '--work',work/'native','--check',a.check, *(['--shards', a.shards.resolve()] if a.shards else []))
     else:

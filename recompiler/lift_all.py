@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / 'tools'))
 from lift_new_traces import load_image  # noqa: E402
 
 
-def main():
+def main(argv=None, *, schedule=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--lib', type=Path, required=True)
     ap.add_argument('--bias', type=lambda s: int(s, 0), required=True)
@@ -44,7 +44,7 @@ def main():
     ap.add_argument('--out', type=Path, required=True)
     ap.add_argument('--shard-size', type=int, default=128)
     ap.add_argument('--jobs', type=int, default=8)
-    a = ap.parse_args()
+    a = ap.parse_args(argv)
     a.out.mkdir(parents=True, exist_ok=True)
     # Both host targets reuse numbered shard names. Hold the lock until the
     # completed manifest is published. Closing it also releases it after a crash.
@@ -65,12 +65,12 @@ def main():
         if a.scratch:
             a.scratch.mkdir(parents=True,exist_ok=True)
             with TemporaryDirectory(dir=a.scratch,prefix='lift-') as scratch:
-                build(a,Path(scratch))
+                build(a,Path(scratch), schedule=schedule)
         else:
-            build(a,a.out)
+            build(a,a.out, schedule=schedule)
 
 
-def build(a,scratch):
+def build(a,scratch, *, schedule=None):
     linux = 'linux' in a.target.split('-')
     # Linux has no cheap thread-local in a library Unity loads with dlopen, so
     # its poll sites and direct guest calls reach the running ExecutionContext
@@ -247,6 +247,13 @@ def build(a,scratch):
         for i in range(0, len(pending), a.shard_size):
             jobs.append((index, pending[i:i + a.shard_size], heads_file, trace_heads))
             index += 1
+        if schedule is not None:
+            # Offline players have a closed list of validated heads. Let the
+            # caller pack entries using the complete list of trace boundaries.
+            if not a.entry_only:
+                raise ValueError('A custom schedule requires a closed entry list')
+            schedule(lift, jobs)
+            return
         wanted = set()
         with concurrent.futures.ThreadPoolExecutor(a.jobs) as pool:
             for count, (shard, summary) in enumerate(pool.map(lift, jobs), 1):

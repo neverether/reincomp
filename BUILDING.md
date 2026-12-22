@@ -31,6 +31,128 @@ translates the APK. Compiling the ARM64 game
 from scratch can take hours. The faster public web builder uses its released
 precompiled game runtime.
 
+### Compile the game on first launch
+
+For a local Windows download that builds its own `GuestRuntime.dll`, add
+`--first-launch-tools "D:\native-tools" --node "D:\node\node.exe"` to the
+portable command above. Use the [Windows x64 tools](#without-a-browser)
+including `ld.exe`, `tools.json` and the generated `licenses` directory.
+Use a Windows x64 Node.js distribution with its adjacent `LICENSE` file
+(tested with 22.14.0). This creates a development build with its own digest.
+
+The published builder uses its matching prepared runtime by default.
+First-launch compilation is an explicit alternative for a separate site.
+For a local Global build, give Bunker's `web/build_site.py` the generated
+`work/site/windows` directory with `--windows-kit` and select
+`--windows-first-launch`. The Japanese equivalent is
+`--windows-jp-first-launch`. These switches are mutually exclusive with
+the corresponding prepared runtime options. A runtime download error stops
+the build. The site checks the original files, patches the master and
+metadata, and packages the EXE and PAK.
+
+On the player's PC the EXE verifies the package and original files, then
+converts assets while its bundled tools translate Unity and IL2CPP and link
+the DLL. Setup waits for both operations and cancels the other on failure.
+The progress window tracks both. Compatible Global kits offer background
+or full compilation on first launch. For a silent install use
+`-prepare -compile background` (the default) or `-prepare -compile all`.
+Full compilation skips the background driver on future launches.
+The build log is `.bunker-player/compiler.log`.
+The cache under `.bunker-player/.shards` lets a later run resume interrupted
+work. The launcher only marks setup complete after the DLL passes validation.
+
+The compiler shares up to 12 native workers across both libraries. The
+staged Global startup build can use up to 13, limited by available logical
+processors and free memory. It schedules four costly jobs early and uses
+one of those slots to prepare player methods during the last quarter of the
+queue. The extra startup worker does not carry over into gameplay.
+New Windows tool bundles include `staged-loader.o`. For the matching Global
+3.7.1 APK and trace lists the offline package builds a startup DLL covering
+the title, the first burst of prologue calls and callbacks that can run
+early during login. The launcher keeps the
+compiler installed. It starts low-priority workers alongside the player
+and stops them when the launcher exits. After the splash and prologue code,
+the compiler queues two groups for a restored save, one for the title
+and one for loading the Cage. Next come alternate saved-game paths in
+first-use order, the first battle, rewards and additional chapter transitions.
+Closing the game early can leave some of that work for the next launch. A missing
+module requested during play gets priority and can delay the calling thread.
+Completed DLLs live in `game/compiled-<generation>`. See
+`background-compiler.log` and `game/module-times.log` for timing and waits.
+
+The startup profile is a schedule indexed by the original sorted trace lists.
+Regenerate it with `python recompiler/native/make-profile.py <kit> <entries.csv> <extra.csv> ...`
+using the local first-visit trace followed by supplementary traces. Each
+extra CSV uses a hexadecimal `pc` column and an optional `stage` column.
+The default stage is `shutdown`. Record first calls after requesting a
+normal close at the title, in the prologue and after loading a save.
+The startup DLL includes the complete jobs containing those addresses and
+any new `login` calls observed on a fresh account, so finalizers can run
+while other modules are still pending. The generator includes the two
+Unity physics timing calls made by `FollowFrameTime` above 30 FPS. The
+standard 30 FPS trace does not exercise those calls.
+
+For a restored save that bypasses the prologue, record additional deferred
+calls before the title tap as `savedTitle`. Use `savedCage` for loading
+and the first dialogue in the Cage. Exclude the normal splash and prologue
+groups. Each job belongs to its
+earliest group, with startup taking precedence over both saved-game groups.
+The compiler keeps each entry's original
+optimization level. It splits the large Global initializer at 33 additional
+trace boundaries and resolves calls across DLLs through shared slots. Test
+the partition and the Windows object layout with
+`node --test recompiler/native/tests/staged.mjs`.
+
+Other APKs and older bundles use the complete build. It schedules
+long-running Global groups early and keeps the original link
+order, optimization levels and trace boundaries. A few large IL2CPP groups
+use two parallel lifts and a single optimization pass over the rejoined group.
+The worker checks each such object against the original Windows build and
+retries the original compilation path if it differs. The Unity trace that
+requires textual IR editing keeps its separate path.
+
+### Experimental offline Linux Global build
+
+Build the Linux x86-64 launcher from this tree. On the Ubuntu 24.04 build
+host, use a matching unpacked runtime and its original CMake assembly tree.
+The kit builder checks the two game libraries and copies only host code,
+compiler tools and recipes. The optional local tar needs `game.apk`,
+`global-metadata.dat`, `original-master.bin.e`, `20240404193219.bin.e`
+and `notices.zip` from the Global installation.
+
+```sh
+python3 build/linux_player/make_first_launch.py --runtime <prepared-runtime> \
+  --assembly <assembly-global> --lib <original-libil2cpp.so> \
+  --toolchain <linux-tools> --launcher <linux-launcher> --out <new-kit> \
+  --package-inputs <game-inputs> --archive <new-local.tar>
+```
+
+Extract into a writable Linux filesystem and run `./Play.sh`. For an
+unattended first install use `--prepare-only --compile background` or
+`--prepare-only --compile all` and supply the usual resource archive or
+`--assets` directory. The kit includes LLVM 18 and binutils. Linking uses
+the system x86-64 runtime libraries for C, C++, libatomic, OpenSSL 3,
+OpenGL and X11. Test on Ubuntu 24.04 with a local resource library.
+
+The Linux background build combines the shared Global profile with
+`build/linux_player/linux-startup.json`, a sorted list of additional guest
+addresses observed on Linux through title, restored Cage dialogue and
+exit. It packs the profiled entries into startup jobs. It also includes
+the rest of modules 301 and 842 because the path through save restoration
+can vary between runs. Every original trace boundary remains available,
+with the same 33 extra initializer boundaries as the Windows fallback.
+The linker generates the corresponding sorted trace table. Cold jobs
+exclude startup entries and retain the 512-slot module mapping. Startup
+and full builds use separate caches.
+
+Both modes retain the release compiler flags, polling and spring group.
+Full mode uses the original 64-entry jobs and release trace table. During
+play, one low-priority worker handles speculative compilation. A second
+worker helps prefetch the three early save modules and handle any requests
+blocking the game. The launcher stops their process group on exit. Look under
+`.reincomp` for the compiler logs, versioned cache and installed player.
+This opt-in build does not change the web builder or its runtime selection.
+
 ### WebView2 for Windows
 
 Windows builds include Microsoft's signed Evergreen Bootstrapper in

@@ -1,6 +1,9 @@
 // LLVM18 opt-in State escape barriers at trace entries and cycle-cut blocks.
 #include <llvm/ADT/SmallPtrSet.h>
 #include <llvm/ADT/SmallVector.h>
+#ifdef REINCOMP_WORKER
+#include <llvm/Bitcode/BitcodeWriter.h>
+#endif
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/IRBuilder.h>
 #include <llvm/IR/InlineAsm.h>
@@ -560,6 +563,14 @@ int main(int argc, char **argv) {
   std::error_code error;
   llvm::raw_fd_ostream output(output_path, error);
   if (error) { llvm::errs() << error.message() << '\n'; return 1; }
-  module->print(output, nullptr);
+#ifdef REINCOMP_WORKER
+  if (llvm::StringRef(output_path).ends_with(".bc"))
+    llvm::WriteBitcodeToFile(*module, output);
+  else
+#endif
+    module->print(output, nullptr);
+  output.close();
+  if (output.has_error()) return 1;
   llvm::outs() << "Cooperative polls: " << traces << " trace entries, " << cycle_blocks << " cycle-cut blocks\n";
+  return 0;
 }

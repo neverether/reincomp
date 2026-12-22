@@ -1,5 +1,6 @@
 """Prepare the desktop player's assets from the supplied game APK."""
 from pathlib import Path, PurePosixPath
+import os
 import shutil
 import sys
 from zipfile import ZipFile
@@ -18,15 +19,78 @@ def copy_asset(source, destination):
     return destination
 
 
-def stage(apk, folder, metadata, *, linux=False, japanese=False):
+def convert_asset(raw, platform, data, japanese):
+    if raw[8:12] != b'\0\0\0\x15' or raw[20:31] != b'2019.4.29f1':
+        return raw
+    asset = UnityPy.load(raw).file
+    changed = False
+    for obj in asset.objects.values():
+        if obj.type.name in ('Texture2D', 'Cubemap'):
+            if convert_texture(obj.read()):
+                changed = True
+        elif obj.type.name == 'Shader':
+            shader = obj.read()
+            if shader.platforms == [9] and shader.m_ParsedForm.m_Name != 'Hidden/VideoDecodeAndroid':
+                convert_shader(shader)
+                changed = True
+        elif obj.type.name == 'BuildSettings':
+            tree = obj.read_typetree()
+            tree['m_GraphicsAPIs'] = [17]
+            obj.save_typetree(tree)
+            changed = True
+        elif obj.type.name == 'PlayerSettings':
+            tree = obj.read_typetree()
+            tree.update(resizableWindow=True, allowFullscreenSwitch=True, productName='Nier Reincarnation',
+                        defaultScreenWidth=1600, defaultScreenHeight=900, androidUseSwappy=False)
+            if japanese:
+                # Unity keys PlayerPrefs by company and product, outside the
+                # install. Keep the window title, but never inherit Global
+                # language, login or tutorial settings. The native player
+                # reads app.info before the serialized settings are loaded.
+                tree['companyName'] += ' (JP)'
+                (data/'app.info').write_text(
+                    tree['companyName'] + '\n' + tree['productName'], encoding='utf-8', newline='\n')
+            obj.save_typetree(tree)
+            changed = True
+    if changed:
+        asset._m_target_platform = platform
+        return asset.save()
+    # Preserve the object layout of platform-independent levels and prefabs.
+    if raw[31:36] == b'\0\x0d\0\0\0':
+        return raw[:32] + platform.to_bytes(4, 'little') + raw[36:]
+    return raw
+
+
+def with_progress(items, phase, progress):
+    last = -1
+    for i, item in enumerate(items):
+        if progress:
+            percent = i * 100 // len(items)
+            if percent != last:
+                progress(phase, percent)
+                last = percent
+        yield item
+    if progress:
+        progress(phase, 100)
+
+
+def stage(apk, folder, metadata, *, linux=False, japanese=False, progress=None):
+    root = folder.resolve()
+    directories = set()
+
+    def ensure_directory(path):
+        if path not in directories:
+            path.mkdir(parents=True, exist_ok=True)
+            directories.add(path)
+
     data = folder/'Reincarnation_Data' if linux else folder/'game/WindowsPlayer_Data'
     platform = 24 if linux else 19
     assets = folder/'data/apk-assets'
     native = data/'Native' if linux else folder/'data/native'
     for target in (data, assets, native):
-        target.mkdir(parents=True, exist_ok=True)
+        ensure_directory(target)
     with ZipFile(apk) as z:
-        for entry in z.infolist():
+        for entry in with_progress(z.infolist(), 'extract', progress):
             if entry.is_dir():
                 continue
             path = PurePosixPath(entry.filename)
@@ -40,18 +104,17 @@ def stage(apk, folder, metadata, *, linux=False, japanese=False):
                 target = native/path.name
             else:
                 continue
-            if not target.resolve().is_relative_to(folder.resolve()):
+            if not target.resolve().is_relative_to(root):
                 raise ValueError(f'Invalid asset path {path}')
-            target.parent.mkdir(parents=True, exist_ok=True)
+            ensure_directory(target.parent)
             with z.open(entry) as source, target.open('wb') as out:
                 shutil.copyfileobj(source, out)
     # Android's serialized data can be split into numbered pieces.
     android = assets/'bin/Data'
-    for file in android.rglob('*'):
-        if not file.is_file():
-            continue
+    files = [file for file in android.rglob('*') if file.is_file()]
+    for file in with_progress(files, 'convert', progress):
         dest = data/file.relative_to(android)
-        dest.parent.mkdir(parents=True, exist_ok=True)
+        ensure_directory(dest.parent)
         if file.suffix.startswith('.split') and file.suffix[6:].isdigit():
             if file.suffix != '.split0':
                 continue
@@ -60,55 +123,11 @@ def stage(apk, folder, metadata, *, linux=False, japanese=False):
             pieces = sorted(file.parent.glob(base.name+'.split*'), key=lambda p:int(p.suffix[6:]))
             if [p.suffix for p in pieces] != [f'.split{i}' for i in range(len(pieces))]:
                 raise ValueError(f'Incomplete split file {base.name}')
-            with dest.open('wb') as out:
-                for part in pieces:
-                    with part.open('rb') as stream:
-                        shutil.copyfileobj(stream,out)
+            raw = b''.join(piece.read_bytes() for piece in pieces)
         else:
-            copy_asset(file, dest)
-        with dest.open('rb') as f:
-            header = f.read(48)
-        if header[8:12] != b'\0\0\0\x15' or header[20:31] != b'2019.4.29f1':
-            continue
-        asset = UnityPy.load(dest.read_bytes()).file
-        changed = False
-        for obj in asset.objects.values():
-            if obj.type.name in ('Texture2D', 'Cubemap'):
-                if convert_texture(obj.read()):
-                    changed = True
-            elif obj.type.name == 'Shader':
-                shader = obj.read()
-                if shader.platforms == [9] and shader.m_ParsedForm.m_Name != 'Hidden/VideoDecodeAndroid':
-                    convert_shader(shader)
-                    changed = True
-            elif obj.type.name == 'BuildSettings':
-                tree = obj.read_typetree()
-                tree['m_GraphicsAPIs'] = [17]
-                obj.save_typetree(tree)
-                changed = True
-            elif obj.type.name == 'PlayerSettings':
-                tree = obj.read_typetree()
-                tree.update(resizableWindow=True, allowFullscreenSwitch=True, productName='Nier Reincarnation',
-                            defaultScreenWidth=1600, defaultScreenHeight=900, androidUseSwappy=False)
-                if japanese:
-                    # Unity keys PlayerPrefs by company and product, outside the
-                    # install. Keep the window title, but never inherit Global
-                    # language, login or tutorial settings. The native player
-                    # reads app.info before the serialized settings are loaded.
-                    tree['companyName'] += ' (JP)'
-                    (data/'app.info').write_text(
-                        tree['companyName'] + '\n' + tree['productName'], encoding='utf-8', newline='\n')
-                obj.save_typetree(tree)
-                changed = True
-        if changed:
-            asset._m_target_platform = platform
-            dest.write_bytes(asset.save())
-        elif header[31:36] == b'\0\x0d\0\0\0':
-            # Unity rejects even platform-independent levels and prefabs when
-            # their SerializedFile header still declares the Android target.
-            with dest.open('r+b') as stream:
-                stream.seek(32)
-                stream.write(platform.to_bytes(4, 'little'))
+            raw = file.read_bytes()
+        # Keep the APK copy intact and write the desktop file only once.
+        dest.write_bytes(convert_asset(raw, platform, data, japanese))
     (data/'Managed/Metadata/global-metadata.dat').write_bytes(metadata)
     if linux:
         return
@@ -137,4 +156,9 @@ def stage(apk, folder, metadata, *, linux=False, japanese=False):
 if __name__ == '__main__':
     if len(sys.argv) < 4 or sys.argv[4:] not in ([], ['--jp']):
         sys.exit('Usage: package_assets.py APK FOLDER METADATA [--jp]')
-    stage(Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]).read_bytes(), japanese=sys.argv[4:] == ['--jp'])
+
+    def report(phase, percent):
+        print(phase, percent, flush=True)
+
+    stage(Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]).read_bytes(), japanese=sys.argv[4:] == ['--jp'],
+          progress=report if os.environ.get('REINCOMP_INSTALL_PROGRESS') == '1' else None)

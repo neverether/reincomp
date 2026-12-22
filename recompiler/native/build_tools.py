@@ -43,7 +43,7 @@ RECOMPILER = HERE.parent
 sys.path[:0] = [str(RECOMPILER / 'windows'), str(RECOMPILER / 'web'), str(HERE)]
 from build_toolchain import GFLAGS, GLOG, REMILL, fetch, run
 import prepare_lifter
-from prepare_lift import prepare as prepare_native_lift
+from prepare_lift import prepare as prepare_native_lift, prepare_worker
 
 WINDOWS = os.name == 'nt'
 EXE = '.exe' if WINDOWS else ''
@@ -221,6 +221,20 @@ def build_cross(a, out, work):
     sources, includes = lifter_tree(work, a.remill)
     objects = work / 'objects'
     objects.mkdir(exist_ok=True)
+    # MinGW's Microsoft bit-field layout ignores the packed attribute on
+    # mixed-width fields. Scope byte packing to Remill's 80-bit NaN so the
+    # compiler and all its LLVM headers keep the same Windows ABI.
+    math = Path('remill/Arch/Runtime/Math.h')
+    header = (includes[0] / math).read_text()
+    if header.count('union nan80_t {') != 1 or header.count('static_assert(sizeof(float80_t) == sizeof(nan80_t)') != 1:
+        sys.exit('Unrecognized Remill nan80_t declaration')
+    packed = work / 'packed-include'
+    shutil.copytree(includes[0], packed, dirs_exist_ok=True)
+    (packed / math).write_text(header.replace('union nan80_t {', '#pragma pack(push, 1)\nunion nan80_t {')
+                               .replace('static_assert(sizeof(float80_t) == sizeof(nan80_t)',
+                                        '#pragma pack(pop)\nstatic_assert(sizeof(float80_t) == sizeof(nan80_t)'))
+    includes[0] = packed
+    prepare_worker(work / 'generated/NativeLift.cpp')
     flags = [*cppflags, '-std=c++20', '-O2', '-DNDEBUG', '-w', *[f'-I{p}' for p in includes], f'-I{deps / "include"}',
              '-DGLOG_NO_ABBREVIATED_SEVERITIES', '-DGLOG_STATIC_DEFINE', '-DGFLAGS_IS_A_DLL=0', '-DNOMINMAX',
              *[f'-D{d}' for d in REMILL_DEFINES]]
@@ -232,13 +246,24 @@ def build_cross(a, out, work):
         return obj
 
     static = ['-static', '-s', *MINGW_SYSTEM]
-    run([cxx, *compile_all(compile_one, sources, a.jobs), deps / 'lib/libglog.a', *sorted((deps / 'lib').glob('libgflags*.a'))[:1],
-         *libs('core', 'irreader', 'bitreader', 'bitwriter', 'linker', 'passes', 'transformutils', 'support'),
-         '-lshlwapi', '-ldbghelp', *static, '-o', out / 'lift.exe'])
     tool = [*cppflags, '-std=c++20', '-O2', '-DNDEBUG', '-w']
+    for name, source in [('poll', RECOMPILER / 'poll_instrument.cpp'), ('coff', RECOMPILER / 'web/coff.cpp')]:
+        run([cxx, *tool, '-DREINCOMP_WORKER', '-Dmain=worker_' + name, '-c', source, '-o', objects / (name + '.o')])
+    run([cxx, *compile_all(compile_one, sources, a.jobs), objects / 'poll.o', objects / 'coff.o',
+         deps / 'lib/libglog.a', *sorted((deps / 'lib').glob('libgflags*.a'))[:1],
+         *libs('x86codegen', 'x86asmparser', 'core', 'irreader', 'bitreader', 'bitwriter', 'linker', 'passes', 'transformutils', 'support'),
+         '-lshlwapi', '-ldbghelp', *static, '-o', out / 'lift.exe'])
     run([cxx, *tool, RECOMPILER / 'poll_instrument.cpp', *libs('core', 'irreader'), *static, '-o', out / 'poll.exe'])
     run([cxx, *tool, RECOMPILER / 'web/coff.cpp', *libs('x86codegen', 'x86asmparser', 'irreader', 'passes'), *static,
          '-o', out / 'coff.exe'])
+    run([cc, '-O2', '-c', HERE / 'staged-loader.c', '-o', out / 'staged-loader.o'])
+    # The Windows tools can also travel with a first-launch player.
+    notices = out / 'licenses'
+    notices.mkdir(exist_ok=True)
+    for name, source in [('gflags', work / 'gflags/COPYING.txt'), ('glog', work / 'glog/COPYING'),
+                         ('remill', sources[0].parents[2] / 'LICENSE'), ('llvm', Path(cxx).parent.parent / 'LICENSE.TXT')]:
+        if source.is_file():
+            shutil.copyfile(source, notices / (name + '.txt'))
 
 
 # On Windows only clang-cl and MSVC can use the LLVM release, and both follow
@@ -338,7 +363,8 @@ def main():
     suffix = '.exe' if a.host else EXE
     tools = {name: digest(out / (name + suffix)) for name in ('lift', 'poll', 'coff', 'ld') if (out / (name + suffix)).exists()}
     (out / 'tools.json').write_text(json.dumps({
-        'format': 1, 'host': f'{platform.system()}-{platform.machine()}'.lower(), 'remill': REMILL[1],
+        'format': 1, 'host': a.host or f'{platform.system()}-{platform.machine()}'.lower(), 'remill': REMILL[1],
+        **({'worker': 1, 'stagedLoader': digest(out / 'staged-loader.o')} if a.host else {}),
         'tools': tools}, indent=2, sort_keys=True) + '\n')
     print(out)
 

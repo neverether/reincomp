@@ -40,10 +40,34 @@ a resource archive placed beside the EXE. Once the files pass verification,
 **Deploy** opens the game in the same window. Use **Change** to select new
 resources from a launcher that already has a verified installation.
 
-A download from Bunker's Windows web builder is named `Nier Reincarnation.exe`.
-Place it in a writable folder. On first launch it verifies and expands its
+A two-file Windows download needs both the EXE and the matching PAK
+in the same writable folder. On first launch the EXE verifies and expands its
 contents into `.bunker-player` there and prepares the game assets from the APK.
+A progress window shows verification, asset conversion and installation.
+Subsequent starts skip these steps while the installed package matches.
 The resource archive can sit beside the downloaded EXE.
+
+If the download includes the offline compiler, this window also shows
+compilation of Unity and IL2CPP. The EXE builds `game/GuestRuntime.dll`
+locally. You can close the browser once both downloads have finished.
+If setup is interrupted, run the EXE again in the same folder. Completed
+work is cached in `.bunker-player/.shards`, with timings and diagnostics
+in `.bunker-player/compiler.log`.
+
+On first launch, compatible Global offline packages offer two choices.
+
+* **Compile in background** starts the game sooner. Keep the compiler folder
+  with the game. The launcher builds the rest at low priority, stops on exit
+  and resumes next time. A new area may pause while a module finishes.
+* **Compile everything first** takes longer upfront. The game runs without
+  a background compiler.
+
+For an unattended first installation use `-prepare -compile background`
+or `-prepare -compile all` on Windows. The experimental Linux kit accepts
+`./Play.sh --prepare-only --compile background` or `--compile all`.
+Unattended setup defaults to background mode. An installed player keeps its
+choice on subsequent launches. See `compiler.log` and `background-compiler.log`
+in the installation state folder. Prepared downloads skip the choice entirely.
 
 With resources installed and auto-deploy on, the EXE starts the game directly.
 With auto-deploy off, it opens the launcher and waits for Deploy. Use

@@ -254,6 +254,8 @@ def prepare_site(a, work, windows, bunker, release, verify=True):
         report['members'] = {name:hashlib.sha256(rebuilt.read(name)).hexdigest() for name in sorted(after)}
     manifest = windows/'kit.json'
     index = json.loads(manifest.read_bytes())
+    for name in index.pop('firstLaunchCompiler', {}).get('parts', []):
+        index['files'].pop(name, None)
     # The package may now have a different number of parts.
     for name in [n for n in index['files'] if n.startswith('player.part')]:
         (windows/name).unlink(missing_ok=True)
@@ -267,5 +269,8 @@ def prepare_site(a, work, windows, bunker, release, verify=True):
     if region == 'jp':
         index['region'] = region
     index['files'] = {name:digest(windows/name) for name in index['files']}
+    if getattr(a, 'first_launch_tools', None):
+        from first_launch import bundle_compiler
+        bundle_compiler(windows, index, a.first_launch_tools, a.node)
     manifest.write_text(json.dumps(index,sort_keys=True),encoding='utf-8')
     return report

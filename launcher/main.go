@@ -87,6 +87,7 @@ func main() {
 	exportSave := flag.String("export-save", "", "write a backup of the save to this .zip, then stop")
 	importSave := flag.String("import-save", "", "replace the save with this backup (.zip, or a game.db), then stop")
 	prepareOnly := flag.Bool("prepare", false, "prepare the game files, then stop")
+	compileMode := flag.String("compile", "", "first install of an offline Windows compiler package: background or all")
 	fullscreen := flag.Bool("fullscreen", false, "start the native player in borderless fullscreen")
 	launcher := flag.Bool("launcher", false, "open Bunker before starting the game")
 	var hosting hostFlag
@@ -98,7 +99,14 @@ func main() {
 	self, e := os.Executable()
 	if e == nil {
 		var installed installation
-		installed, e = playerInstallation(self)
+		window := openInstallWindow
+		if *prepareOnly || *exportLogs != "" || *exportSave != "" || *importSave != "" || hosting != "" && hosting != "false" {
+			window = nil
+		}
+		installed, e = installPlayer(self, window, *compileMode)
+		if errors.Is(e, errSetupCancelled) {
+			return
+		}
 		if e == nil {
 			release := sync.OnceFunc(installed.close)
 			defer release()
@@ -117,7 +125,16 @@ func main() {
 					e = hostServer(installed.root, *assets, string(hosting), names)
 				}
 			} else {
-				e = run(installed.root, filepath.Dir(self), *assets, *fps, *render, *prepareOnly, *fullscreen, *launcher)
+				if installed.staged && !*prepareOnly {
+					var stop func()
+					stop, e = startBackgroundCompiler(installed.root)
+					if e == nil {
+						defer stop()
+					}
+				}
+				if e == nil {
+					e = run(installed.root, filepath.Dir(self), *assets, *fps, *render, *prepareOnly, *fullscreen, *launcher)
+				}
 			}
 		}
 	}
@@ -639,6 +656,13 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 		}
 		if game, e = prepareLinuxPlayer(root, report); e != nil {
 			return e
+		}
+		if startLinuxCompiler != nil && regularFile(filepath.Join(linuxRuntime, "compiler", "plan.json")) {
+			stop, err := startLinuxCompiler(l, root, filepath.Dir(game))
+			if err != nil {
+				return err
+			}
+			defer stop()
 		}
 	}
 	menu := setup

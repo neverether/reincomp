@@ -8,6 +8,7 @@ core=${1:?usage: run.sh BUNKER}/android/app/src/main/cpp
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 python3 -B "$here/test_archive_movie.py"
+python3 -B "$here/test_local_compiler.py"
 python3 -B "$here/test_controller_pacing.py" "$1"
 g++ -std=c++17 -O2 "$here/../../native_player/tests/mod-story.cpp" -o "$out/mod-story"
 "$out/mod-story"

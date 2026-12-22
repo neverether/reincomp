@@ -22,6 +22,7 @@ import (
 
 type linuxOptions struct {
 	dump, assets                      string
+	compile                           string
 	prepareOnly, launcher, noLauncher bool
 	ports                             *string // nil unless --server-ports was given
 	server                            *string // nil unless --server was given
@@ -36,6 +37,7 @@ const linuxUsage = `usage: Play.sh [--dump ARCHIVE | --assets FOLDER] [--prepare
   --dump ARCHIVE     import a resource dump (.7z or .zip)
   --assets FOLDER    use an existing imported resource directory
   --prepare-only     prepare and verify the local installation, then exit
+  --compile MODE     first install of an offline compiler kit: background or all
   --launcher         open the graphical Bunker launcher
   --no-launcher      start the game directly
   --server-ports     show or save the local asset port and exit
@@ -51,14 +53,19 @@ func parseLinuxArgs(args []string) (linuxOptions, error) {
 	for i := 0; i < len(args); i++ {
 		name, value, inline := strings.Cut(args[i], "=")
 		switch name {
-		case "--dump", "--assets":
+		case "--dump", "--assets", "--compile":
 			if !inline {
 				if i++; i == len(args) {
 					return o, fmt.Errorf("%s needs a path", name)
 				}
 				value = args[i]
 			}
-			if name == "--dump" {
+			if name == "--compile" {
+				if value != "all" && value != "background" {
+					return o, errors.New("--compile requires background or all")
+				}
+				o.compile = value
+			} else if name == "--dump" {
 				o.dump = value
 			} else {
 				o.assets = value
@@ -114,6 +121,7 @@ func parseLinuxArgs(args []string) (linuxOptions, error) {
 
 // Unity's arguments for the player, given after -- on the command line.
 var linuxUnityArgs []string
+var linuxCompileMode string
 
 func linuxMain(args []string) error {
 	options, err := parseLinuxArgs(args)
@@ -136,6 +144,10 @@ func linuxMain(args []string) error {
 		return err
 	}
 	linuxRuntime = filepath.Dir(exe)
+	linuxCompileMode = options.compile
+	if options.prepareOnly && linuxCompileMode == "" && os.Getenv("REINCOMP_COMPILE") == "" {
+		linuxCompileMode = "background"
+	}
 	if err := runLinux(root, options); err != nil {
 		return err
 	}
@@ -404,6 +416,8 @@ func linkLinuxNotices(root, assets string) error {
 	return os.Symlink(target, link)
 }
 
+var startLinuxCompiler func(layout, string, string) (func(), error)
+
 // prepareLinuxPlayer makes the Unity player's folder from the APK, once for a
 // runtime, and returns the program in it. The staging is Python's.
 func prepareLinuxPlayer(root string, report func(string)) (string, error) {
@@ -411,6 +425,9 @@ func prepareLinuxPlayer(root string, report func(string)) (string, error) {
 	player := filepath.Join(l.data, "player-"+filepath.Base(linuxRuntime))
 	game := filepath.Join(player, "Reincarnation.x86_64")
 	if info, err := os.Stat(player); err == nil && info.IsDir() {
+		if regularFile(filepath.Join(linuxRuntime, "compiler", "plan.json")) && !regularFile(filepath.Join(player, "GameAssembly.so")) {
+			return "", errors.New("incomplete offline Linux player: missing GameAssembly.so")
+		}
 		return game, nil
 	}
 	if report != nil {
@@ -423,8 +440,31 @@ func prepareLinuxPlayer(root string, report func(string)) (string, error) {
 	}
 	var problem strings.Builder
 	prepare := exec.Command(l.python, "-I", "-B", filepath.Join(l.scripts, "web_launch.py"), "prepare-player", root, linuxState)
+	prepare.Stdin = os.Stdin
+	if linuxCompileMode != "" {
+		prepare.Env = append(prepare.Environ(), "REINCOMP_COMPILE="+linuxCompileMode)
+	}
 	prepare.Stdout, prepare.Stderr = os.Stdout, &problem
-	if err := prepare.Run(); err != nil {
+	var err error
+	if report != nil && regularFile(filepath.Join(linuxRuntime, "compiler", "plan.json")) {
+		prepare.Stdout = nil
+		lines, e := prepare.StdoutPipe()
+		if e != nil {
+			return "", e
+		}
+		if e = prepare.Start(); e != nil {
+			return "", e
+		}
+		scanner := bufio.NewScanner(lines)
+		for scanner.Scan() {
+			report(scanner.Text())
+		}
+		lines.Close()
+		err = errors.Join(scanner.Err(), prepare.Wait())
+	} else {
+		err = prepare.Run()
+	}
+	if err != nil {
 		lines := strings.Split(strings.TrimSpace(problem.String()), "\n")
 		return "", fmt.Errorf("The game files were not prepared: %s", lines[len(lines)-1])
 	}

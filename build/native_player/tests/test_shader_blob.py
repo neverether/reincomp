@@ -28,6 +28,17 @@ def encoded(shader, tree):
 
 
 class ShaderBlobTest(unittest.TestCase):
+    def test_stripped_apk_uses_the_versioned_shader_tree(self):
+        root = shader_tree(0x4000)
+        reader = Mock(serialized_type=SimpleNamespace(node=None))
+        reader._get_typetree_node.return_value = root
+        shader = SimpleNamespace(object_reader=reader, compressedBlob=b'abc', tail=42)
+        save_shader(shader)
+        tree = reader.save_typetree.call_args.kwargs['nodes']
+        self.assertEqual(tree.m_Children[0].m_Type, 'TypelessData')
+        self.assertEqual(encoded(shader, tree), encoded(shader, root))
+        self.assertEqual(root.m_Children[0].m_Type, 'vector')
+
     def test_byte_vector_matches_stock_with_and_without_padding(self):
         for flag in [0, 0x4000]:
             root = shader_tree(flag)

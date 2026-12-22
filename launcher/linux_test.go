@@ -154,6 +154,8 @@ func TestPlayOptions(t *testing.T) {
 		want linuxOptions
 	}{
 		{nil, linuxOptions{}},
+		{[]string{"--compile", "background"}, linuxOptions{compile: "background"}},
+		{[]string{"--compile=all"}, linuxOptions{compile: "all"}},
 		{[]string{"--no-launcher", "--", "-screen-width", "1280"}, linuxOptions{noLauncher: true, unity: []string{"-screen-width", "1280"}}},
 		{[]string{"--dump", "a.7z", "--prepare-only"}, linuxOptions{dump: "a.7z", prepareOnly: true}},
 		{[]string{"--assets=/lib", "--launcher"}, linuxOptions{assets: "/lib", launcher: true}},
@@ -169,7 +171,7 @@ func TestPlayOptions(t *testing.T) {
 			t.Errorf("%q = %+v, %v", test.args, got, err)
 		}
 	}
-	for _, args := range [][]string{{"--dump"}, {"--dump", "a", "--assets", "b"}, {"--launcher", "--no-launcher"}, {"--fullscreen"}} {
+	for _, args := range [][]string{{"--compile"}, {"--compile", "fast"}, {"--dump"}, {"--dump", "a", "--assets", "b"}, {"--launcher", "--no-launcher"}, {"--fullscreen"}} {
 		if _, err := parseLinuxArgs(args); err == nil {
 			t.Errorf("%q was accepted", args)
 		}

@@ -29,7 +29,7 @@ async function main() {
   fs.mkdirSync(run); // Refuse to reuse a previous browser profile or download.
   const profile = path.join(run, "edge"), downloads = path.join(run, "download");
   fs.mkdirSync(downloads);
-  const requests = [];
+  const requests = [], runtimeRequests = [];
   const siteVersion = published ? await (await fetch(new URL("version.json",published))).json() :
     JSON.parse(fs.readFileSync(path.join(site, "version.json")));
   let corrupt = false;
@@ -41,6 +41,7 @@ async function main() {
       return res.end("<title>Storage probe</title>");
     }
     const name = decodeURIComponent(url.pathname.slice(1)) || "index.html";
+    if (name.includes("/runtime/")) runtimeRequests.push(name);
     const member = path.resolve(site, name);
     if (req.method !== "GET" || !member.startsWith(site + path.sep) || !fs.statSync(member, {throwIfNoEntry:false})?.isFile()) {
       res.writeHead(404);
@@ -130,7 +131,8 @@ async function main() {
     }
     await select("#game",apk);
     await select("#master",master);
-    assert.equal(await evaluate('document.querySelector("#build").disabled'),false);
+    const inputsReady = () => until(() => evaluate('!document.querySelector("#build").disabled'),30000);
+    await inputsReady();
     const started = performance.now();
     await evaluate('document.querySelector("#build").click()');
     const stages = [], log = 'document.querySelector("#log").textContent.trim()';
@@ -148,22 +150,29 @@ async function main() {
       return current.endsWith("Done.");
     }, 24*3600000);
     const ready = performance.now();
-    await evaluate('document.querySelector("#download").click()');
-    const file = path.join(downloads,linux ? "NieR-Reincarnation-Linux-x86_64.tar" : "Nier Reincarnation.exe");
-    // Edge renames the temporary .crdownload when the file is ready. Reading
-    // the blob from the page here would add another 1 GB read to the timing.
-    await until(() => fs.statSync(file,{throwIfNoEntry:false})?.size > 0 &&
-      !fs.readdirSync(downloads).some(name=>name.endsWith(".crdownload")), 180000);
+    const split = await evaluate('document.querySelector("#windows-files")?.hidden === false');
+    const files = [];
+    for (const id of split ? ["download-exe","download-data"] : ["download"]) {
+      const name = await evaluate(`(() => { const a=document.getElementById("${id}"); a.click(); return a.download; })()`);
+      assert.ok(name && name === path.basename(name));
+      const file = path.join(downloads,name);
+      await until(() => fs.statSync(file,{throwIfNoEntry:false})?.size > 0 &&
+        !fs.readdirSync(downloads).some(name=>name.endsWith(".crdownload")), 180000);
+      files.push(file);
+    }
+    if (split) assert.deepEqual(files.map(f=>path.extname(f)),[".exe",".pak"]);
     const written = performance.now();
-    const bytes = fs.statSync(file).size;
+    const bytes = files.reduce((sum,f)=>sum+fs.statSync(f).size,0);
     const digest = crypto.createHash("sha256");
-    for await (const chunk of fs.createReadStream(file)) digest.update(chunk);
+    // The EXE and PAK concatenate to the single portable reference build.
+    for (const file of files) for await (const chunk of fs.createReadStream(file)) digest.update(chunk);
     const sha256 = digest.digest("hex");
     const report = {storage, httpCacheDisabled:true, bandwidthLimitMbps:megabits || null, origin, version:siteVersion, bytes, sha256,
       buildSeconds:(ready-started)/1000, clickToDiskSeconds:(written-started)/1000, pageToDiskSeconds:(written-opened)/1000,
       siteBytes:published ? null : requests.reduce((sum,r)=>sum+r.size,0),
       runtimeBytes:published ? null : requests.filter(r=>r.name.includes("/runtime/runtime.part")).reduce((sum,r)=>sum+r.size,0),
-      compilerWasmRequests:published ? null : requests.filter(r=>/\/(?:lift|coff|poll|gnu-link)\.wasm$/.test(r.name)), file, stages};
+      runtimeRequests:published ? null : runtimeRequests.slice(),
+      compilerWasmRequests:published ? null : requests.filter(r=>/\/(?:lift|coff|poll|gnu-link)\.wasm$/.test(r.name)), file:files[0], files, stages};
     fs.writeFileSync(path.join(run,"result.json"), JSON.stringify(report,null,2));
     console.log(JSON.stringify(report));
     if (expected) assert.equal(sha256,expected,"Download differs from reference");
@@ -176,13 +185,33 @@ async function main() {
       assert.ok(report.runtimeBytes > 0);
       assert.deepEqual(report.compilerWasmRequests,[]);
     }
+    if (!published && !siteVersion.windowsRuntime && !linux) {
+      assert.deepEqual(report.runtimeRequests,[]);
+      if (siteVersion.windowsFirstLaunch) {
+        assert.deepEqual(report.compilerWasmRequests,[]);
+        assert.ok(requests.some(r=>r.name.includes("/compiler.part")));
+        assert.ok(split, "Expected the first-launch EXE and PAK");
+        const pak = await fs.openAsBlob(files[1]);
+        const footer = new DataView(await pak.slice(-28).arrayBuffer());
+        const length = footer.getUint32(16,true);
+        assert.equal(Number(footer.getBigUint64(20,true)) + length + 28, pak.size);
+        const manifest = JSON.parse(await pak.slice(-28-length,-28).text());
+        assert.equal(manifest.format,3);
+        const paths = manifest.files.map(entry => entry.path.toLowerCase());
+        assert.ok(!paths.includes("game/guestruntime.dll"));
+        for (const name of ["node.exe","native/first-launch.mjs","tools/lift.exe","tools/poll.exe","tools/coff.exe","tools/ld.exe"])
+          assert.ok(paths.includes("game/compiler/"+name), "Missing local compiler member "+name);
+      } else for (const tool of ["lift","poll","coff","gnu-link"])
+        assert.ok(report.compilerWasmRequests.some(r=>r.name.endsWith("/"+tool+".wasm")), "Missing compiler: "+tool);
+    }
     // Negative checks follow the timed run so they cannot prime it.
     let count = requests.length;
     await evaluate(`(async()=>{ const input=document.querySelector("#master"),f=input.files[0];
       const last=new Uint8Array(await f.slice(-1).arrayBuffer());last[0]^=1;
       const d=new DataTransfer();d.items.add(new File([f.slice(0,-1),last], f.name));
       input.files=d.files;input.dispatchEvent(new Event("change"));document.querySelector("#build").click(); })()`);
-    await until(()=>evaluate(log+'.includes("master data differs")'),20000);
+    const rejected = text => until(()=>evaluate('([document.querySelector("#file-status")?.textContent,'+log+'].join(" ")).includes('+JSON.stringify(text)+')'),30000);
+    await rejected("master data differs");
     if (!published) assert.equal(requests.slice(count).some(r=>r.name.includes("/runtime/")),false);
     if (linux) {
       await select("#master", master);
@@ -190,11 +219,12 @@ async function main() {
         const head=new Uint8Array(await f.slice(0,1).arrayBuffer());head[0]^=1;
         const d=new DataTransfer();d.items.add(new File([head,f.slice(1)],f.name));
         input.files=d.files;input.dispatchEvent(new Event("change"));document.querySelector("#build").click(); })()`);
-      await until(()=>evaluate(log+'.includes("APK differs")'),30000);
+      await rejected("APK differs");
     }
     if (!published && siteVersion.windowsRuntime && !linux) {
       corrupt=true;
       await select("#master",master);
+      await inputsReady();
       await evaluate('document.querySelector("#build").click()');
       await until(()=>evaluate(log+'.includes("Damaged browser kit file runtime/runtime.part001")'),90000);
     }

@@ -109,8 +109,8 @@ export class NativeTools {
     try {
       await compile(optimization);
     } catch (error) {
-      if (optimization !== "-O1") throw error;
-      await compile("-O2");
+      if (!["-O1", "-O1-dll"].includes(optimization)) throw error;
+      await compile(optimization.replace("-O1", "-O2"));
     }
     await fs.promises.rm(lifted, {force:true});
     await fs.promises.rm(instrumented, {force:true});

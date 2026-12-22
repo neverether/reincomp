@@ -12,15 +12,23 @@
 #include <memory>
 
 int main(int argc, char **argv) {
-    if ((argc != 4 && argc != 5) || (llvm::StringRef(argv[1]) != "-O1" && llvm::StringRef(argv[1]) != "-O2")) {
+    llvm::StringRef option = argc > 1 ? argv[1] : "";
+#if defined(_WIN32)
+    const bool imports = option.consume_back("-dll");
+#endif
+    if ((argc != 4 && argc != 5) || (option != "-O1" && option != "-O2")) {
         llvm::errs() << "usage: coff -O1|-O2 input.ll output.o [trace-index.txt]\n";
         return 2;
     }
-    LLVMInitializeX86TargetInfo();
-    LLVMInitializeX86Target();
-    LLVMInitializeX86TargetMC();
-    LLVMInitializeX86AsmPrinter();
-    LLVMInitializeX86AsmParser(); // The inline TEB poll uses x86 inline assembly.
+    static const bool initialized = [] {
+        LLVMInitializeX86TargetInfo();
+        LLVMInitializeX86Target();
+        LLVMInitializeX86TargetMC();
+        LLVMInitializeX86AsmPrinter();
+        LLVMInitializeX86AsmParser(); // The inline TEB poll uses x86 inline assembly.
+        return true;
+    }();
+    (void)initialized;
     const std::string triple = "x86_64-w64-windows-gnu";
     std::string error;
     auto target = llvm::TargetRegistry::lookupTarget(triple, error);
@@ -48,7 +56,17 @@ int main(int argc, char **argv) {
                 index << (f.isDeclaration() ? "extern " : "defined ") << name << '\n';
         }
     }
-    auto level = llvm::StringRef(argv[1]) == "-O1" ? llvm::OptimizationLevel::O1 : llvm::OptimizationLevel::O2;
+#if defined(_WIN32)
+    // A deferred DLL must read the player's live poll flags and TLS offsets.
+    // Emit normal PE import slots for data. Functions use local tail jumps.
+    if (imports)
+        for (auto &global : module->globals())
+            if (global.isDeclaration() && global.getName().starts_with("__bunker_")) {
+                global.setDSOLocal(false);
+                global.setDLLStorageClass(llvm::GlobalValue::DLLImportStorageClass);
+            }
+#endif
+    auto level = option == "-O1" ? llvm::OptimizationLevel::O1 : llvm::OptimizationLevel::O2;
     std::unique_ptr<llvm::TargetMachine> machine(target->createTargetMachine(
         triple, "x86-64", "", llvm::TargetOptions{}, llvm::Reloc::PIC_, std::nullopt,
         level == llvm::OptimizationLevel::O1 ? llvm::CodeGenOptLevel::Less : llvm::CodeGenOptLevel::Default));
