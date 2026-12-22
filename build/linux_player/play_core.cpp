@@ -36,7 +36,8 @@ void *il2cpp_resolve_icall(const char *);
     X(object_get_class) X(object_new) X(object_unbox) X(runtime_invoke) X(array_length) X(array_object_header_size) \
     X(runtime_class_init) X(field_static_get_value) X(field_static_set_value) X(gchandle_new) X(gchandle_new_weakref) \
     X(gc_wbarrier_set_field) X(gchandle_get_target) X(gchandle_free) X(class_get_parent) X(class_get_methods) X(method_get_name) \
-    X(method_get_param_count) X(field_get_offset) X(array_new) X(method_get_object) X(method_get_from_reflection) \
+    X(method_get_param_count) X(field_get_offset) X(array_new) X(class_get_element_class) \
+    X(method_get_object) X(method_get_from_reflection) \
     X(string_chars) X(string_length) X(thread_attach) X(get_corlib) X(string_new) X(method_get_param) \
     X(type_get_name) X(free) X(class_from_system_type) X(object_get_virtual_method) \
     /* the automation hook (pad_native.cpp) */ \

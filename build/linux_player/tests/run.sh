@@ -10,6 +10,18 @@ trap 'rm -rf "$out"' EXIT
 python3 -B "$here/test_archive_movie.py"
 python3 -B "$here/test_local_compiler.py"
 python3 -B "$here/test_controller_pacing.py" "$1"
+# The shared header disables its Summons filter when even one required API is missing.
+python3 - "$core/bunker_button.c" "$here/../play_core.cpp" <<'PY'
+from pathlib import Path
+import re
+import sys
+
+header, player = (Path(name).read_text(encoding='utf-8') for name in sys.argv[1:])
+required = set(re.findall(r'search_ui\.\w+\s*=\s*resolve\("il2cpp_(\w+)"\)', header))
+available = set(re.findall(r'\bX\((\w+)\)', player.split('#define IL2CPP_NAMES(X)', 1)[1].split('IL2CPP_NAMES(IL2CPP)', 1)[0]))
+if 'class_get_element_class' not in required or required - available:
+    sys.exit(f'Check shared filter symbols in the Linux player. Missing {sorted(required - available)}')
+PY
 g++ -std=c++17 -O2 "$here/../../native_player/tests/mod-story.cpp" -o "$out/mod-story"
 "$out/mod-story"
 gcc -std=gnu11 -Wall -Wextra -c "$core/controller_rules.c" -o "$out/rules.o"
