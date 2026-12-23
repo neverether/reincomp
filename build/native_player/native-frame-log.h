@@ -71,7 +71,6 @@ extern "C" {
 #endif
 #ifdef REINCOMP_FRAME_STATS
 #include "frame_stats.h"
-#include "frame-picture.h"
 #endif
 #include "badge_pace.h"
 #include "render_effects.h"
@@ -91,6 +90,9 @@ void desktop_header_tap(void *);
 #include "voice_language.h"
 #include "free_cam.h"
 }
+#ifdef REINCOMP_FRAME_STATS
+#include "frame-picture.h"
+#endif
 #include "desktop-pad.h"
 #include "desktop-focus.h"
 #include "desktop-automation.h"
