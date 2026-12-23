@@ -5,6 +5,14 @@ above the dated sections it holds.
 
 ## Unreleased
 
+## 1.9.0 (2026-12-23)
+
+### Gameplay and content
+
+- Windows and Linux use Bunker 2.10.0 for the regional premium shops, event summons, Calendar changes and in-game filters.
+- Native gamepad movement is on by default. Reduced pauses in Exchange, inventory, quest setup and battles.
+- The frame rate selector in Display no longer has a progress bar.
+
 ### Display
 
 - **Frame rate overlay.** With a Bunker that has it, Display offers Bunker's
