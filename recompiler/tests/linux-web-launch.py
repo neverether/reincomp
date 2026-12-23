@@ -19,19 +19,44 @@ class WebLaunchTest(unittest.TestCase):
         self.game = Path(folder.name)
         self.runtime = self.game / ".reincomp/runtime"
         (self.runtime / "tools").mkdir(parents=True)
+        (self.runtime / "GameAssembly.so").touch()
         self.script = self.runtime / "tools" / SCRIPT.name
         shutil.copyfile(SCRIPT, self.script)
 
     def test_a_prepared_player_is_kept(self):
         player = self.game / ".reincomp/player-runtime"
         player.mkdir()
+        (player / "GameAssembly.so").touch()
         (player / "marker").touch()
         subprocess.run([sys.executable, "-I", "-X", "utf8", self.script, "prepare-player", self.game], check=True, timeout=10)
         self.assertTrue((player / "marker").exists())
 
-    def test_preparation_reports_a_missing_apk(self):
+    def test_a_prepared_player_requires_its_assembly(self):
+        player = self.game / ".reincomp/player-runtime"
+        player.mkdir()
+        result = subprocess.run([sys.executable, "-I", "-X", "utf8", self.script, "prepare-player", self.game],
+                                capture_output=True, text=True, timeout=10)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Incomplete Linux installation", result.stderr)
+        self.assertEqual(list(player.iterdir()), [])
+
+    def test_runtime_requires_exactly_one_assembly_or_compiler(self):
+        assembly = self.runtime / "GameAssembly.so"
+        assembly.unlink()
+        for both in (False, True):
+            with self.subTest(both=both):
+                if both:
+                    assembly.touch()
+                    (self.runtime / "compiler").mkdir()
+                    (self.runtime / "compiler/plan.json").write_text("{}")
+                result = subprocess.run([sys.executable, "-I", "-X", "utf8", self.script, "prepare-player", self.game],
+                                        capture_output=True, text=True, timeout=10)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Expected either a prepared GameAssembly.so or an explicit Linux compiler kit", result.stderr)
+
+    def test_preparation_reports_missing_metadata(self):
         (self.runtime / "tools/package_assets.py").write_text(
-            "def stage(apk, work, metadata, linux, japanese):\n    raise ValueError('unused')\n")
+            "def stage(apk, work, metadata, *, linux, japanese, progress):\n    raise ValueError('unused')\n")
         result = subprocess.run([sys.executable, "-I", "-X", "utf8", self.script, "prepare-player", self.game],
                                 capture_output=True, text=True, timeout=10)
         self.assertNotEqual(result.returncode, 0)
@@ -46,7 +71,8 @@ class WebLaunchTest(unittest.TestCase):
         jp.mkdir()
         (self.game / "global-metadata.dat").write_bytes(b"jp")
         (self.runtime / "tools/package_assets.py").write_text(
-            "def stage(apk, work, metadata, *, linux, japanese):\n"
+            "def stage(apk, work, metadata, *, linux, japanese, progress):\n"
+            "    assert progress is None\n"
             "    assert linux and japanese and metadata == b'jp'\n"
             "    assert work.parent.name == '.reincomp-jp'\n"
             "    raise ValueError('tested JP conversion')\n")
@@ -57,6 +83,7 @@ class WebLaunchTest(unittest.TestCase):
         self.assertEqual((old / "marker").read_bytes(), b"global")
         self.assertEqual(list(jp.iterdir()), [])
         (jp / "player-runtime").mkdir()
+        (jp / "player-runtime/GameAssembly.so").touch()
         subprocess.run([sys.executable, "-I", "-X", "utf8", self.script, "prepare-player", self.game, jp.name],
                        check=True, timeout=10)
 
