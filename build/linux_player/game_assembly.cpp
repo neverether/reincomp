@@ -27,6 +27,7 @@
 #include "../native_player/reflection-lookup.h"
 #include "../native_player/unity-comparison.h"
 #include "../native_player/battle-data.h"
+#include "../native_player/text-layout.h"
 #include "../native_player/startup-block.h"
 #include "desktop_input.h"
 #include "fastaes_native.h"
@@ -379,6 +380,8 @@ public:
         recomp::AddGuestDirectEntry(reflection_lookup::findClass,reflection_lookup::byName);
         unity_object::install();
         recomp::AddGuestDirectEntry(battle_data::findData,battle_data::find);
+        recomp::AddGuestDirectEntry(text_layout::saveWrap,text_layout::save);
+        recomp::AddGuestDirectEntry(reflection_lookup::fromHandle,reflection_lookup::handle);
         recomp::AddGuestDirectEntry(startup_block::entry,startup_block::run);
         recomp::AddGuestDirectEntry(GAME_PC(825b0544),linux_gc::spill);
         collector.install();

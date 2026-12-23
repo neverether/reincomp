@@ -30,7 +30,7 @@ gcc -std=gnu11 -Wall -Wextra -c "$core/controller_rules.c" -o "$out/rules.o"
 g++ -std=c++17 -Wall -Wextra -I"$core" "$here/test_play_controller.cpp" "$out/rules.o" -o "$out/test" -lm
 "$out/test"
 for region in -UREINCOMP_JP -DREINCOMP_JP; do
-    for test in reflection_lookup unity_object battle_data; do
+    for test in reflection_lookup unity_object battle_data text_layout; do
         g++ -std=c++17 -O2 -w "$region" -DADDRESS_SIZE_BITS=64 -I"$here/../../../third_party/remill-include" \
             "$here/test_$test.cpp" -o "$out/$test"
         "$out/$test"

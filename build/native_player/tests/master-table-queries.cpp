@@ -46,6 +46,16 @@ extern "C" Memory *sub_83493014(State &, addr_t, Memory *memory) { ++fallbacks; 
 extern "C" Memory *sub_843d6fa4(State &, addr_t, Memory *memory) { ++fallbacks; return memory; }
 extern "C" Memory *sub_843d6244(State &, addr_t, Memory *memory) { ++fallbacks; return memory; }
 extern "C" Memory *sub_82a6d1dc(State &, addr_t, Memory *memory) { ++fallbacks; return memory; }
+extern "C" Memory *sub_847bf608(State &, addr_t, Memory *memory) { ++fallbacks; return memory; }
+static std::function<void()> decks;
+extern "C" Memory *sub_8287f7c8(State &,addr_t,Memory *memory){ decks();return memory; }
+static unsigned comparisons;
+extern "C" Memory *sub_83f3ff48(State &s,addr_t,Memory *memory){
+    ++comparisons;
+    s.gpr.x0.qword=UINT32_MAX;
+    s.gpr.pc.qword=s.gpr.x30.qword;
+    return memory;
+}
 static std::function<void()> buildBonuses;
 extern "C" Memory *sub_82945d40(State &, addr_t, Memory *memory) {
     buildBonuses();
@@ -139,6 +149,36 @@ int main() {
     uint8_t klass[0x130]{};
     klass[0x12e] = 1;
     addr_t method[4]{0,0,0,addr_t(klass)};
+    Range subset{addr_t(&pairs),1,4,1,1};
+    auto selectRow=[&](int i, int expected){
+        State s{};
+        s.gpr.x0.qword=addr_t(&subset);
+        s.gpr.x1.dword=i;
+        s.gpr.x2.qword=addr_t(method);
+        s.gpr.x30.qword=1234;
+        const auto before=fallbacks;
+        rangeItem(s,0x847bf608,nullptr);
+        assert(fallbacks==before+(expected<0));
+        if(expected>=0)assert(s.gpr.pc.qword==1234 && s.gpr.x0.qword==addr_t(rows+expected));
+    };
+    selectRow(0,1);
+    selectRow(3,4);
+    subset.ascending=0;
+    selectRow(0,4);
+    selectRow(3,1);
+    selectRow(-1,-1);
+    selectRow(4,-1);
+    subset.last=6;
+    selectRow(0,-1);
+    subset.last=4;
+    klass[0x12e]=0;
+    selectRow(0,-1);
+    klass[0x12e]=1;
+    poll=true;
+    selectRow(0,-1);
+    poll=false;
+    subset.hasValue=0;
+    selectRow(0,-1);
     assert(recomp::range);
     auto between = [&](addr_t caller, PairKey low, PairKey high, int first, int last, bool asc=true) {
         Range result{};
@@ -229,6 +269,36 @@ int main() {
 
     struct String { addr_t header[2]; int32_t length; char16_t chars[3]; };
     String key{{},3,{u'a',0,u'b'}}, same=key, different{{},3,{u'a',0,u'B'}};
+    auto compare=[&](String &lhs,String &rhs,bool cached,int culture=1,int flags=0){
+        State s{};
+        s.gpr.x0.qword=culture;
+        s.gpr.x1.qword=addr_t(&lhs);
+        s.gpr.x2.qword=addr_t(&rhs);
+        s.gpr.x3.dword=flags;
+        s.gpr.x30.qword=456;
+        const auto before=comparisons;
+        compareDeckText(s,0x83f3ff48,nullptr);
+        assert(comparisons==before+!cached);
+        assert(s.gpr.pc.qword==456 && s.gpr.x0.qword==UINT32_MAX);
+    };
+    decks=[&]{
+        compare(key,different,false);
+        compare(same,different,true);
+        compare(different,key,false);
+        compare(key,different,false,2);
+        compare(key,different,false,1,1);
+        { DeckSort nested; compare(key,different,false); }
+        poll=true;
+        compare(key,different,false);
+        poll=false;
+        compare(key,different,true);
+        String a{{},1,{u'a'}},bc{{},2,{u'b',u'c'}},ab{{},2,{u'a',u'b'}},c{{},1,{u'c'}};
+        compare(a,bc,false);
+        compare(ab,c,false);
+    };
+    buildDeckList(questState,0x8287f7c8,nullptr);
+    compare(key,different,false);
+    assert(!DeckSort::current);
     addr_t listClass[]{0,0,addr_t("List`1")};
     struct ObjectArray { addr_t header[3], length, elements[3]; };
     struct ObjectList { addr_t *klass; addr_t sync; ObjectArray *items; int32_t size; };

@@ -7,6 +7,9 @@ using namespace reflection_lookup;
 addr_t table[8], result;
 unsigned calls;
 bool pending;
+uint8_t handleInitialized;
+addr_t typeSlot;
+unsigned resolved;
 
 struct String {
     char bytes[24]{};
@@ -29,8 +32,12 @@ struct Name {
 }
 
 extern "C" uint32_t __bunker_guest_poll_requested() { return pending; }
+extern "C" uint8_t __remill_read_memory_8(Memory *, addr_t address) {
+    return address == handleReady ? handleInitialized : *reinterpret_cast<uint8_t *>(address);
+}
 extern "C" uint64_t __remill_read_memory_64(Memory *, addr_t address) {
     if (address == typeTable) return addr_t(table);
+    if (address == systemType) return addr_t(&typeSlot);
     uint64_t value;
     std::memcpy(&value, reinterpret_cast<void *>(address), sizeof(value));
     return value;
@@ -47,6 +54,17 @@ extern "C" Memory *__remill_write_memory_64(Memory *m, addr_t address, uint64_t 
 extern "C" Memory *GAME_SUB(82586818)(State &, addr_t pc, Memory *memory) {
     assert(pc == findReflectionType);
     ++calls;
+    return memory;
+}
+extern "C" Memory *GAME_SUB(8477089c)(State &, addr_t pc, Memory *memory) {
+    assert(pc == fromHandle);
+    ++calls;
+    return memory;
+}
+extern "C" Memory *GAME_SUB(825858a8)(State &s, addr_t pc, Memory *memory) {
+    assert(pc == GAME_PC(825858a8) && s.gpr.x0.qword == table[4]+0x20);
+    ++resolved;
+    s.gpr.pc.qword = s.gpr.x30.qword;
     return memory;
 }
 extern "C" Memory *GAME_SUB(8257c728)(State &s, addr_t pc, Memory *memory) {
@@ -67,6 +85,37 @@ int main() {
     name.type.set("DataStructure");
     addr_t klass[11]{addr_t(image), 0, addr_t("DataStructure"), addr_t(ns), 4};
     table[4] = addr_t(klass);
+    uint8_t system[0x130]{};
+    typeSlot = addr_t(system);
+    struct Type { uint32_t index; uint8_t pad[6],kind; } handleType{4,{},0x12};
+    auto resolveHandle = [&](bool fast) {
+        State s{};
+        s.gpr.x0.qword = addr_t(&handleType);
+        s.gpr.x30.qword = 0x1234;
+        auto a = resolved, b = calls;
+        handle(s, fromHandle, nullptr);
+        assert(resolved == a+fast && calls == b+!fast);
+        if (fast) assert(s.gpr.pc.qword == 0x1234);
+    };
+    resolveHandle(false);
+    handleInitialized = 1;
+    resolveHandle(true);
+    handleType.kind = 0x11;
+    resolveHandle(true);
+    pending = true;
+    resolveHandle(false);
+    pending = false;
+    system[0x12f] = 2;
+    resolveHandle(false);
+    system[0xe0] = 1;
+    resolveHandle(true);
+    handleType.index = 5;
+    resolveHandle(false);
+    handleType.index = UINT32_MAX;
+    resolveHandle(false);
+    handleType.kind = 0x15;
+    handleType.index = 4;
+    resolveHandle(false);
     auto lookup = [&](bool hit, bool fold = false, addr_t caller = classReturn) {
         State s{};
         s.gpr.x0.qword = addr_t(image);

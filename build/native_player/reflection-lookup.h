@@ -15,6 +15,8 @@
 extern "C" Memory *GAME_SUB(825a19fc)(State &, addr_t, Memory *);
 extern "C" Memory *GAME_SUB(82586818)(State &, addr_t, Memory *);
 extern "C" Memory *GAME_SUB(8257c728)(State &, addr_t, Memory *);
+extern "C" Memory *GAME_SUB(8477089c)(State &, addr_t, Memory *);
+extern "C" Memory *GAME_SUB(825858a8)(State &, addr_t, Memory *);
 namespace reflection_lookup {
 // ClassType.OnAfterDeserialize resolves the same assembly-qualified names
 // for many battle components. IL2CPP walks the image from the first type
@@ -22,6 +24,33 @@ namespace reflection_lookup {
 constexpr addr_t findClass = GAME_PC(8257c728);
 constexpr addr_t classReturn = GAME_PC(825787c4);
 constexpr addr_t typeTable = GAME_PC(879a5ef0);
+constexpr addr_t fromHandle = GAME_PC(8477089c);
+constexpr addr_t handleReady = GAME_PC(8799c8d2);
+constexpr addr_t systemType = GAME_PC(87360478);
+
+// Component registration asks for System.Type for each receiver. The class
+// and value-type branches of Class::FromIl2CppType read the definition
+// index. A populated slot lets us go straight to the VM's locked lookup
+// with the canonical byval_arg. Never cache a managed Type object.
+inline Memory *handle(State &s, addr_t pc, Memory *m) {
+    auto fallback = [&] { return GAME_SUB(8477089c)(s, pc, m); };
+    auto ptr = [m](addr_t p) { return __remill_read_memory_64(m, p); };
+    const auto type = s.gpr.x0.qword;
+    if (!type || __bunker_guest_poll_requested() ||
+        !(__remill_read_memory_8(m, handleReady) & 1)) return fallback();
+    const auto kind = __remill_read_memory_8(m, type + 10);
+    if (kind != 0x11 && kind != 0x12) return fallback();
+    const auto slot = ptr(systemType), system = slot ? ptr(slot) : 0;
+    if (!system || ((__remill_read_memory_8(m, system + 0x12f) & 2) &&
+                    !__remill_read_memory_32(m, system + 0xe0))) return fallback();
+    const auto index = __remill_read_memory_32(m, type);
+    const auto table = ptr(typeTable);
+    if (!table || index > INT32_MAX) return fallback();
+    const auto klass = ptr(table + 8ull * index);
+    if (!klass) return fallback();
+    s.gpr.x0.qword = klass + 0x20;
+    return GAME_SUB(825858a8)(s, GAME_PC(825858a8), m);
+}
 
 inline Memory *byName(State &s, addr_t pc, Memory *memory) {
     const auto image = s.gpr.x0.qword, name = s.gpr.x1.qword;

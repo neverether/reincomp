@@ -28,6 +28,7 @@ using bunker::windows::SignalHost;
 #include "reflection-lookup.h"
 #include "unity-comparison.h"
 #include "battle-data.h"
+#include "text-layout.h"
 #include "startup-block.h"
 namespace {
 Pthreads *threads;
@@ -510,6 +511,8 @@ extern "C" void __wrap__ZN6recomp21PublishGuestOverridesEv(){
     recomp::AddGuestDirectEntry(reflection_lookup::findClass,reflection_lookup::byName);
     unity_object::install();
     recomp::AddGuestDirectEntry(battle_data::findData,battle_data::find);
+    recomp::AddGuestDirectEntry(text_layout::saveWrap,text_layout::save);
+    recomp::AddGuestDirectEntry(reflection_lookup::fromHandle,reflection_lookup::handle);
     recomp::AddGuestDirectEntry(startup_block::entry,startup_block::run);
     recomp::AddGuestDirectEntry(GAME_PC(825aad50),native_gc::stop);
     recomp::AddGuestDirectEntry(GAME_PC(825aae3c),native_gc::start);

@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 #include <thread>
 #include <unordered_map>
 #include <vector>
@@ -21,6 +22,9 @@ extern "C" Memory *GAME_SUB(83493014)(State &,addr_t,Memory *);
 extern "C" Memory *GAME_SUB(82a6d1dc)(State &,addr_t,Memory *);
 extern "C" Memory *GAME_SUB(82945d40)(State &,addr_t,Memory *);
 extern "C" Memory *GAME_SUB(829482d4)(State &,addr_t,Memory *);
+extern "C" Memory *GAME_SUB(8287f7c8)(State &,addr_t,Memory *);
+extern "C" Memory *GAME_SUB(83f3ff48)(State &,addr_t,Memory *);
+extern "C" Memory *GAME_SUB(847bf608)(State &,addr_t,Memory *);
 constexpr addr_t firstRow=GAME_PC(827bf158),groupRows=GAME_PC(827bf21c);
 // CalculatorQuest.IsValidEventQuestTerm filters schedule rows by QuestId,
 // then evaluates the date and cron rules for all matching rows.
@@ -52,6 +56,28 @@ static thread_local bool sweepStarted=false;
 static thread_local std::vector<int32_t> verifyIds;
 struct Range { addr_t array; int32_t first,last; uint8_t ascending,hasValue; };
 template<class T> static T read(addr_t at){T v;std::memcpy(&v,reinterpret_cast<void *>(at),sizeof(v));return v;}
+
+// The shared reference-type RangeView indexer is the inner loop of deck,
+// status and shop queries. Keep the game's checks and exceptions on every
+// exceptional case, including a class which still needs initialization.
+constexpr addr_t indexReady=GAME_PC(8799ca94);
+static Memory *rangeItem(State &s,addr_t pc,Memory *memory){
+    const auto source=s.gpr.x0.qword,method=s.gpr.x2.qword;
+    auto fallback=[&]{return GAME_SUB(847bf608)(s,pc,memory);};
+    if(!source || !method || __bunker_guest_poll_requested() ||
+       !(__remill_read_memory_8(memory,indexReady)&1))return fallback();
+    const auto view=read<Range>(source);
+    const auto index=uint32_t(s.gpr.x1.dword);
+    if(!view.hasValue || !view.array || view.first<0 || view.last<view.first ||
+       index>uint32_t(view.last-view.first) || view.last==INT32_MAX)return fallback();
+    const auto klass=read<addr_t>(method+0x18);
+    if(!klass || !(read<uint8_t>(klass+0x12e)&1))return fallback();
+    const auto pos=view.ascending?view.first+index:view.last-index;
+    if(pos>=read<uint32_t>(view.array+0x18))return fallback();
+    s.gpr.x0.qword=read<addr_t>(view.array+0x20+sizeof(addr_t)*pos);
+    s.gpr.pc.qword=s.gpr.x30.qword;
+    return memory;
+}
 
 struct Bounds { int32_t first=0,last=-1; };
 
@@ -212,6 +238,50 @@ struct SceneIndex {
 static Memory *generateScenes(State &s,addr_t pc,Memory *memory){
     SceneIndex index;
     return GAME_SUB(8307e034)(s,pc,memory);
+}
+
+// Best-power calculation sorts overlapping equipment in each saved deck.
+// Use the actual culture's answer for repeated pairs of short strings. Keep
+// neither the strings nor comparisons beyond this synchronous list build.
+struct DeckSort {
+    inline static thread_local DeckSort *current=nullptr;
+    DeckSort *previous=current;
+    addr_t culture=0;
+    std::unordered_map<std::u16string,uint64_t> comparisons;
+    DeckSort(){current=this;}
+    ~DeckSort(){current=previous;}
+    DeckSort(const DeckSort &)=delete;
+    DeckSort &operator=(const DeckSort &)=delete;
+};
+static Memory *buildDeckList(State &s,addr_t pc,Memory *memory){
+    DeckSort sort;
+    return GAME_SUB(8287f7c8)(s,pc,memory);
+}
+static Memory *compareDeckText(State &s,addr_t pc,Memory *memory){
+    auto *sort=DeckSort::current;
+    const auto culture=s.gpr.x0.qword,a=s.gpr.x1.qword,b=s.gpr.x2.qword,caller=s.gpr.x30.qword;
+    auto fallback=[&]{return GAME_SUB(83f3ff48)(s,pc,memory);};
+    if(!sort || !culture || !a || !b || s.gpr.x3.dword || __bunker_guest_poll_requested() ||
+       (sort->culture && sort->culture!=culture))return fallback();
+    const auto na=read<uint32_t>(a+0x10),nb=read<uint32_t>(b+0x10);
+    if(na>64 || nb>64)return fallback();
+    sort->culture=culture;
+    // Length-prefix the first string so embedded nulls and different splits
+    // of the same characters cannot alias. Copy the UTF-16 payloads once.
+    std::u16string key(1+na+nb,0);
+    key[0]=char16_t(na);
+    std::memcpy(key.data()+1,reinterpret_cast<const void *>(a+0x14),na*2);
+    std::memcpy(key.data()+1+na,reinterpret_cast<const void *>(b+0x14),nb*2);
+    auto it=sort->comparisons.find(key);
+    if(it!=sort->comparisons.end()){
+        s.gpr.x0.qword=it->second;
+        s.gpr.pc.qword=caller;
+        return memory;
+    }
+    auto result=fallback();
+    if(s.gpr.pc.qword==caller && sort->comparisons.size()<16384)
+        sort->comparisons.emplace(std::move(key),uint64_t(s.gpr.x0.qword));
+    return result;
 }
 
 // CreateQuestBonusGohobiList repeatedly enumerates the same deferred Where
@@ -420,6 +490,9 @@ static Memory *verify(State &s,addr_t pc,Memory *memory){
 }
 static void install(VerifyQuery run=nullptr){
     recomp::AddGuestDirectEntry(GAME_PC(8307e034),generateScenes);
+    recomp::AddGuestDirectEntry(GAME_PC(8287f7c8),buildDeckList);
+    recomp::AddGuestDirectEntry(GAME_PC(83f3ff48),compareDeckText);
+    recomp::AddGuestDirectEntry(GAME_PC(847bf608),rangeItem);
     recomp::AddGuestDirectEntry(GAME_PC(847c006c),all);
     recomp::AddGuestDirectEntry(GAME_PC(843d6fa4),sortedRange<PairKey,GAME_SUB(843d6fa4)>);
     recomp::AddGuestDirectEntry(GAME_PC(843d6244),sortedRange<int32_t,GAME_SUB(843d6244)>);
