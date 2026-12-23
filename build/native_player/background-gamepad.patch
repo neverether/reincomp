@@ -38,8 +38,8 @@ diff --git a/android_controller.py b/android_controller.py
 @@ -245,8 +254,9 @@ def view(request: Request, pad: str = "xbox", message: str = "", error: str = ""
  @router.post("/controller")
  def save(request: Request, pad: str = Form("xbox"), gamepad: str | None = Form(None), cursor_speed: str = Form("normal"), dead_zone: str = Form("normal"), direct_buttons: str = Form("on"),
--         walk_toggle: str = Form("on"), touchpad: str = Form("on"), ring_fade: str = Form("on"), native_movement: str = Form("off"), bindings: str | None = Form(None), pointer: str | None = Form(None)):
-+         walk_toggle: str = Form("on"), touchpad: str = Form("on"), ring_fade: str = Form("on"), native_movement: str = Form("off"), bindings: str | None = Form(None), pointer: str | None = Form(None),
+-         walk_toggle: str = Form("on"), touchpad: str = Form("on"), ring_fade: str = Form("on"), native_movement: str | None = Form(None), bindings: str | None = Form(None), pointer: str | None = Form(None)):
++         walk_toggle: str = Form("on"), touchpad: str = Form("on"), ring_fade: str = Form("on"), native_movement: str | None = Form(None), bindings: str | None = Form(None), pointer: str | None = Form(None),
 +         background_gamepad: str | None = Form(None)):
      desktop(request)
      try:
@@ -53,8 +53,8 @@ diff --git a/android_platforms.py b/android_platforms.py
 @@ -210,5 +210,6 @@ def controller_view(request: Request, platform: str = "", pad: str = "xbox", mes
  def controller_save(platform: str = Form(...), pad: str = Form("xbox"), gamepad: str | None = Form(None), cursor_speed: str = Form("normal"),
                      dead_zone: str = Form("normal"), direct_buttons: str = Form("on"), walk_toggle: str = Form("on"),
--                    touchpad: str = Form("on"), ring_fade: str = Form("on"), native_movement: str = Form("off"), bindings: str | None = Form(None), pointer: str | None = Form(None)):
-+                    touchpad: str = Form("on"), ring_fade: str = Form("on"), native_movement: str = Form("off"), bindings: str | None = Form(None), pointer: str | None = Form(None),
+-                    touchpad: str = Form("on"), ring_fade: str = Form("on"), native_movement: str | None = Form(None), bindings: str | None = Form(None), pointer: str | None = Form(None)):
++                    touchpad: str = Form("on"), ring_fade: str = Form("on"), native_movement: str | None = Form(None), bindings: str | None = Form(None), pointer: str | None = Form(None),
 +                    background_gamepad: str | None = Form(None)):
      pad = pad if pad in android_controller.PADS else "xbox"
      if platform not in PLATFORMS:

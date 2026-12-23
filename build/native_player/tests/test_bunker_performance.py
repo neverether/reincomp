@@ -18,6 +18,29 @@ CHECKOUT = os.environ.get("BUNKER_CHECKOUT")
 
 @unittest.skipUnless(CHECKOUT, "set BUNKER_CHECKOUT to a prepared checkout")
 class DesktopAssets(unittest.TestCase):
+    def test_mobile_movement_stages_twice(self):
+        from prepare_mobile_mods import stage_mobile_movement
+
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            main = Path("android/app/src/main")
+            files = (main / "cpp/desktop-move.h", main / "cpp/pad-native-game.h",
+                     main / "python/android_controller.py", main / "python/android_platforms.py",
+                     Path("translations/bunker/en.json"))
+            for path in files:
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(Path(CHECKOUT) / path, root / path)
+            for _ in range(2):
+                stage_mobile_movement(root)
+            cpp = root / main / "cpp"
+            self.assertEqual((cpp / "desktop-move.h").read_bytes(),
+                             (native_release.NATIVE / "desktop-move.h").read_bytes())
+            self.assertIn("using desktop_move::configure;", (cpp / "pad-native-game.h").read_text())
+            controller = (root / main / "python/android_controller.py").read_text(encoding="utf-8")
+            self.assertIn('DEFAULTS["native_movement"] = "on"', controller)
+            labels = json.loads((root / "translations/bunker/en.json").read_bytes())
+            self.assertIn("Enabled by default", labels["pods.controller.setting.native_movement_info"])
+
     def test_windows_server_keeps_regional_details_and_consumable_names(self):
         server = Path(CHECKOUT) / "server"
         details = (server / "internal/service/bunker_gacha_details.go").resolve()
@@ -87,6 +110,9 @@ class DesktopAssets(unittest.TestCase):
         from fastapi import FastAPI
         from fastapi.testclient import TestClient
 
+        def movement(html):
+            return html.partition('name="native_movement"')[2].partition("</select>")[0]
+
         with TemporaryDirectory() as temp, patch.dict(sys.modules), patch.object(sys, "path", sys.path.copy()):
             app = Path(temp) / "app"
             shutil.copytree(Path(CHECKOUT) / "android/app/src/main/python", app)
@@ -114,6 +140,14 @@ class DesktopAssets(unittest.TestCase):
                     self.assertEqual(page.status_code, 200)
                     self.assertIn("Gamepad input", page.text)
                     self.assertIn('name="gamepad"', page.text)
+                    self.assertIn('value="on" selected', movement(page.text))
+                    self.assertNotIn('Starts off.', page.text)
+                    client.post(url, data={"platform": device})
+                    self.assertIn("native_movement=on\n", path.read_text())
+                    client.post(url, data={"platform": device, "native_movement": "off"})
+                    self.assertIn('value="off" selected', movement(client.get(url).text))
+                    client.post(url, data={"platform": device, "cursor_speed": "fast"})
+                    self.assertEqual(android_controller.read_settings(path)["native_movement"], "off")
                     select = page.text.partition('name="background_gamepad"')
                     self.assertEqual(bool(select[1]), desktop)
                     if not desktop:

@@ -30,7 +30,6 @@ int main(){
     for(int field=0;field<3;++field)
         for(int direction=0;direction<=4;++direction)
             for(int confirm=0;confirm<4;++confirm)game.focus(direction,confirm,field,from,at);
-    pad_native_game::configure("native_movement=on\n");
     assert(game.moving());
     assert(!game.move(1,0,0));  // the field's movement controller
     assert(!game.move(1,0,2));  // the real-time battle's pan listener

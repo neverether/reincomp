@@ -1,9 +1,11 @@
 # Gamepad movement without a synthetic touch
 
-Status: static trace from Global 3.7.1 (`global-metadata.dat` + `libil2cpp.so` in
-`work/cursor/game-test/data`). It has not yet been checked at runtime.
+Native gamepad movement is enabled by default on Windows, Linux, Android and iOS. The
+Controller page lets you turn it off. Existing `native_movement=off` settings are preserved.
+On phones, the stick drives the field character directly and real-time battles keep touch steering.
+See [Every player](#every-player) for the shared implementation.
 
-## Today
+## Touch fallback
 
 `desktop-input.h` turns the left stick and D-pad into a floating-joystick finger (`movement`,
 id `0x40000001`). That finger is returned through the hooked `Input.touchCount` and `GetTouch`.
@@ -270,9 +272,8 @@ Resolved on 2026-12-19:
 - **Auto-run and the stick** (question 3 below): `AutoRunButtonAction.OnMoveStart` on the stick's begin
   cancels auto-run as a finger does. After X, a 0.4 s push stopped the run before the door.
 - **Pad connect** (re-run in a turn-based battle): plugging in with the stick pushed made no movement
-  finger, and the battle's native pan began. The 3-frame hold now applies only with `REINCOMP_PAD_MOVE`;
-  without it the stick is always the movement finger and the hold only delayed it (the input unit test
-  caught that).
+  finger, and the battle's native pan began. The connection hold applies only when native movement
+  is enabled. Touch steering starts immediately when it is off.
 - **Turn-based battle menu**: focus works there (table above).
 - **Locked screens**: played in the level-349 save (table above).
 - **Background play.** With `background_gamepad=on` the pad worked behind other windows, but the game ran
@@ -290,7 +291,7 @@ Still open:
 - Information's links and Notices' entries (offline: empty) were not pressed.
 - The level-349 save played through its daily login bonus, News and anniversary movie in these runs.
 
-## Every player (2026-12-19)
+## Every player
 
 The native work (D-pad focus with A and B through the game's own handlers, Y's story skip, native stick
 movement, background play and the whole-file settings reader) now runs on Windows, Linux, Android and
@@ -306,13 +307,14 @@ iOS from one copy of the code:
 - `build/native_player/mobile-pad.h`: the phones' hand-over. Android's `PadInput.java` (UI thread) and
   iOS's `LunarPad.m` post the pad and get back which buttons the game side owns and where to park the
   ring. The game side runs on Unity's thread from `real_time_frame()`. `build/prepare_mobile_mods.py`
-  (`add_native_pad`) installs it, and it can be rerun on an integrated tree.
+  stages the shared movement code and Controller page in the pinned Bunker checkout.
 - Y's story skip is also in Bunker's shared controller core (`mod_player.py` `add_story_skip`), so every
   player's Y presses the Recollection menu's skip when Bunker's own skip has nothing to press.
-- Native movement is a Controller page setting on every player ("Native gamepad movement",
-  `native_movement=on` in `controller.conf`, off by default; `REINCOMP_PAD_MOVE` still overrides it on
-  the desktop). On the phones it applies to the field only: real-time battles there still steer with the
-  movement finger.
+- A missing file or omitted setting enables native movement. On desktop, `REINCOMP_PAD_MOVE=0`
+  disables it and `REINCOMP_PAD_MOVE=1` forces it on. Set `REINCOMP_PAD_MOVE_TRACE=1` to write
+  `movement-probe.log` and sample the actor's state for diagnostics.
+- Centering or disconnecting the stick ends a live pan once. Subsequent idle movement samples
+  use the handle already cached by field focus. Only active movement needs the gesture data.
 - Gesture presses use pointer id 0 off Windows. On Android, A on a Gesture control (Missions' Close, its
   tabs, Receive) called `OnPointerDown`/`OnPointerUp` without error, but nothing happened while the
   pointer had a new `PointerEventData`'s id, -1 (the mouse). With id 0 (a finger) it works. The Windows

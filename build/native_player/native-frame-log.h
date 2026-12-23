@@ -157,7 +157,7 @@ extern "C" __declspec(dllexport) void DesktopPadSettings(const char *text,float 
         const std::string_view conf=text?text:"";
         padInBackground=desktop_pad::setting(conf,"background_gamepad=")=="on" && desktop_pad::setting(conf,"gamepad=")!="off";
         // The movement stick to the game's own pan listener in place of a finger (desktop-move.h).
-        desktop_move::configure(desktop_pad::setting(conf,"native_movement=")=="on");
+        desktop_move::configure(conf);
     }
     control_hints::refresh(battle_hud::scene.view,text);
     bunker_pad_settings(&settings);

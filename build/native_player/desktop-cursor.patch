@@ -15,8 +15,8 @@ diff --git a/android_controller.py b/android_controller.py
      settings = dict(DEFAULTS)
 +    desktop = device in ("windows", "linux")
      for key, value in choices.items():
-         if key == "gamepad" and value is None:
-             value = read_settings(path)["gamepad"]
+         if key in ("gamepad", "native_movement") and value is None:
+             value = read_settings(path)[key]
 +        if desktop and key == "ring_fade" and value == "hidden":
 +            settings[key] = value
 +            continue
@@ -39,8 +39,8 @@ diff --git a/android_controller.py b/android_controller.py
 @@ -238,8 +245,8 @@ def view(request: Request, pad: str = "xbox", message: str = "", error: str = ""
  @router.post("/controller")
  def save(request: Request, pad: str = Form("xbox"), gamepad: str | None = Form(None), cursor_speed: str = Form("normal"), dead_zone: str = Form("normal"), direct_buttons: str = Form("on"),
--         walk_toggle: str = Form("on"), touchpad: str = Form("on"), ring_fade: str = Form("on"), native_movement: str = Form("off"), bindings: str | None = Form(None)):
-+         walk_toggle: str = Form("on"), touchpad: str = Form("on"), ring_fade: str = Form("on"), native_movement: str = Form("off"), bindings: str | None = Form(None), pointer: str | None = Form(None)):
+-         walk_toggle: str = Form("on"), touchpad: str = Form("on"), ring_fade: str = Form("on"), native_movement: str | None = Form(None), bindings: str | None = Form(None)):
++         walk_toggle: str = Form("on"), touchpad: str = Form("on"), ring_fade: str = Form("on"), native_movement: str | None = Form(None), bindings: str | None = Form(None), pointer: str | None = Form(None)):
      desktop(request)
      try:
 -        write_settings(bindings=bindings, device=device(request), cursor_speed=cursor_speed, dead_zone=dead_zone, direct_buttons=direct_buttons, walk_toggle=walk_toggle,
@@ -59,8 +59,8 @@ diff --git a/android_platforms.py b/android_platforms.py
 @@ -209,5 +210,5 @@ def controller_view(request: Request, platform: str = "", pad: str = "xbox", mes
  def controller_save(platform: str = Form(...), pad: str = Form("xbox"), gamepad: str | None = Form(None), cursor_speed: str = Form("normal"),
                      dead_zone: str = Form("normal"), direct_buttons: str = Form("on"), walk_toggle: str = Form("on"),
--                    touchpad: str = Form("on"), ring_fade: str = Form("on"), native_movement: str = Form("off"), bindings: str | None = Form(None)):
-+                    touchpad: str = Form("on"), ring_fade: str = Form("on"), native_movement: str = Form("off"), bindings: str | None = Form(None), pointer: str | None = Form(None)):
+-                    touchpad: str = Form("on"), ring_fade: str = Form("on"), native_movement: str | None = Form(None), bindings: str | None = Form(None)):
++                    touchpad: str = Form("on"), ring_fade: str = Form("on"), native_movement: str | None = Form(None), bindings: str | None = Form(None), pointer: str | None = Form(None)):
      pad = pad if pad in android_controller.PADS else "xbox"
      if platform not in PLATFORMS:
 @@ -215,5 +216,5 @@ def controller_save(platform: str = Form(...), pad: str = Form("xbox"), gamepad:

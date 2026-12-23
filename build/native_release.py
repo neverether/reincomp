@@ -189,6 +189,25 @@ def prepare_desktop_app(app):
     prepare_timeline(app)
 
 
+def controller_patch(folder, patch):
+    run('git', '-c', 'core.autocrlf=false', 'apply', '--no-index', '--ignore-space-change',
+        NATIVE/patch, cwd=folder,
+        env={**os.environ, 'GIT_CEILING_DIRECTORIES': str(folder.resolve().parent)})
+
+
+def prepare_native_movement(app, *catalogues):
+    """Keep Bunker's controller page and both save routes in sync with the player."""
+    if 'DEFAULTS["native_movement"] = "on"' not in (app/'android_controller.py').read_text(encoding='utf-8'):
+        controller_patch(app, 'native-movement.patch')
+    for catalogue in (app/'bunker_en.json', *catalogues):
+        if not catalogue.is_file():
+            continue
+        source = catalogue.read_text(encoding='utf-8')
+        updated = source.replace('D-pad walks on the field. Starts off.', 'D-pad walks on the field. Enabled by default.')
+        if updated != source:
+            catalogue.write_text(updated, encoding='utf-8', newline='\n')
+
+
 def prepare_timeline(app, web_root=None):
     require_shared(app, 'archive/static/programme.js')
     require_shared(web_root or app, 'web/static/js/run-timeline.js', 'web/static/css/run-timeline.css')
@@ -196,14 +215,13 @@ def prepare_timeline(app, web_root=None):
 
 def prepare_desktop_cursor(app):
     """Add the PC-only settings after the shared controller editor is present."""
+    prepare_native_movement(app)
     for marker, patch in (('pods.controller.setting.gamepad', 'gamepad.patch'),
                           ('import desktop_cursor', 'desktop-cursor.patch'),
                           ('background_gamepad', 'background-gamepad.patch')):
         if marker in (app/'android_controller.py').read_text(encoding='utf-8'):
             continue
-        run('git', '-c', 'core.autocrlf=false', 'apply', '--no-index', '--ignore-space-change',
-            NATIVE/patch, cwd=app,
-            env={**os.environ, 'GIT_CEILING_DIRECTORIES': str(app.resolve().parent)})
+        controller_patch(app, patch)
         if patch == 'desktop-cursor.patch':
             # Bunker sorts its imports differently across versions, so the
             # import goes in by hand rather than as patch context.
