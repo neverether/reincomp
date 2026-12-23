@@ -7,7 +7,7 @@ above the dated sections it holds.
 
 ## 1.9.1 (2026-12-23)
 
-- **Global and JP on Windows and Linux** now use the same 1,250 notices as Bunker 2.10.1 across the web builders, offline builders and RecompLauncher. Three anniversary articles clarify draw limits, ticket options and ten-pull guarantees.
+- **Global and JP on Windows and Linux** now use the same 1,250 notices as Bunker 2.10.2 across the web builders, offline builders and RecompLauncher. Three anniversary articles clarify draw limits, ticket options and ten-pull guarantees.
 - When you launch the updated player, it refreshes known older copies of the official notice pack. Custom packs are preserved.
 - **Pod Programs › Costumes › Review karma** explains how to choose effects and opens an eligible costume. Compare the current and proposed effects before confirming.
 - **Bunker’s All in One** uses the game’s lettering on its large panel. The unlimited free single and ten-pulls still give each of the 808 rewards an equal chance.
