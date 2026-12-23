@@ -533,7 +533,7 @@ func TestLinuxDisplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	state, _ := os.ReadFile(linuxDisplayFile(data))
-	if want := "width=1920\nheight=1080\nmode=borderless\nfps=143\ntexture_skip=1\neffects_off=5\nidle=1\nsupersample=0\nshadow_map=0\nshadow_strength=0\nshadow_detail=0\nprofile=400,160,140,100,0,0,100,100\n"; string(state) != want {
+	if want := "width=1920\nheight=1080\nmode=borderless\nfps=143\ntexture_skip=1\neffects_off=5\nidle=1\nsupersample=0\nshadow_map=0\nshadow_strength=0\nshadow_detail=0\nframe_stats=0\nprofile=400,160,140,100,0,0,100,100\n"; string(state) != want {
 		t.Fatalf("display state = %q, want %q", state, want)
 	}
 	cmd := linuxCommand("/player/game", root, data, "view", "home", true, display)
@@ -550,7 +550,7 @@ func TestLinuxDisplay(t *testing.T) {
 	display, _ = savedDisplay(data, "", "")
 	writeLinuxDisplay(data, display)
 	state, _ = os.ReadFile(linuxDisplayFile(data))
-	if want := "width=0\nheight=0\nmode=exclusive\nfps=60\ntexture_skip=0\neffects_off=0\nidle=0\nsupersample=0\nshadow_map=4096\nshadow_strength=120\nshadow_detail=35\nprofile=900,160,140,112,-27,0,100,100\n"; string(state) != want {
+	if want := "width=0\nheight=0\nmode=exclusive\nfps=60\ntexture_skip=0\neffects_off=0\nidle=0\nsupersample=0\nshadow_map=4096\nshadow_strength=120\nshadow_detail=35\nframe_stats=0\nprofile=900,160,140,112,-27,0,100,100\n"; string(state) != want {
 		t.Fatalf("native display state = %q", state)
 	}
 	hdrCommand := linuxCommand("/player/game", root, data, "view", "home", false, display)

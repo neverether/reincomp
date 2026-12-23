@@ -34,9 +34,19 @@ const LinuxUpscaler *load() {
 }
 }
 
+int linuxSupersampleStats(int *size, char *name, int length);
+static const LinuxUpscaler *upscaler() {
+    static const auto *api = load();
+    return api;
+}
+// For the frame rate overlay (display_settings.cpp).
+int linuxPictureStats(int *size, char *name, int length) {
+    return upscaler() ? upscaler()->stats(size, name, length) : linuxSupersampleStats(size, name, length);
+}
+
 Callback wrapLinuxSupersample(const char *, Callback);
 Callback wrapLinuxDisplay(const char *name, Callback call) {
-    static const auto *api = load();
+    static const auto *api = upscaler();
     if (!api) return wrapLinuxSupersample(name, std::move(call));
     if (!call) return call;
     if (!std::strcmp(name,"UnityEngine.Camera::GetCullingParameters_Internal"))

@@ -87,6 +87,11 @@ fi
 # Battle scheduler and device handoffs are shared by Windows and Linux.
 g++ -std=c++17 -O2 -Wall -Wextra "$here/../../native_player/tests/real-time-battle.cpp" -o "$out/real_time"
 "$out/real_time"
+# Display's frame rate overlay (Bunker's frame_stats.c): what it is told, and that the player feeds it.
+g++ -std=c++17 -Wall -Wextra "$here/../../native_player/tests/frame-picture.cpp" -o "$out/frame_picture"
+"$out/frame_picture"
+grep -q 'frameStats(current.frameStats)' "$here/../display_settings.cpp" && grep -q 'frame_stats_rules\.c' "$here/../CMakeLists.txt" ||
+    { echo "FAIL the player does not build in or feed the frame rate overlay"; exit 1; }
 # The native controller every player shares, its game side, and the phones' bridge against Bunker's core.
 g++ -std=c++17 -O2 -Wall -Wextra "$here/../../native_player/tests/pad-native.cpp" -o "$out/pad_native"
 "$out/pad_native"

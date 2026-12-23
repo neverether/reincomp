@@ -37,6 +37,11 @@ set(bunker_sources
     "${header_source}" "${bunker_core}/bunker_button_layout.c" "${bunker_core}/arena_season.c" "${bunker_core}/big_hunt_season.c"
     "${bunker_core}/controller_rules.c" ${mod_driver_sources} "${bunker_core}/battle_mods_settings.c"
     "${bunker_core}/voice_language.c" "${bunker_core}/voice_language_step.c" "${bunker_core}/roulette_ads.c" "${bunker_core}/title_now.c")
+# The frame rate overlay (Bunker 2.9 and later), fed by display_settings.cpp.
+if(EXISTS "${bunker_core}/frame_stats.c")
+  set(frame_stats ON)
+  list(APPEND bunker_sources "${bunker_core}/frame_stats.c" "${bunker_core}/frame_stats_rules.c")
+endif()
 set_source_files_properties(${bunker_sources} PROPERTIES COMPILE_OPTIONS "-std=gnu11")
 add_library(GameAssembly SHARED api.S asset_bundles.cpp bunker_events.cpp engine_bridge.cpp firebase_linux.cpp display_settings.cpp supersample.cpp game_assembly.cpp game_pages.cpp game_traces.S header_button.cpp movie_player.cpp native_gc.cpp octo_download.cpp pad_native.cpp play_core.cpp restart_scene.cpp
     ${bunker_sources}
@@ -50,6 +55,9 @@ target_compile_features(GameAssembly PRIVATE cxx_std_17)
 target_compile_options(GameAssembly PRIVATE -O2 -fvisibility=hidden)
 target_compile_definitions(GameAssembly PRIVATE ADDRESS_SIZE_BITS=64)
 target_include_directories(GameAssembly PRIVATE "${GENERATED}" "${root}/runtime" "${root}/host" "${root}/third_party/remill-include" "${CMAKE_CURRENT_BINARY_DIR}" "${bunker_core}")
+if(frame_stats)
+  target_compile_definitions(GameAssembly PRIVATE REINCOMP_FRAME_STATS)
+endif()
 # A verification build: the core writes what each press met to bunker-pad.log beside the player.
 if(BUNKER_PAD_TRACE)
   target_compile_definitions(GameAssembly PRIVATE BUNKER_PAD_TRACE)

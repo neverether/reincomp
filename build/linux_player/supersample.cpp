@@ -76,6 +76,11 @@ static_assert(sizeof(Descriptor)==0x34);
 P camera=nullptr, finalCommand=nullptr, asset=nullptr;
 int active=0, width=0, height=0;       // this camera's percent and pixel size
 float originalScale=1;
+int lastDrawn=-9;                      // the frame that was in
+int frameCount() {
+    static const auto count=engine<int(*)()>("UnityEngine.Time::get_frameCount");
+    return count();
+}
 bool modified=false;
 Target colour{};                       // the camera's colour texture, as the final blit names it
 bool colourKnown=false;
@@ -135,7 +140,7 @@ void prepare(P cam) {
     rect(cam,whole);
     if (std::abs(whole[0])>1.e-5f || std::abs(whole[1])>1.e-5f || std::abs(whole[2]-1.f)>1.e-5f || std::abs(whole[3]-1.f)>1.e-5f) return;
     // The scale is read after culling and holds for this camera only (restore puts it back).
-    camera=cam; asset=current; active=now; width=w; height=h;
+    camera=cam; asset=current; active=now; width=w; height=h; lastDrawn=frameCount();
     stack=Stack{};
     std::memcpy(&originalScale,static_cast<char *>(asset)+0x48,sizeof(float));
     const float scale=now/100.f;
@@ -201,6 +206,14 @@ template<class Work> void guarded(Work work) {
     if (broken) return;
     try { work(); } catch (const Missing &missing) { fail(missing.what); }
 }
+}
+
+// The size the scene is drawn at now, for the frame rate overlay; 0 when it is the window's. Unity's main thread.
+int linuxSupersampleStats(int *size,char *name,int length) {
+    if (broken || lastDrawn<0 || frameCount()-lastDrawn>2) return 0;
+    size[0]=width*active/100; size[1]=height*active/100;
+    if (length>0) *name=0;
+    return 1;
 }
 
 void setLinuxSupersample(int value) { wanted.store(percent(value),std::memory_order_relaxed); }

@@ -7,7 +7,8 @@
 // frame_rate.h), texture_skip, effects_off, idle, supersample (the percent of
 // the window the scene is drawn at), 3D shadows and scene color. The window's first
 // size comes from Unity's own arguments; this applies the rest and any change
-// while the game runs. Effects and idle pacing are not applied here: on
+// while the game runs, and frame_stats (the corner of Bunker's frame rate
+// overlay, 0 for off). Effects and idle pacing are not applied here: on
 // Windows they come from Bunker's native modules, which this player lacks.
 #include <algorithm>
 #include <chrono>
@@ -25,6 +26,14 @@
 #include "../../host/load_gc.h"
 #include "hdr_linux.h"
 #include "../native_player/scene-shadows.h"
+#ifdef REINCOMP_FRAME_STATS
+extern "C" {
+#include "frame_stats.h"
+}
+#include "../native_player/frame-picture.h"
+void *linuxBunkerResolve(const char *name);
+int linuxPictureStats(int *size,char *name,int length); // upscaler.cpp
+#endif
 
 namespace {
 using P = void *;
@@ -50,7 +59,7 @@ void il2cpp_gc_collect(int);
 template<class F> F engine(const char *name) { return reinterpret_cast<F>(il2cpp_resolve_icall(name)); }
 
 struct Settings {
-    int width=0,height=0,mode=3,fps=0,textureSkip=0,supersample=0;
+    int width=0,height=0,mode=3,fps=0,textureSkip=0,supersample=0,frameStats=0;
     scene_shadows::Settings shadows;
     hdr::Levels levels;
     bool valid=false;
@@ -74,6 +83,7 @@ Settings read(const char *path) {
     s.fps=values["fps"]=="game" ? 0 : number("fps",1,1000);
     s.textureSkip=number("texture_skip",0,2);
     s.supersample=number("supersample",0,200);
+    s.frameStats=number("frame_stats",0,4);
     s.shadows.map=number("shadow_map",0,4096);
     if (values.count("shadow_strength")) s.shadows.strength=number("shadow_strength",0,150);
     s.shadows.detail=number("shadow_detail",0,100);
@@ -183,6 +193,19 @@ static void applySavedVolume() {
     std::fprintf(stderr,"Audio: saved volume settings %s, pass %d\n",error?"could not be applied":"applied",passes);
 }
 
+// Display > Frame rate overlay (Bunker's frame_stats.c): the phones feed it from EventSystem.Update.
+static void frameStats(int corner) {
+#ifdef REINCOMP_FRAME_STATS
+    static const bool ready=frame_stats_init(linuxBunkerResolve,[](const char *line){ std::fprintf(stderr,"%s\n",line); })==0;
+    if (!ready) return;
+    frame_stats_picture([](FrameStatsPicture *picture){ frame_picture::fill(*picture,linuxPictureStats); });
+    frame_stats_show(corner);
+    frame_stats_frame();
+#else
+    (void)corner;
+#endif
+}
+
 void setLinuxSupersample(int percent);
 
 // The managed heap is initialized before the first Unity frame. Later
@@ -248,5 +271,6 @@ void applyLinuxDisplay() {
     if (current.valid) {
         applyFieldStep(current.fps);
         applyShadows(current.shadows);
+        frameStats(current.frameStats);
     }
 }

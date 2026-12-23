@@ -27,6 +27,7 @@ type displaySettings struct {
 	hdrColor, hdrHue, hdrWarmth             int
 	hdrContrast, hdrMidtones                int
 	shadowMap, shadowStrength, shadowDetail int
+	frameStats                              int  // the corner of Bunker's frame rate overlay (frame_stats.h), 0 for off
 	software                                bool // Mesa's llvmpipe on the CPU (renderer.go)
 }
 
@@ -112,6 +113,7 @@ func desktopDisplay(conf, fps, size string, mode func() (int, int, int)) display
 	if software || upscaler != "" {
 		supersample = 0
 	}
+	frameStats := map[string]int{"top_left": 1, "top_right": 2, "bottom_left": 3, "bottom_right": 4}[settings["frame_stats"]]
 	shadowMap := map[string]int{"2048": 2048, "4096": 4096}[settings["shadow_map"]]
 	shadowStrength := integer("shadow_strength", 100, 0, 150)
 	if effectsOff&1 != 0 {
@@ -121,7 +123,7 @@ func desktopDisplay(conf, fps, size string, mode func() (int, int, int)) display
 	return displaySettings{fps: fps, size: size, textureSkip: map[string]string{"half": "1", "quarter": "2"}[settings["textures"]],
 		effectsOff: effectsOff, idle: settings["idle"] == "on", windowMode: windowMode, nativeResolution: nativeResolution,
 		nativeSizeUnknown: nativeResolution && (width == 0 || height == 0), upscaler: upscaler,
-		fsrQuality: integer("fsr_quality", 1, 0, 4), sharpness: integer("fsr_sharpness", 20, 0, 100), supersample: supersample, software: software,
+		fsrQuality: integer("fsr_quality", 1, 0, 4), sharpness: integer("fsr_sharpness", 20, 0, 100), supersample: supersample, software: software, frameStats: frameStats,
 		shadowMap: shadowMap, shadowStrength: shadowStrength, shadowDetail: integer("shadow_detail", 0, 0, 100),
 		hdr: !software && settings["hdr"] == "on", hdrPeak: integer("hdr_peak", 400, 400, 4000),
 		hdrPaper: integer("hdr_paper", 160, 80, 400), hdrUI: integer("hdr_ui", 140, 80, 400),
@@ -191,6 +193,9 @@ func desktopCommand(game, root, data string, display displaySettings, windowSize
 		}
 		if display.idle {
 			cmd.Env = append(cmd.Env, "REINCOMP_BUNKER_IDLE=1")
+		}
+		if display.frameStats != 0 {
+			cmd.Env = append(cmd.Env, "REINCOMP_FRAME_OVERLAY="+strconv.Itoa(display.frameStats))
 		}
 	}
 	if display.fps != "game" {

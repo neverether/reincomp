@@ -180,6 +180,7 @@
   <div class="panel">
     {{ choice("fps", "pods.display.frame_rate", fps) }}
     {% if not linux %}{{ choice("idle", "pods.display.idle", idle) }}{% endif %}
+    {% if corners %}{{ choice("frame_stats", "pods.display.frame_stats", corners) }}{% endif %}
   </div>
   <h2 class="bracket-header" data-toc>{{ t("pods.display.effects") }}</h2>
   <div class="panel">

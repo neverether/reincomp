@@ -176,6 +176,7 @@ struct Pass {
         GLint ok=0;g.programInfo(program,GL_LINK_STATUS,&ok);if(!ok)throw std::runtime_error("could not link FSR depth and motion pass");
         g.arrays(1,&vao);g.samplers(1,&sampler);g.samplerParam(sampler,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
         g.samplerParam(sampler,GL_TEXTURE_MAG_FILTER,GL_NEAREST);g.samplerParam(sampler,GL_TEXTURE_COMPARE_MODE,GL_NONE);
+        running(bridge.upscaler().name());
         status("%s ready: %ux%u -> %ux%u",bridge.upscaler().name().c_str(),width,height,outW,outH);
     }
     ~Pass(){

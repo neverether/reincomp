@@ -110,6 +110,8 @@ def install(control, token):
     # On Windows the plugin sets the render scale; the Linux player does it itself (linux_player/supersample.cpp).
     supersampling = linux or present("Fsr31.dll")
     renderers = RENDERERS if offer_software(Path(__file__).parent, linux) else {"gpu": RENDERERS["gpu"]}
+    # The frame rate overlay came with Bunker 2.9; an older one has no choices to offer.
+    corners = getattr(display, "FRAME_STATS", [])
     router = APIRouter()
 
     def settings():
@@ -129,6 +131,7 @@ def install(control, token):
         result["renderer"] = renderer if renderer in renderers else "gpu"
         supersample = stored.get("supersample")
         result["supersample"] = supersample if supersample in SUPERSAMPLE else "off"
+        result["frame_stats"] = stored["frame_stats"] if stored.get("frame_stats") in dict(corners) else "off"
         # The launcher chose Software after the game crashed while starting; the page's next save drops the reason.
         result["renderer_reason"] = stored.get("renderer_reason", "") if result["renderer"] == "software" else ""
         result["hdr"] = "on" if stored.get("hdr") == "on" else "off"
@@ -149,7 +152,7 @@ def install(control, token):
             "active": "display", "settings": settings(), "fps": display.FPS, "upscalers": display.UPSCALE,
             "window_modes": WINDOW_MODES.items(), "resolutions": display.RESOLUTIONS, "textures": display.TEXTURES, "idle": display.IDLE,
             "effects": display.EFFECT, "message": message, "error": error, "linux": linux, "renderers": renderers.items(),
-            "supersampling": SUPERSAMPLE.items() if supersampling else (),
+            "supersampling": SUPERSAMPLE.items() if supersampling else (), "corners": corners,
             "hdr_levels": HDR_LEVELS, "hdr_colors": HDR_COLORS,
             "shadow_maps": SHADOW_MAPS.items(), "shadow_levels": SHADOW_LEVELS})
 
@@ -166,7 +169,8 @@ def install(control, token):
              hdr_warmth: int | None = Form(None, ge=-100, le=100),
              hdr_contrast: int | None = Form(None, ge=50, le=150),
              hdr_midtones: int | None = Form(None, ge=50, le=150),
-             window_mode: str = Form(None), renderer: str = Form(None), supersample: str = Form(None)):
+             window_mode: str = Form(None), renderer: str = Form(None), supersample: str = Form(None),
+             frame_stats: str = Form(None)):
         previous = settings()
         if shadow_map is None:
             shadow_map = previous["shadow_map"]
@@ -186,6 +190,10 @@ def install(control, token):
             renderer = previous["renderer"]
         if supersample is None:
             supersample = previous["supersample"]
+        if frame_stats is None:
+            frame_stats = previous["frame_stats"]
+        if frame_stats != "off" and frame_stats not in dict(corners):
+            return display.redirect(error="Choose a valid corner for the frame rate overlay.")
         if supersample not in SUPERSAMPLE:
             return display.redirect(error="Choose a valid supersampling.")
         if window_mode not in WINDOW_MODES:
@@ -204,6 +212,8 @@ def install(control, token):
                 target.write(f"window_mode={window_mode}\nrenderer={renderer}\n")
                 if supersample != "off":
                     target.write(f"supersample={supersample}\n")
+                if frame_stats != "off":
+                    target.write(f"frame_stats={frame_stats}\n")
                 target.write(f"shadow_map={shadow_map}\n")
                 for key, level in (("shadow_strength", shadow_strength), ("shadow_detail", shadow_detail)):
                     target.write(f"{key}={level if level is not None else previous[key]}\n")

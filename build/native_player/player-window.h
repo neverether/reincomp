@@ -1,4 +1,5 @@
 // The game's Win32 window owns its title, icons and Bunker's WebView2 pane.
+#include <atomic>
 #include <commctrl.h>
 #include <filesystem>
 #include <memory>
@@ -42,6 +43,15 @@ static HWND launcherWindow(){
     return window;
 }
 
+static std::atomic<int> &frameStatsCorner() {
+    static std::atomic<int> corner{[]{
+        const char *value=std::getenv("REINCOMP_FRAME_OVERLAY");
+        const int chosen=value ? std::atoi(value) : 0;
+        return chosen>0 && chosen<=4 ? chosen : 0;
+    }()};
+    return corner;
+}
+
 static bool setMode(HWND window,Mode mode,LPARAM size=0){
     if(mode!=Mode::Windowed && fullscreen.mode==Mode::Windowed){
         if(const auto *data=_wgetenv(L"REINCOMP_PLAYER_DATA"))window_size::save(window,data);
@@ -50,6 +60,12 @@ static bool setMode(HWND window,Mode mode,LPARAM size=0){
 }
 
 static LRESULT CALLBACK events(HWND window,UINT message,WPARAM w,LPARAM l,UINT_PTR id,DWORD_PTR){
+    if (message==WM_APP+0x376) {
+        // The frame rate overlay's corner (Bunker's frame_stats.h), 0 for off.
+        if (w>4) return 0;
+        frameStatsCorner().store(int(w),std::memory_order_relaxed);
+        return 1;
+    }
     if (message==WM_APP+0x375) {
         scene_shadows::Settings s{int(LOWORD(w)),int(LOWORD(l)),int(HIWORD(l))};
         if (w>UINT16_MAX || uint64_t(l)>UINT32_MAX || !s.valid()) return 0;

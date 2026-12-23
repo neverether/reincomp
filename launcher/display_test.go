@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -51,6 +52,25 @@ func TestBunkerDisplay(t *testing.T) {
 		d := desktopDisplay(tc.conf+"\nshadows=off\nbloom=off\nidle=on", tc.fps, tc.size, mode)
 		if d.fps != tc.wantFPS || d.size != tc.wantSize || d.textureSkip != tc.skip || d.effectsOff != 5 || !d.idle {
 			t.Errorf("settings %q, flags %q %q: got %+v", tc.conf, tc.fps, tc.size, d)
+		}
+	}
+}
+
+func TestFrameRateOverlay(t *testing.T) {
+	t.Setenv("REINCOMP_FRAME_OVERLAY", "")
+	mode := func() (int, int, int) { return 1920, 1080, 60 }
+	for value, corner := range map[string]int{"": 0, "off": 0, "on": 0, "top_left": 1, "top_right": 2, "bottom_left": 3, "bottom_right": 4} {
+		display := desktopDisplay("frame_stats="+value, "", "", mode)
+		if display.frameStats != corner {
+			t.Errorf("%q: corner %d, want %d", value, display.frameStats, corner)
+		}
+		cmd, err := desktopCommand("game", "root", t.TempDir(), display, display.size)
+		if err != nil {
+			t.Fatal(err)
+		}
+		given := strings.Contains(strings.Join(cmd.Env, "\n"), fmt.Sprintf("REINCOMP_FRAME_OVERLAY=%d", corner))
+		if given != (corner != 0) {
+			t.Errorf("%q: the player was told %v", value, given)
 		}
 	}
 }

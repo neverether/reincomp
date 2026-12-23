@@ -8,5 +8,6 @@ struct LinuxUpscaler {
     const void *(*blit)(void *, const void *);
     void *(*draw)(void *, void *);
     void (*execute)(void *);
+    int (*stats)(int *size, char *name, int length); // the size drawn at and the upscaler running, or 0
 };
 using BindUpscaler = const LinuxUpscaler *(*)(void *assembly);

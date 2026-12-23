@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -237,6 +238,10 @@ uint8_t originalDepth{};
 bool modified=false;
 bool jittered=false;
 unsigned quality=1, sharpness=20;
+// For FsrStats: the size the last scene camera was drawn at, and the frame it was in.
+struct {int width=0,height=0,frame=-9;} drawn;
+std::mutex runningMutex;
+std::string runningName; // set by the render thread once the upscaler is ready
 int setting(const char *key,int fallback,int limit) {
     const char *value=std::getenv(key);
     if (!value || !*value) return fallback;
@@ -360,6 +365,7 @@ void prepare(Object cam) {
         const float scale=supersample()/100.f;
         std::memcpy(static_cast<char*>(asset)+0x48,&scale,sizeof(float));
         modified=true;
+        drawn={int(width*scale),int(height*scale),count()};
         static bool told=false;
         if(!told){status("Supersampling: scene drawn at %d%% of %dx%d",supersample(),width,height);told=true;}
         return;
@@ -369,6 +375,7 @@ void prepare(Object cam) {
     // UI shares the scene target here. Reducing it would reduce text and
     // banner resolution as well, so use the upscaler's native AA mode.
     Upscaler::renderSize(menu?0:quality,width,height,frame.renderWidth,frame.renderHeight);
+    drawn={int(frame.renderWidth),int(frame.renderHeight),int(frame.index)};
     std::memcpy(&originalScale,static_cast<char*>(asset)+0x48,sizeof(float));
     originalDepth=*(static_cast<uint8_t*>(asset)+0x38);
     // The camera rect sizes both the LWRP attachments and the scene
@@ -414,6 +421,10 @@ void status(const char *format,...) {
     if(!log)return;
     va_list args;va_start(args,format);std::vfprintf(log,format,args);va_end(args);
     std::fputc('\n',log);std::fflush(log);
+}
+void running(const std::string &name) {
+    std::lock_guard<std::mutex> lock(runningMutex);
+    runningName=name;
 }
 void disable(const char *reason) {
     if(!failed.exchange(true))status("FSR disabled: %s",reason);
@@ -586,6 +597,17 @@ static void menuCommand(Object cmd) {
     pending.release();
     if(jittered)setProjection(cmd,originalProjection.data());
 }
+// The size the scene is drawn at now and the upscaler that is running ("" when supersampling), for the frame rate
+// overlay. False when the picture is the game's own. Unity's main thread.
+FSR_EXPORT int FsrStats(int *size,char *name,int length) {
+    static const auto count=icall<int(*)()>("UnityEngine.Time::get_frameCount");
+    if(failed.load(std::memory_order_relaxed) || count()-drawn.frame>2)return 0;
+    std::lock_guard<std::mutex> lock(runningMutex);
+    if(!supersample() && runningName.empty())return 0;
+    size[0]=drawn.width;size[1]=drawn.height;
+    std::snprintf(name,size_t(length),"%s",supersample()?"":runningName.c_str());
+    return 1;
+}
 FSR_EXPORT void FsrExecute(Object cmd) {
     if(cmd && menuCamera && uiCommands<2 && !failed.load(std::memory_order_relaxed)){
         try {menuCommand(cmd);} catch(const std::exception& error){disable(error.what());}
@@ -616,7 +638,7 @@ extern "C" __attribute__((visibility("default"))) const LinuxUpscaler *BindLinux
         [](void *cmd,int id,const void *target)->const void * { return FsrSetTexture(cmd,id,static_cast<const Target *>(target)); },
         [](void *cmd,const void *target)->const void * { return FsrBlitSource(cmd,static_cast<const Target *>(target)); },
         [](void *cmd,void *block) { FsrFinalViewport(cmd); return FsrDrawProperties(cmd,block); },
-        FsrExecute
+        FsrExecute, FsrStats
     };
     status("Linux upscaler loaded: %s",requestedChoice()==Choice::Dlss ? "DLSS" : "FSR 3.1");
     return &api;

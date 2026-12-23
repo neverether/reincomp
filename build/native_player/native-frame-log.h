@@ -69,6 +69,10 @@ extern "C" {
 #ifdef REINCOMP_NOTICE_DOTS
 #include "notice_dots.h"
 #endif
+#ifdef REINCOMP_FRAME_STATS
+#include "frame_stats.h"
+#include "frame-picture.h"
+#endif
 #include "badge_pace.h"
 #include "render_effects.h"
 #include "render_pace.h"
@@ -342,6 +346,20 @@ static void pollNoticeDots(){
     if(ready)notice_dots_tick();
 #endif
 }
+// Display > Frame rate overlay (Bunker's frame_stats.c): the phones feed it from EventSystem.Update.
+static void frameStats(){
+#ifdef REINCOMP_FRAME_STATS
+    static const bool ready=frame_stats_init(bunkerApi,bunkerLog)==0;
+    if(!ready)return;
+    frame_stats_picture([](FrameStatsPicture *picture){
+        static const auto stats=reinterpret_cast<frame_picture::Stats>(
+            GetModuleHandleW(L"Fsr31.dll")?GetProcAddress(GetModuleHandleW(L"Fsr31.dll"),"FsrStats"):nullptr);
+        frame_picture::fill(*picture,stats);
+    });
+    frame_stats_show(player_window::frameStatsCorner().load(std::memory_order_relaxed));
+    frame_stats_frame();
+#endif
+}
 static void applyBunkerEffects(){
     static int result=0;
     static const bool ready=[]{
@@ -531,6 +549,7 @@ static void observePlayerFrame(){
     pollBunkerTitle();
     pollNoticeDots();
     applyBunkerEffects();
+    if(titleStarted.time_since_epoch().count())frameStats();
 #endif
     applySavedVolume();
     player_window::install();

@@ -55,6 +55,8 @@ func init() {
 					// both SDR and HDR. Older players ignore this message.
 					send.Call(window, 0x8000+0x375, uintptr(display.shadowMap),
 						uintptr(display.shadowStrength|display.shadowDetail<<16), 2, 400, uintptr(unsafe.Pointer(&accepted)))
+					// The frame rate overlay's corner, 0 for off.
+					send.Call(window, 0x8000+0x376, uintptr(display.frameStats), 0, 2, 400, uintptr(unsafe.Pointer(&accepted)))
 					// The same message carries SDR scene color on displays without HDR.
 					levels, colors := display.hdrMessage()
 					send.Call(window, 0x8000+0x374, levels, colors,

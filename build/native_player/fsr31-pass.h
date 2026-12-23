@@ -6,6 +6,7 @@
 #endif
 #include <array>
 #include <cstdint>
+#include <string>
 
 namespace fsr31 {
 using Matrix = std::array<float,16>;
@@ -26,5 +27,6 @@ uint32_t sharedOutput(uint32_t generation);
 void FSR_CALLBACK renderEvent(int event, void *data);
 void FSR_CALLBACK releasePass(int event);
 void disable(const char *reason);
+void running(const std::string &name); // the upscaler that is ready, for FsrStats
 void status(const char *format, ...);
 }

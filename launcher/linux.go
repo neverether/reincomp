@@ -536,6 +536,7 @@ func writeLinuxDisplay(data string, display displaySettings) error {
 		width, height, display.windowMode, display.fps, skip, display.effectsOff, idle, display.supersample)
 	state += fmt.Sprintf("shadow_map=%d\nshadow_strength=%d\nshadow_detail=%d\n",
 		display.shadowMap, display.shadowStrength, display.shadowDetail)
+	state += fmt.Sprintf("frame_stats=%d\n", display.frameStats)
 	state += "profile=" + display.colorProfile() + "\n"
 	path := linuxDisplayFile(data)
 	if err := os.WriteFile(path+".part", []byte(state), 0644); err != nil {

@@ -76,13 +76,15 @@ def stand_in_display(folder):
 
 @unittest.skipIf(FastAPI is None, "needs fastapi, jinja2 and python-multipart")
 class RendererPage(unittest.TestCase):
-    def page(self, conf=None, software=True, upscalers=True, nvidia=True, dlss=True):
+    def page(self, conf=None, software=True, upscalers=True, nvidia=True, dlss=True, corners=None):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         folder = Path(tmp.name)
         if conf is not None:
             (folder/"display.conf").write_text(conf)
         display, text = stand_in_display(folder)
+        if corners:
+            display.FRAME_STATS = corners
         if upscalers:
             for name in ("Fsr31.dll", "amd_fidelityfx_loader_vk.dll", "amd_fidelityfx_upscaler_vk.dll",
                          "Fsr31.so", "libffx_backend_vk_x64.so"):
@@ -118,6 +120,22 @@ class RendererPage(unittest.TestCase):
         html = self.page("fps=120\nresolution=640\n").get("/display").text
         self.assertIn('<option value="120" selected>', html)
         self.assertIn('<option value="640" selected>', html)
+
+    def test_frame_rate_overlay(self):
+        self.assertNotIn('name="frame_stats"', self.page().get("/display").text)  # an older Bunker has none
+        corners = [("off", "Off"), ("top_left", "Top left"), ("bottom_right", "Bottom right")]
+        client = self.page(corners=corners)
+        self.assertIn('<option value="off" selected>Off</option>\n    <option value="top_left">'.replace("\n    ", ""),
+                      client.get("/display").text.replace("\n", ""))
+        page = client.post("/display", data=self.form(frame_stats="bottom_right")).text
+        self.assertIn('<option value="bottom_right" selected>', page)
+        self.assertIn("frame_stats=bottom_right\n", self.conf.read_text())
+        client.post("/display", data=self.form())  # a form without it keeps the choice
+        self.assertIn("frame_stats=bottom_right\n", self.conf.read_text())
+        client.post("/display", data=self.form(frame_stats="middle"))
+        self.assertIn("frame_stats=bottom_right\n", self.conf.read_text())
+        client.post("/display", data=self.form(frame_stats="off"))
+        self.assertNotIn("frame_stats", self.conf.read_text())
 
     def test_gpu_is_the_default(self):
         html = self.page().get("/display").text

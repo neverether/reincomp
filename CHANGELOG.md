@@ -3,6 +3,16 @@
 What changed, newest first, by date and area. A release's heading comes
 above the dated sections it holds.
 
+## Unreleased
+
+### Display
+
+- **Frame rate overlay.** With a Bunker that has it, Display offers Bunker's
+  frame rate overlay in a corner of the game: frame rate, frame time, the
+  slowest 1% and a graph, then the size the scene is drawn at, the window's,
+  the upscaler that is running (FSR 4 and DLSS name what they fell back to)
+  and the cap. A change applies to the running game.
+
 ## 1.7.0 (2026-12-21)
 
 ### Desktop
