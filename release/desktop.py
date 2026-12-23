@@ -610,6 +610,15 @@ def check_live(site, release):
         raise SystemExit('The live site serves another kit')
 
 
+def verify_notice_pack(repo, tag):
+    """Check the pack used by the mobile updater before publishing desktop files."""
+    from portable_inputs import NOTICES
+    manifest = json.loads(gh('release', 'download', tag, '-R', repo, '-p', 'update.json', '-O', '-').stdout)
+    pack = manifest.get('assets', {}).get('noticePack', {})
+    if (pack.get('name'), pack.get('sha256')) != NOTICES:
+        raise SystemExit(f'{repo} {tag} and desktop use different notices. Check launcher/notices.sha256.')
+
+
 def publish(version, files):
     release = read(files/'release.json')
     if release['version'] != version:
@@ -623,6 +632,7 @@ def publish(version, files):
     verify_bunker_tag(pin)
     reincomp = repository(git('remote', 'get-url', 'origin'))
     bunker = repository(release['bunkerRepository'])
+    verify_notice_pack(bunker, pin['release'])
     tag = 'v' + version
     log(f'Publishing reincomp {version} on Bunker {release["bunker"]}')
     revision = publish_runtime(files, release)

@@ -407,7 +407,8 @@ func linkLinuxNotices(root, assets string) error {
 	}
 	link := filepath.Join(folder, "notices.zip")
 	if _, err := os.Lstat(link); err == nil {
-		return nil
+		// Normal symlinks already follow updates. Migrate older copied packs too.
+		return copyNotices(pack, link, oldNotices, strings.TrimSpace(noticeDigest))
 	}
 	target, err := filepath.Rel(folder, pack)
 	if err != nil {

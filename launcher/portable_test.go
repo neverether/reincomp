@@ -18,6 +18,35 @@ import (
 	"time"
 )
 
+func TestNoticeUpgrade(t *testing.T) {
+	sum := func(s string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(s))) }
+	previous := map[int64]string{3: sum("old")}
+	for _, tc := range []struct {
+		initial, source, want string
+		fail                  bool
+	}{
+		{"", "latest", "latest", false},
+		{"old", "latest", "latest", false},
+		{"own", "latest", "own", false},
+		{"latest", "damaged", "latest", false},
+		{"old", "damaged", "old", true},
+	} {
+		dir := t.TempDir()
+		source, dest := filepath.Join(dir, "source"), filepath.Join(dir, "assets", "notices.zip")
+		write(t, source, tc.source, 0644)
+		if tc.initial != "" {
+			write(t, dest, tc.initial, 0644)
+		}
+		err := copyNotices(source, dest, previous, sum("latest"))
+		if (err != nil) != tc.fail {
+			t.Fatalf("copy %q over %q: %v", tc.source, tc.initial, err)
+		}
+		if data, err := os.ReadFile(dest); err != nil || string(data) != tc.want {
+			t.Fatalf("got %q, %v, want %q", data, err, tc.want)
+		}
+	}
+}
+
 func TestCompilationSelection(t *testing.T) {
 	prev := chooseCompilation
 	t.Cleanup(func() { chooseCompilation = prev })

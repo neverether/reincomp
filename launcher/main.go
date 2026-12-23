@@ -847,14 +847,40 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 	return nil
 }
 
+//go:embed notices.sha256
+var noticeDigest string
+
+// Only migrate copies of published notice packs. Size avoids hashing the
+// entire archive on every launch, and the digest protects custom archives.
+var oldNotices = map[int64]string{
+	149423609: "306a4695f28bf30b0dba2bdd3516d23051f18474ddfd52bd994d328730ef278d",
+	163732193: "3da8ab34420dd1f01bb8b98db62f74a465ef69ca8f6d9891f6e4f6b27e098a17",
+}
+
 func installBundledNotices(root, assets string) error {
 	if linuxPlayer {
 		return linkLinuxNotices(root, assets)
 	}
 	source := filepath.Join(root, "game", "notices.zip")
 	dest := filepath.Join(assets, "notices", "notices.zip")
-	if !regularFile(source) || regularFile(dest) {
+	if !regularFile(source) {
 		return nil
+	}
+	return copyNotices(source, dest, oldNotices, strings.TrimSpace(noticeDigest))
+}
+
+func copyNotices(source, dest string, previous map[int64]string, expected string) error {
+	if info, err := os.Lstat(dest); err == nil {
+		old, ok := previous[info.Size()]
+		if !info.Mode().IsRegular() || !ok {
+			return nil
+		}
+		sum, err := fileSHA256(dest)
+		if err != nil || sum != old {
+			return err
+		}
+	} else if !os.IsNotExist(err) {
+		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(dest), 0755); err != nil {
 		return err
@@ -869,9 +895,13 @@ func installBundledNotices(root, assets string) error {
 		return err
 	}
 	defer os.Remove(temp.Name())
-	_, err = io.Copy(temp, in)
+	hash := sha256.New()
+	_, err = io.Copy(io.MultiWriter(temp, hash), in)
 	if err = errors.Join(err, temp.Close()); err != nil {
 		return err
+	}
+	if hex.EncodeToString(hash.Sum(nil)) != expected {
+		return errors.New("The bundled notices.zip does not match this release. Extract the complete download again.")
 	}
 	return os.Rename(temp.Name(), dest)
 }

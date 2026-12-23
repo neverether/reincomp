@@ -17,6 +17,18 @@ SHA = 'a' * 64
 
 
 class CandidateSource(unittest.TestCase):
+    def test_notice_pack_must_match_the_mobile_update(self):
+        from portable_inputs import NOTICES
+        pack = dict(name=NOTICES[0], sha256=NOTICES[1])
+        manifest = {'assets': {'noticePack': pack}}
+        with patch.object(desktop, 'gh') as gh:
+            gh.return_value.stdout = json.dumps(manifest)
+            desktop.verify_notice_pack('owner/bunker', 'v2.10.1')
+            pack['sha256'] = '0' * 64
+            gh.return_value.stdout = json.dumps(manifest)
+            with self.assertRaisesRegex(SystemExit, 'different notices'):
+                desktop.verify_notice_pack('owner/bunker', 'v2.10.1')
+
     def test_local_tag_never_substitutes_for_publication(self):
         pin = {'repository': 'https://example.test/bunker', 'release': 'v2.9.0', 'commit': 'a' * 40}
         tag = 'refs/tags/v2.9.0'

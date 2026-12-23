@@ -5,6 +5,15 @@ above the dated sections it holds.
 
 ## Unreleased
 
+## 1.9.1 (2026-12-23)
+
+- **Global and JP on Windows and Linux** now use the same 1,250 notices as Bunker 2.10.1 across the web builders, offline builders and RecompLauncher. Three anniversary articles clarify draw limits, ticket options and ten-pull guarantees.
+- When you launch the updated player, it refreshes known older copies of the official notice pack. Custom packs are preserved.
+- **Pod Programs › Costumes › Review karma** explains how to choose effects and opens an eligible costume. Compare the current and proposed effects before confirming.
+- **Bunker’s All in One** uses the game’s lettering on its large panel. The unlimited free single and ten-pulls still give each of the 808 rewards an equal chance.
+
+Coming from 1.7.0? See the [1.9.0 release notes](https://github.com/veritr1x/reincomp/releases/tag/v1.9.0) for the in-game filters, 3D Archive studio, restored events, save imports and performance improvements included here.
+
 ## 1.9.0 (2026-12-23)
 
 Since **re[in]comp 1.7.0**, the Windows and Linux players have gained the Archive’s 3D studio, in-game summon and quest filters, and Bunker 2.10.0’s expanded Global and JP catalogs. This release also targets pauses when opening Exchange, setting up a quest or entering a battle.
