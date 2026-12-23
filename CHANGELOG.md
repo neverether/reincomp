@@ -7,6 +7,7 @@ above the dated sections it holds.
 
 ## 1.9.1 (2026-12-23)
 
+- **Windows update fix.** The 1.9.0 web builder used a different notices pack from the published executable. If you saw “The rebuilt executable differs from the published release,” reopen the launcher and choose **Options → Check for updates → Update and restart** for 1.9.1. You can keep your current installation and saves.
 - **Global and JP on Windows and Linux** now use the same 1,250 notices as Bunker 2.10.2 across the web builders, offline builders and RecompLauncher. Three anniversary articles clarify draw limits, ticket options and ten-pull guarantees.
 - When you launch the updated player, it refreshes known older copies of the official notice pack. Custom packs are preserved.
 - **Pod Programs › Costumes › Review karma** explains how to choose effects and opens an eligible costume. Compare the current and proposed effects before confirming.
