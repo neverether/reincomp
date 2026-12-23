@@ -26,6 +26,8 @@ using bunker::windows::SignalHost;
 #include "webview-jni.h"
 #include "native-gallery.h"
 #include "reflection-lookup.h"
+#include "unity-comparison.h"
+#include "battle-data.h"
 #include "startup-block.h"
 namespace {
 Pthreads *threads;
@@ -504,6 +506,10 @@ extern "C" void __wrap__ZN6recomp21PublishGuestOverridesEv(){
         });
     }
     recomp::AddGuestDirectEntry(reflection_lookup::findBucket,reflection_lookup::find);
+    recomp::AddGuestDirectEntry(reflection_lookup::findReflectionType,reflection_lookup::reflectionType);
+    recomp::AddGuestDirectEntry(reflection_lookup::findClass,reflection_lookup::byName);
+    unity_object::install();
+    recomp::AddGuestDirectEntry(battle_data::findData,battle_data::find);
     recomp::AddGuestDirectEntry(startup_block::entry,startup_block::run);
     recomp::AddGuestDirectEntry(GAME_PC(825aad50),native_gc::stop);
     recomp::AddGuestDirectEntry(GAME_PC(825aae3c),native_gc::start);
@@ -814,6 +820,7 @@ extern "C" __declspec(dllexport) int NativeRenderInterval(int target){
     namespace rate=bunker::windows::frame_rate;
     if(GetCurrentThreadId()==owner)field_load_queue::prepareTicks=0;
     download_menu::poll();
+    battle_cleanup::prepareMetadata();
     if(!target)return 0; // The game's own frame rate still services menu completion.
     field_metadata::prepareNext();
     static const bool bunkerPacing=std::getenv("REINCOMP_BUNKER_IDLE")!=nullptr;

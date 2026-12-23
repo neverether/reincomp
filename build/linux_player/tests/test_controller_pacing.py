@@ -18,6 +18,13 @@ static int rate, tick, searches, calls, allocations, prompt;
 static char icon[3];
 static void *icons[] = {icon, icon+1, icon+2};
 static int visits, available = 1, tapped;
+// Present the two portraits in reverse screen order. The raycast hits the
+// button at the projected position, with a 100-pixel-wide screen.
+static char left, right;
+static void *allies[] = {&right, &left}, *front;
+static int battle, dead, popup, size = 100, one = 1;
+static float point[3];
+void DesktopBattleSelection(int presenter);
 int test_clock(clockid_t id, struct timespec *out) {
     assert(id == CLOCK_MONOTONIC);
     out->tv_sec = 10 + tick / rate;
@@ -94,6 +101,63 @@ BODY = r'''
         bunker_pad_state(&pad);
         assert(pad.confirm == (n > 1));
     }
+
+    // Entering battle publishes a complete snapshot. In steady play the
+    // portrait, dialog and popover checks must not bunch up every 250 ms.
+    battle = 1;
+    tick += rate;
+    bunker_pad_frame(NULL, 0);
+    bunker_pad_state(&pad);
+    assert(pad.screen == PAD_SCREEN_BATTLE && pad.park && pad.park_x == .25f);
+    const char *queries[] = {"BattleSystemMenuPresenter", "BattleAllyCostumeSkillPresenter",
+                             "VariableChoicesParameter", "PopoverAction", "AttributePopoverAction"};
+    int before[5];
+    for (int i = 0; i < 5; ++i) before[i] = lookups(queries[i]);
+    peak = checks = allocations = 0;
+    for (int i = 0; i < 10 * rate; ++i) {
+        ++tick;
+        searches = 0;
+        bunker_pad_frame(NULL, 0);
+        bunker_pad_state(&pad);
+        assert(pad.park && pad.park_x == .25f);
+        if (searches > peak) peak = searches;
+        checks += searches;
+    }
+    printf("%d FPS battle, 10 seconds: %d searches, peak %d/frame\n", rate, checks, peak);
+    assert(peak == 1);
+    for (int i = 0; i < 5; ++i) {
+        int count = lookups(queries[i]) - before[i];
+        assert(count >= 36 && count <= 40);
+    }
+    assert(allocations <= 80); // One pointer and one list per portrait refresh.
+
+    // Pressing RB switches allies immediately, even between polls.
+    bunker_pad_request(PAD_BTN_RB);
+    bunker_pad_frame(NULL, 0);
+    bunker_pad_state(&pad);
+    assert(pad.park && pad.park_x == .75f);
+    dead = 1;
+    for (popup = 2; popup >= 0; --popup) {
+        for (int i = 0; i < rate / 2; ++i) {
+            ++tick;
+            bunker_pad_frame(NULL, 0);
+            bunker_pad_state(&pad);
+        }
+        assert(pad.park && pad.park_x == .25f && pad.popover == !!popup);
+    }
+    // Real-time selection comes from the driver. Leaving battle clears the ring.
+    dead = 0;
+    DesktopBattleSelection(2);
+    tick += rate;
+    bunker_pad_frame(NULL, 0);
+    bunker_pad_state(&pad);
+    assert(pad.park && pad.park_x == .75f);
+    DesktopBattleSelection(0);
+    battle = 0;
+    tick += rate;
+    bunker_pad_frame(NULL, 0);
+    bunker_pad_state(&pad);
+    assert(pad.screen == PAD_SCREEN_FIELD && !pad.park);
 '''
 
 
@@ -107,10 +171,34 @@ def main(bunker):
     instrument = instrument.replace('static void *object_new(void *k) {',
                                     'static void *object_new(void *k) { ++allocations;')
     instrument = instrument.replace('static uintptr_t length(void *a) {', '''static uintptr_t length(void *a) {
+    if (a == allies) return 2;
     if (a == icons) return prompt;''')
+    instrument = instrument.replace('return b == &yes ?', '''
+    if (b == point || b == &size || b == &one || b == &front) return b;
+    return b == &yes ?''')
     instrument = instrument.replace('return screen;', '''return screen;
+        if (battle && !strcmp(kind, "BattleSystemMenuPresenter")) return screen;
+        if (battle && !strcmp(kind, "BattleAllyCostumeSkillPresenter")) return allies;
+        if (popup == 1 && !strcmp(kind, "PopoverAction")) return screen;
+        if (popup == 2 && !strcmp(kind, "AttributePopoverAction")) return screen;
         if (prompt && !strcmp(kind, "AccessIconAction")) return icons;''', 1)
     instrument = instrument.replace('if (obj == &splash &&', '''
+    if (battle) {
+        if (!strcmp(name, "get_IsOpenPopOver")) return &yes;
+        if (!strcmp(name, "get_width") || !strcmp(name, "get_height")) return &size;
+        if (!strcmp(name, "get_Count")) return &one;
+        if (!strcmp(name, "get_Item")) return &front;
+        if (!strcmp(name, "WorldToScreenPoint")) return point;
+        if (obj == &left || obj == &right) {
+            if (!strcmp(name, "get_isActiveAndEnabled")) return &yes;
+            if (!strcmp(name, "get_transform")) return obj;
+            if (!strcmp(name, "IsChildOf") && obj == args[0]) return &yes;
+            if (!strcmp(name, "TransformPoint")) {
+                point[0] = obj == &left ? 25 : 75;
+                front = obj;
+            }
+        }
+    }
     for (int i = 0; i < prompt; ++i) if (obj == icons[i]) {
         if (!strcmp(name, "get_isActiveAndEnabled")) return &yes;
         if (!strcmp(name, "get_OnDisableTouch")) return NULL;
@@ -118,6 +206,11 @@ def main(bunker):
     }
     if (obj == &splash &&''', 1)
     instrument = instrument.replace('if (obj == &table &&', '''
+    if (obj == &left || obj == &right) {
+        if (!strcmp(f, "_isAlive")) *(uint8_t *)out = obj == &left || !dead;
+        if (!strcmp(f, "_actorIndex")) *(int *)out = obj == &left ? 1 : 2;
+        if (!strcmp(f, "_battleAllyCostumeSkillView") || !strcmp(f, "_skillButton")) *(void **)out = obj;
+    }
     for (int i = 0; i < prompt; ++i) if (obj == icons[i]) {
         if (!strcmp(f, "_isVisible")) *(uint8_t *)out = 1;
         if (!strcmp(f, "_currentAccessIconParameter")) { ++visits; *(void **)out = obj; }
@@ -132,7 +225,7 @@ def main(bunker):
         subprocess.run(["cc", "-std=gnu11", "-O2", "-Dclock_gettime=test_clock", "-I", core,
                         dest / "test.c", dest / "controller_actions.c", core / "controller_rules.c",
                         "-lm", "-o", dest / "controller"], check=True)
-        for rate in (60, 90, 120):
+        for rate in (30, 60, 90, 120, 144):
             subprocess.run([dest / "controller", str(rate)], check=True)
 
 

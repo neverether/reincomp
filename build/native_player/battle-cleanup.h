@@ -20,6 +20,41 @@ static addr_t defaultLoader;
 enum class EntryPhase { Idle, Loading, Fading };
 static EntryPhase phase;
 
+// The first battle builds these metadata lists during scene activation and
+// the first FinishWave snapshot. Resolve one list per loading frame using
+// IL2CPP's own initialize_method entry. This runs neither the methods nor
+// their class constructors. The original call sites still initialize on use.
+static void prepareMetadata() {
+    if (GetCurrentThreadId() != owner || phase != EntryPhase::Loading || inBigHunt) return;
+    // 3.7.1 usage IDs passed to sub_825c6f04 in each method's prologue.
+    static constexpr struct { unsigned global, jp; } lists[] = {
+        {0x15c58, 0x156ae}, // TurnManager..ctor
+        {0x15361, 0x14dc3}, // TimelinePlayer..ctor
+        {0x0416d, 0x040cd}, // BattleTimelinePlayer..ctor
+        {0x04b2d, 0x04a8c}, // CalculatorBattleComponentBase.RegisterBattleComponent
+        {0x13c5f, 0x136dc}, // SkillBehaviourActivationDispatcher.Initialize
+        {0x15a4b, 0x154a4}, // TurnBattleEventActorPlayAttackSkill..ctor
+        {0x15a6f, 0x154c8}, // TurnBattleEventActorPlayRemoveAbnormalSkill..ctor
+        {0x00168, 0x0015d}, // ActActorSkillSignal.Awake
+        {0x13c1a, 0x13697}, // SkillActFlowManager.Initialize
+        {0x00ade, 0x00a74}, // AnimationLeave.Setup
+        {0x1533f, 0x14da1}, // TimelinePlayable..ctor
+        {0x15b88, 0x155de}, // TurnBattleSnapshot..ctor
+        {0x040c7, 0x04029}, // BattleProgressBinaryResolverGetFormatterHelper.GetFormatter
+        {0x199e5, 0x19358}, // MessagePack.Unity.UnityResolveryResolverGetFormatterHelper..cctor
+    };
+    // The VM retains resolved metadata for its lifetime. Resume after a
+    // cancelled or unusually short load only when another battle is loading.
+    static unsigned next;
+    if (next == std::size(lists)) return;
+    const auto list = lists[next++];
+#ifdef REINCOMP_JP
+    threads->Run(GAME_PC(825c6f04), {list.jp});
+#else
+    threads->Run(GAME_PC(825c6f04), {list.global});
+#endif
+}
+
 static thread_local unsigned disposingHudPools;
 
 static Memory *disposeHudPool(State &state, addr_t pc, Memory *memory) {

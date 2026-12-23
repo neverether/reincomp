@@ -24,10 +24,17 @@ if 'class_get_element_class' not in required or required - available:
 PY
 g++ -std=c++17 -O2 "$here/../../native_player/tests/mod-story.cpp" -o "$out/mod-story"
 "$out/mod-story"
+g++ -std=c++17 -O2 "$here/../../native_player/tests/master-table-queries.cpp" -o "$out/master-table-queries"
+"$out/master-table-queries"
 gcc -std=gnu11 -Wall -Wextra -c "$core/controller_rules.c" -o "$out/rules.o"
 g++ -std=c++17 -Wall -Wextra -I"$core" "$here/test_play_controller.cpp" "$out/rules.o" -o "$out/test" -lm
 "$out/test"
 for region in -UREINCOMP_JP -DREINCOMP_JP; do
+    for test in reflection_lookup unity_object battle_data; do
+        g++ -std=c++17 -O2 -w "$region" -DADDRESS_SIZE_BITS=64 -I"$here/../../../third_party/remill-include" \
+            "$here/test_$test.cpp" -o "$out/$test"
+        "$out/$test"
+    done
     g++ -std=c++17 -O2 -w -pthread "$region" -DADDRESS_SIZE_BITS=64 -I"$here/../../../third_party/remill-include" \
         -I"$here/../../../runtime" -I"$here/../../../host" -I"$core" \
         "$here/../../../recompiler/tests/linux-input.cpp" "$out/rules.o" -o "$out/input"

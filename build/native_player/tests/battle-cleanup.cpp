@@ -31,8 +31,14 @@ static void AddGuestProbe(addr_t pc, void(*probe)(State &)) { probes[pc] = probe
 static void AddGuestDirectEntry(addr_t pc, Entry fn) { entries[pc] = fn; }
 }
 struct Calls {
-    std::vector<addr_t> log;
-    addr_t Run(addr_t fn, std::initializer_list<addr_t>) { log.push_back(fn); return 0; }
+    std::vector<addr_t> log, metadata;
+    addr_t Run(addr_t fn, std::initializer_list<addr_t> args) {
+        if (fn == 0x825c6f04) {
+            assert(args.size() == 1);
+            metadata.push_back(*args.begin());
+        } else log.push_back(fn);
+        return 0;
+    }
 } calls;
 static auto *threads = &calls;
 #include "../battle-cleanup.h"
@@ -90,8 +96,14 @@ int main() {
     // pre-initialize call on a worker must not arm a later field transition.
     assert(!loadingOut());
     request(afterLoadingDispose);
+    prepareMetadata();
+    assert(calls.metadata.empty());
     startQuest();
+    prepareMetadata();
+    assert(calls.metadata.size() == 1);
     stopQuest(0x7000, 0x832cf8e0);
+    prepareMetadata();
+    assert(calls.metadata.size() == 1);
     assert(!loadingOut());
     current = 2;
     startQuest();
@@ -103,10 +115,16 @@ int main() {
     startQuest();
     request(afterLoadingDispose);  // Too early, unrelated cleanup.
     current = 2;
+    prepareMetadata();
+    assert(calls.metadata.size() == 1);
     assert(!loadingOut());
     current = owner;
+    prepareMetadata();
+    assert(calls.metadata.size() == 2 && calls.metadata[0] != calls.metadata[1]);
     stopQuest(0x7777);  // Different loader.
     assert(loadingOut() && !loadingOut());
+    prepareMetadata();
+    assert(calls.metadata.size() == 2);
     request(afterWaveDispose);  // Only Big Hunt can defer a wave disposal.
     s.gpr.pc.qword = 0;
     request(afterLoadingDispose);
@@ -120,6 +138,8 @@ int main() {
     assert(collections == 5 && !exitDeadline && !deferredScans);
 
     startQuest();
+    for (int i = 0; i < 100; ++i) prepareMetadata();
+    assert(calls.metadata.size() == 14 && calls.metadata.back() == 0x199e5);
     assert(loadingOut());
     physical = 3ull << 30;
     request(afterLoadingDispose);
@@ -128,6 +148,8 @@ int main() {
     assert(collections == 7 && !deferredScans);
     stopQuest(0x7000);
     startQuest();
+    prepareMetadata();
+    assert(calls.metadata.size() == 14);
     assert(loadingOut());
     request(afterLoadingDispose);
     stopQuest(0x7000, 0x832cf8e0);
