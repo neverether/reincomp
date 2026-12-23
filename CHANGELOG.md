@@ -7,21 +7,45 @@ above the dated sections it holds.
 
 ## 1.9.0 (2026-12-23)
 
-### Gameplay and content
+Since **re[in]comp 1.7.0**, the Windows and Linux players have gained the Archive’s 3D studio, in-game summon and quest filters, and Bunker 2.10.0’s expanded Global and JP catalogs. This release also targets pauses when opening Exchange, setting up a quest or entering a battle.
 
-- Windows and Linux use Bunker 2.10.0 for the regional premium shops, event summons, Calendar changes and in-game filters.
-- Native gamepad movement is on by default. Reduced pauses in Exchange, inventory, quest setup and battles.
-- The frame rate selector in Display no longer has a progress bar.
+### Smoother play on Windows and Linux
 
-### Display
+- Reduced repeated work when scrolling inventory, opening Exchange and laying out item descriptions. Quest setup and enemy wave changes reuse more of the data the game has already looked up.
+- Reduced stutter when entering turn-based battles on Windows. Controller handling does less work between inputs, and native gamepad movement starts enabled.
+- **Pod Programs › Display › Frame rate overlay** now works while the game is running. Pick a corner to see FPS, frame time, 1% lows, a ten-second graph, render and output resolutions, the upscaler actually in use and the frame cap. If FSR 4 or DLSS falls back, the overlay shows what took over. The FPS selector no longer has a progress bar.
 
-- **Frame rate overlay.** With a Bunker that has it, Display offers Bunker's
-  frame rate overlay in a corner of the game: frame rate, frame time, the
-  slowest 1% and a graph, then the size the scene is drawn at, the window's,
-  the upscaler that is running (FSR 4 and DLSS name what they fell back to)
-  and the cap. A change applies to the running game.
+### Find a costume, then find its summons
+
+- Open a costume in **Archive** to see which summons feature it. Browse the campaign timeline, or use the **3D studio** to preview weapons and poses and explore locations and objects.
+- **Summons › Filter** changes the list in the game. Combine a character, costume series or preferred weapon with cost, campaign and summon type. Search, sort and check the number of matches before applying.
+- **Chapter** filters by story arc and chapter. **Event** filters by series, ticket tier and volume. The **Subquests** filter stays beside the title, including after a character selection. It stays off EX Character Quests.
+
+### Daily draws and an optional 808-item summon
+
+- **Daily Summons** returns to Premium. Take the five free draws from the banner or Mama’s Room. They share one allowance, and the banner returns at the next daily reset.
+- Enable **Bunker’s All in One** under **Pod Programs › Mods › Summons** to put it first in every content mode. Singles and ten-pulls are free and unlimited. All **280 costumes and 528 eligible weapons** have equal odds. Starter, story and Dark weapons are excluded.
+- All in One leaves the FREE badge available for other offers. Fixed overlapping free ten-pull buttons, missing reward icons and weapon art spilling onto the wrong steps.
+
+### More to play in Global and JP
+
+- **Everything Open** gains **95 Global and 100 JP premium shops**. Each region also gains **38 Event summon boxes**, with corresponding quest tickets and exchanges.
+- Restored five hidden summon reruns, missing Record events, quest posters and door banners. Global players can opt into **14 additional JP quests**.
+- Corrected Calendar dates, daily rotations, exchange windows, elemental weapon pools and ticket costs. The Japanese Calendar uses JP campaign windows and excludes Global-only offers.
+
+### Saves and progression
+
+- Importing a backup **adds its players** alongside the ones you already have. You can delete individual players from the Players page.
+- Fixed the Friends list stopping at 70/100, missing stamina from Take All, missing lost items in Mama’s Room, low-AP Arena matchmaking, opponent equipment, Hidden Story unlocks and monthly pass rewards.
+
+### Building a player
+
+- The published builders use prepared runtimes. Local builds can compile game code on first launch for both Windows regions. Linux Global offers this as an experimental option. The progress screen shows how much work remains.
+- See [Bunker 2.10.0](https://github.com/veritr1x/bunker/releases/tag/v2.10.0) for the full catalog changes and remaining historical gaps, including the unavailable JP New Year’s Grab Bag Vol. 3 exchange.
 
 ## 1.8.0 (2026-12-22)
+
+*Local candidate. These changes first shipped publicly in 1.9.0.*
 
 ### Desktop
 
