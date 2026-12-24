@@ -210,6 +210,30 @@ func TestLinuxUpdateFailuresKeepTheInstallation(t *testing.T) {
 	}
 }
 
+func TestUpdateOption(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell stand-ins")
+	}
+	root, metadata := updatableInstall(t)
+	write(t, at(root).server, "", 0755)
+	write(t, at(root).python, "", 0755)
+	release := &fakeRelease{notices: []byte("new notice pack")}
+	release.archive, release.digest = fakeRuntime(t, metadata, strings.Repeat("a", 64))
+	release.serve(t)
+	if err := runLinux(root, linuxOptions{update: true}); err != nil {
+		t.Fatal(err)
+	}
+	if play, _ := os.ReadFile(filepath.Join(root, "Play.sh")); !strings.Contains(string(play), release.digest) {
+		t.Fatalf("Play.sh = %q", play)
+	}
+	installed := version
+	t.Cleanup(func() { version = installed })
+	version = "99.0.0"
+	if err := runLinux(root, linuxOptions{update: true}); err != nil {
+		t.Fatalf("the newest release gave %v", err)
+	}
+}
+
 func TestLinuxReleaseMustMatchItsTag(t *testing.T) {
 	release := &fakeRelease{archive: []byte("archive"), digest: strings.Repeat("1", 64), lockDigest: strings.Repeat("2", 64)}
 	release.serve(t)
