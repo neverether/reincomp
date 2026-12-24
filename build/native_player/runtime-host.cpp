@@ -30,6 +30,10 @@ using bunker::windows::SignalHost;
 #include "battle-data.h"
 #include "text-layout.h"
 #include "startup-block.h"
+#include "cast-checks.h"
+#include "post-effects.h"
+#include "springs.h"
+#include "engine-lookup.h"
 namespace {
 Pthreads *threads;
 ModuleRegistry *modules;
@@ -72,6 +76,9 @@ uint64_t parentToken;
 struct ExternalTokenTag; constexpr recomp::ThreadLocalRef<uint64_t,ExternalTokenTag> externalToken{};
 struct OwnedTag; constexpr recomp::ThreadLocalRef<bool,OwnedTag> guestOwnedWorker{};
 struct CompareStoreTag; constexpr recomp::ThreadLocalRef<bool,CompareStoreTag> compareOriginalStore{};
+// Windows reads the first 64 thread slots straight from the thread block; later ones need an API
+// call each. Claim the ones that every engine call uses while they are free.
+const bool earlySlots=[]{(void)compareOriginalStore.get();return true;}();
 recomp::Runtime *guestRuntime;
 // Restarter.Start awaits ApplicationApi.Run, which ends in a direct jump to
 // AdjustUtility.Initialize. This jump retains the restart coroutine's LR.
@@ -122,6 +129,8 @@ static addr_t livenessMarker(addr_t callback,bool objects){
     boundary("native liveness callback table exhausted");
     return 0;
 }
+// The same callbacks as a plain table, so that game code reaches them without the import lookup.
+recomp::EngineBinding engineBindings[8192];
 void registerEngine(const char *name,void *fn) {
     const auto marker=engineBase+8*registered++;
     const std::string key=name;
@@ -170,6 +179,8 @@ void registerEngine(const char *name,void *fn) {
         if (clone) fn=reinterpret_cast<void *>(clone);
     }
     if(callable)++bound;
+    springs::learn(key,fn);
+    if(callable&&registered<=std::size(engineBindings))engineBindings[registered-1]={callable,fn};
     guestRuntime->AddImport(marker,[key,fn,callable](State &s){
         CurrentCall current(key.c_str());
         if(callable){callable(s,fn);return;}
@@ -212,6 +223,8 @@ extern "C" int __wrap__ZN6bunker7windows10SignalHost11BindCurrentEy(SignalHost *
 }
 }
 #include "native-gc.h"
+static const bool earlyGcSlot=[]{(void)native_gc::current.get();return true;}(); // see earlySlots
+#include "cache-dates.h"
 #include "sample-player-main.h"
 #include "field-metadata.h"
 #include "library-recall.h"
@@ -510,6 +523,11 @@ extern "C" void __wrap__ZN6recomp21PublishGuestOverridesEv(){
     recomp::AddGuestDirectEntry(reflection_lookup::findReflectionType,reflection_lookup::reflectionType);
     recomp::AddGuestDirectEntry(reflection_lookup::findClass,reflection_lookup::byName);
     unity_object::install();
+    cast_checks::install();
+    post_effects::install();
+    springs::install();
+    engine_lookup::install();
+    cache_dates::install();
     recomp::AddGuestDirectEntry(battle_data::findData,battle_data::find);
     recomp::AddGuestDirectEntry(text_layout::saveWrap,text_layout::save);
     recomp::AddGuestDirectEntry(reflection_lookup::fromHandle,reflection_lookup::handle);
@@ -519,6 +537,7 @@ extern "C" void __wrap__ZN6recomp21PublishGuestOverridesEv(){
     recomp::AddGuestDirectEntry(GAME_PC(825b25d0),native_gc::scan);
     recomp::AddGuestDirectEntry(GAME_PC(825b25cc),native_gc::scan);
     recomp::AddGuestDirectEntry(GAME_PC(825b04a8),native_gc::section);
+    gc_mark::install();
     if (guestRuntime) external_mods::install(*guestRuntime,
         [](addr_t pc,const std::vector<addr_t> &args){return threads ? threads->Run(pc,args) : 0;},
         [](const char *name){return modules && handle ? modules->Symbol(handle,name) : 0;});
@@ -586,6 +605,9 @@ static void enterWindowsPlayer(ModuleRegistry *registry,bool useAndroid){
             else reinterpret_cast<void(*)()>(fn)();
         });
         enumerate(registerEngine);
+        // Diagnostics that name the running engine call need the import path.
+        if(!sampleCalls&&!traceCalls)
+            recomp::SetEngineBindings(engineBase,std::min<size_t>(registered,std::size(engineBindings)),engineBindings);
         std::fprintf(stderr,"Native Android JNI implementations restored=%zu\n",androidBindings);
         std::fprintf(stderr,"Windows engine published %llu named callbacks to original IL2CPP; %llu scalar signatures bound\n",
             (unsigned long long)registered,(unsigned long long)bound);
@@ -808,6 +830,10 @@ extern "C" __declspec(dllexport) void StoreManagedReference(void *object,void **
     native_gc::GuestScope scope(enterPlayerCallback(name).depth);
     recomp::WriteGuestReference(slot,value);
 }
+// How many reservations of exclusive stores (LDXR/STXR) each page has, by a hash of its address. A store
+// to a page that has none needs no callback. Null while stores are compared with the original's.
+extern "C" const std::atomic<size_t> *__bunker_reserved_pages() noexcept;
+extern "C" __declspec(dllexport) const std::atomic<size_t> *NativeReservedPages(){return compareOriginalStore?nullptr:__bunker_reserved_pages();}
 extern "C" __declspec(dllexport) uintptr_t NativeBunkerTapAddress(){return bunkerTapMarker;}
 extern "C" __declspec(dllexport) uintptr_t NativeArenaTapAddress(unsigned row){return row<2?bunkerTapMarker+8*(1+row):0;}
 extern "C" __declspec(dllexport) unsigned NativeActorConditions(){

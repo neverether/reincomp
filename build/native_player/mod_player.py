@@ -69,6 +69,20 @@ def add_story_skip(folder):
     path.write_text(source, encoding='utf-8', newline='\n')
 
 
+def skip_destroyed_badges(folder):
+    """The header outlives its badges in the field. A destroyed badge throws an exception when it is asked
+    for its object, which happened on every frame there. Ask only a live one (m_CachedPtr is cleared then)."""
+    path = folder/'controller_actions.c'
+    source = path.read_text(encoding='utf-8')
+    if 'm_CachedPtr' in source:
+        return
+    start = 'static int hide_component(void *component) {\n'
+    if source.count(start) != 1:
+        raise ValueError(f'Bunker controller_actions.c changed at {start!r}')
+    path.write_text(source.replace(start, start + '    if (!field(component, "m_CachedPtr")) return 0;\n'),
+                    encoding='utf-8', newline='\n')
+
+
 def stage_desktop(mobile, work):
     from header_button import adapted_source
     from startup_backport import apply, stage_controller
@@ -80,6 +94,7 @@ def stage_desktop(mobile, work):
                  'battle_mods.c', 'battle_mods_ui.c'):
         (work/name).write_text((mobile/name).read_text(encoding='utf-8'), encoding='utf-8', newline='\n')
     add_player_support(work)
+    skip_destroyed_badges(work)
     camera = work/'free_cam.c'
     camera.write_text('#define REINCOMP_CAMERA_VM 1\n' + camera.read_text(encoding='utf-8'), encoding='utf-8', newline='\n')
     # On desktop the managed boundary runs the original Update first. The

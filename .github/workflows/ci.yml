@@ -146,6 +146,22 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./gpu-choice.exe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $compiler -std=c++17 -O2 -static build/native_player/tests/unity-semaphores.cpp -lsynchronization -o unity-semaphores.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./unity-semaphores.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $compiler -std=c++17 -O2 -static build/native_player/tests/bone-chains.cpp -o bone-chains.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./bone-chains.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $compiler -std=c++17 -O2 -static build/native_player/tests/lookups.cpp -o lookups.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./lookups.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $compiler -std=c++17 -O2 -static -DADDRESS_SIZE_BITS=64 -Ithird_party/remill-include build/native_player/tests/gc-mark.cpp -o gc-mark.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./gc-mark.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python build/native_player/tests/test_shader_build.py --compiler $compiler
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python build/build.py --compile-only --out out --cxx $compiler
@@ -253,5 +269,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: node recompiler/native/tests/compile-library.mjs && node recompiler/native/tests/link-and-cache.mjs
+      - run: node recompiler/native/tests/compile-library.mjs && node recompiler/native/tests/link-and-cache.mjs && node recompiler/native/tests/tune.mjs
       - run: g++ -std=c++17 -O2 recompiler/native/tests/trace-map.cpp -o trace-map && ./trace-map

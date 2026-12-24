@@ -23,6 +23,10 @@ WRAPS = (
     '_ZN6bunker7windows10SignalHost11BindCurrentEy',
     '_ZN6recomp7Runtime9AddImportEySt8functionIFvR5StateEE',
     '_ZN6recomp21PublishGuestOverridesEv',
+    # The runtime's own locks (lock-counting.h).
+    'pthread_mutex_lock', 'pthread_mutex_trylock', 'pthread_mutex_unlock',
+    'pthread_rwlock_rdlock', 'pthread_rwlock_wrlock', 'pthread_rwlock_tryrdlock', 'pthread_rwlock_trywrlock',
+    'pthread_rwlock_unlock',
 )
 
 

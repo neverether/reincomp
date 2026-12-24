@@ -5,8 +5,8 @@
 // mode and sticky exception flags live in MXCSR. MinGW's <cfenv> functions
 // also save/load the whole x87 environment (fnstenv/fldenv, fnclex), which is
 // far slower and dominated the import/guest-call paths. These helpers touch
-// MXCSR directly; save/restore additionally keeps the x87 control word (cheap
-// fnstcw/fldcw) so host x87 rounding/precision is preserved exactly. x87 status
+// MXCSR directly. The x87 control word needs no saving: no guest code touches
+// x87, and both ABIs already make every native callee preserve it. x87 status
 // flags are host-only state that no guest-visible query reads.
 //
 // FE_* values differ between C libraries (UCRT uses FE_INVALID=0x10 and RC
@@ -49,19 +49,20 @@ static_assert(RoundFromMxcsr(RoundToMxcsr(FE_UPWARD)) == FE_UPWARD && RoundFromM
               "rounding modes must round-trip through MXCSR RC");
 struct Saved {
   unsigned mxcsr;
-  uint16_t x87_control;
 };
-inline Saved Save() noexcept {
-  Saved saved;
-  saved.mxcsr = _mm_getcsr();
-  __asm__ volatile("fnstcw %0" : "=m"(saved.x87_control));
-  return saved;
+inline Saved Save() noexcept { return {_mm_getcsr()}; }
+inline void Restore(const Saved &saved) noexcept { _mm_setcsr(saved.mxcsr); }
+// Put back rounding, masks and denormal modes; leave the sticky flags alone.
+// LDMXCSR is slow, so it only runs when a control bit really changed.
+inline void RestoreControl(const Saved &saved) noexcept {
+  if ((_mm_getcsr() ^ saved.mxcsr) & ~0x3fu) _mm_setcsr(saved.mxcsr);
 }
-inline void Restore(const Saved &saved) noexcept {
-  _mm_setcsr(saved.mxcsr);
-  uint16_t control;
-  __asm__ volatile("fnstcw %0" : "=m"(control));
-  if (control != saved.x87_control) __asm__ volatile("fldcw %0" : : "m"(saved.x87_control));
+// SetRound when the current value has just been saved. True if it was another one.
+inline bool SetRoundFrom(const Saved &saved, int round) noexcept {
+  const unsigned next = (saved.mxcsr & ~kRounding) | RoundToMxcsr(round);
+  if (next == saved.mxcsr) return false;
+  _mm_setcsr(next);
+  return true;
 }
 inline int Test(int excepts) noexcept { return FromMxcsr(_mm_getcsr()) & excepts; }
 inline void Clear(int excepts) noexcept {
@@ -89,10 +90,12 @@ struct Saved {
 };
 inline Saved Save() noexcept { Saved saved; std::fegetenv(&saved.environment); return saved; }
 inline void Restore(const Saved &saved) noexcept { std::fesetenv(&saved.environment); }
+inline void RestoreControl(const Saved &saved) noexcept { Restore(saved); }
 inline int Test(int excepts) noexcept { return std::fetestexcept(excepts); }
 inline void Clear(int excepts) noexcept { std::feclearexcept(excepts); }
 inline void Raise(int excepts) noexcept { std::feraiseexcept(excepts); }
 inline void SetRound(int round) noexcept { std::fesetround(round); }
+inline bool SetRoundFrom(const Saved &, int round) noexcept { std::fesetround(round); return true; }
 inline int GetRound() noexcept { return std::fegetround(); }
 inline Saved Hold() noexcept { Saved saved; std::feholdexcept(&saved.environment); return saved; }
 #endif

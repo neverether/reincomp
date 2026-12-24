@@ -3,7 +3,7 @@
 // the same prepared folder; the result is checked against the expected SHA-256
 // ("new" reports it instead) and kept beside the output only if it differs.
 //
-//   node build/portable_native.mjs SITE APK MASTER OUT TOOLS JOBS DIGEST [--work DIR] [--shards DIR] [--linker native|wasm] [--check N]
+//   node build/portable_native.mjs SITE APK MASTER OUT TOOLS JOBS DIGEST [--work DIR] [--shards DIR] [--linker native|wasm] [--check N] [--count-blocks DIR]
 //
 // --shards DIR keeps the compiled shards in DIR instead of the work folder, so
 // builds can share them: a shard is reused only by a build with the same tools,
@@ -11,6 +11,8 @@
 // --check N recompiles N shards spread over the game, the player methods and
 // the link with the kit's own WebAssembly tools in Node and stops at the first
 // byte that differs. --linker wasm links with the kit's GNU ld in Node.
+// --count-blocks DIR builds a slow player that counts how often each block of
+// the game's code runs, for recompiler/native/block-profile.py.
 import fs from "node:fs";
 import path from "node:path";
 import {compileWindows} from "../recompiler/native/compile.mjs";
@@ -25,6 +27,7 @@ function options(argv) {
     else if (flag === "--shards" && value) a.shards = value;
     else if (flag === "--linker" && ["native", "wasm"].includes(value)) a.linker = value;
     else if (flag === "--check" && /^\d+$/.test(value || "")) a.check = Number(value);
+    else if (flag === "--count-blocks" && value && digest === "new") a.countBlocks = path.resolve(value);
     else throw Error("Unknown option " + flag);
   }
   if (!site || !apk || !master || !out || !tools || !Number.isInteger(a.jobs) || a.jobs < 1 ||
@@ -42,7 +45,7 @@ async function main() {
   const partial = path.join(work, "player.partial");
   await fs.promises.rm(partial, {force:true});
   const result = await compileWindows({kit:path.join(a.site, portableKit(a.site, a.apk)), apk:a.apk, master:a.master, output:partial,
-    toolsDir:a.tools, work, workers:a.jobs, linker:a.linker, check:a.check, shards:a.shards});
+    toolsDir:a.tools, work, workers:a.jobs, linker:a.linker, check:a.check, shards:a.shards, countBlocks:a.countBlocks});
   if (a.digest !== "new" && result !== a.digest)
     throw Error("Source-built EXE differs from the release. SHA-256 " + result + ". Candidate retained at " + partial);
   try {

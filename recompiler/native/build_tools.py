@@ -10,14 +10,15 @@ The browser builder runs four WebAssembly tools: lift (Remill's lifter at the
 pinned commit with this checkout's patches), poll (poll_instrument.cpp), coff
 (coff.cpp, LLVM 18.1.8's x86-64 code generator) and GNU ld 2.46. This builds
 the same sources as native programs: lift, poll and coff against LLVM 18.1.8,
-ld from binutils 2.46 with the browser build's configuration. OUT gets lift,
-poll, coff and ld and tools.json, which build/portable.py --native and
-release/desktop.py build --native take.
+ld from binutils 2.46 with the browser build's configuration. A fifth, tune
+(tune.cpp), has no WebAssembly counterpart: it compiles the busiest shards a
+second time for speed. OUT gets lift, poll, coff, tune and ld and tools.json,
+which build/portable.py --native and release/desktop.py build --native take.
 
 The first form builds tools for the Linux or macOS machine it runs on (LLVM is
 an LLVM 18.1.8 prefix with llvm-config in bin). Tools for Windows are
 cross-built on Linux or macOS and copied over: ld with MinGW-w64 GCC on PATH,
-then lift, poll and coff with llvm-mingw's clang and libc++, against LLVM
+then the others with llvm-mingw's clang and libc++, against LLVM
 18.1.8 built for Windows from its source (or --llvm, built so before).
 LLVM_CONFIG is any LLVM 18.1.8 llvm-config for the build machine. They cannot
 be built on Windows with MSVC or clang-cl (see WINDOWS_ABI). Without ld the
@@ -155,8 +156,9 @@ def build_posix(a, out, work):
     tool = [*cppflags, '-std=c++20', '-O2', '-DNDEBUG', '-w']
     run([cxx, *tool, RECOMPILER / 'poll_instrument.cpp', *ldflags, *llvm.libs('core', 'irreader'), *system,
          '-o', out / 'poll'])
-    run([cxx, *tool, RECOMPILER / 'web/coff.cpp', *ldflags,
-         *llvm.libs('x86codegen', 'x86asmparser', 'irreader', 'passes'), *system, '-o', out / 'coff'])
+    for name, source in (('coff', RECOMPILER / 'web/coff.cpp'), ('tune', HERE / 'tune.cpp')):
+        run([cxx, *tool, source, *ldflags, *llvm.libs('x86codegen', 'x86asmparser', 'irreader', 'passes'), *system,
+             '-o', out / name])
 
 
 # LLVM Support's Windows libraries, as LLVM's own CMake links them for MinGW.
@@ -188,7 +190,7 @@ def build_llvm(archive, work, toolchain, tblgen, jobs):
 
 
 def build_cross(a, out, work):
-    """lift, poll and coff for Windows, built on Linux or macOS with llvm-mingw's clang and libc++.
+    """lift, poll, coff and tune for Windows, built on Linux or macOS with llvm-mingw's clang and libc++.
 
     The browser tools' C++ library is libc++. A Windows build against MSVC's
     library sorts equal elements in another order where LLVM uses std::sort,
@@ -254,8 +256,8 @@ def build_cross(a, out, work):
          *libs('x86codegen', 'x86asmparser', 'core', 'irreader', 'bitreader', 'bitwriter', 'linker', 'passes', 'transformutils', 'support'),
          '-lshlwapi', '-ldbghelp', *static, '-o', out / 'lift.exe'])
     run([cxx, *tool, RECOMPILER / 'poll_instrument.cpp', *libs('core', 'irreader'), *static, '-o', out / 'poll.exe'])
-    run([cxx, *tool, RECOMPILER / 'web/coff.cpp', *libs('x86codegen', 'x86asmparser', 'irreader', 'passes'), *static,
-         '-o', out / 'coff.exe'])
+    for name, source in (('coff', RECOMPILER / 'web/coff.cpp'), ('tune', HERE / 'tune.cpp')):
+        run([cxx, *tool, source, *libs('x86codegen', 'x86asmparser', 'irreader', 'passes'), *static, '-o', out / (name + '.exe')])
     run([cc, '-O2', '-c', HERE / 'staged-loader.c', '-o', out / 'staged-loader.o'])
     # The Windows tools can also travel with a first-launch player.
     notices = out / 'licenses'
@@ -361,7 +363,7 @@ def main():
         print(out)
         return
     suffix = '.exe' if a.host else EXE
-    tools = {name: digest(out / (name + suffix)) for name in ('lift', 'poll', 'coff', 'ld') if (out / (name + suffix)).exists()}
+    tools = {name: digest(out / (name + suffix)) for name in ('lift', 'poll', 'coff', 'tune', 'ld') if (out / (name + suffix)).exists()}
     (out / 'tools.json').write_text(json.dumps({
         'format': 1, 'host': a.host or f'{platform.system()}-{platform.machine()}'.lower(), 'remill': REMILL[1],
         **({'worker': 1, 'stagedLoader': digest(out / 'staged-loader.o')} if a.host else {}),

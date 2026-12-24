@@ -229,6 +229,7 @@ bool &GameServerProfile(){static bool enabled=false;return enabled;}
 bool &GameSound(){static bool enabled=false;return enabled;}
 // --grpc-native PATH: official Grpc.Core 2.26.0 host native extension.
 std::string &GameGrpcNative(){static std::string path;return path;}
+std::atomic<bunker::windows::grpc_native::Service *> live_grpc{nullptr};
 constexpr addr_t kUnityTargetFrameRate=GAME_PC(71241af8);
 int32_t GameFrameCap(){static const int32_t cap=GameTargetFps()<0?DisplayRefreshFps():GameTargetFps();return cap;}
 void ApplyGameTargetFps(){
@@ -893,6 +894,7 @@ int main(int argc,char **argv){
     // The native SDK service and its retained trampolines outlive guest drain.
     std::unique_ptr<FirebaseAppService> firebase;
     std::unique_ptr<bunker::windows::grpc_native::Service> grpc_service;
+    struct GrpcEnd{~GrpcEnd(){live_grpc=nullptr;}} grpc_end;
     logging.SetAllocator([&](uint64_t size){return libc.Malloc(size);});
     libc.SetErrorSink(error);
     libc.SetEnvironment(load_gc::environment(desktop_pacing::deck(),GameFrameCap()));
@@ -1206,7 +1208,7 @@ int main(int argc,char **argv){
         grpc_config.target_rewrites["127.0.0.1:38003"]=target;
       }
       if(const char*v=std::getenv("BUNKER_GRPC_TRACE");v&&std::strcmp(v,"0"))grpc_config.trace=true;
-      stage="gRPC native extension setup";grpc_service=std::make_unique<bunker::windows::grpc_native::Service>(std::move(grpc_config));
+      stage="gRPC native extension setup";grpc_service=std::make_unique<bunker::windows::grpc_native::Service>(std::move(grpc_config));live_grpc=grpc_service.get();
       grpc_service->Install(runtime);modules.Add(grpc_service->MakeModule());
 #if defined(BUNKER_GAME_COLLECTOR_DELIVERY) && BUNKER_GAME_COLLECTOR_DELIVERY
       // Grpc.Core handler threads park in bounded completion-queue slices;
@@ -2125,3 +2127,5 @@ int main(int argc,char **argv){
     std::fprintf(stderr,"Game bootstrap: normal profile completion=%s; original constructors/JNI, lifecycle and ownership checks complete\n",frame_gate?(collector_delivery?"frame-muted-gc":mute_audio?"frame-muted":"frame"):surface_gate?"surface":init_jni?"init":"default");return 0;
   }catch(const std::exception &error){std::fprintf(stderr,"Unity bootstrap: %s; stage=%s completed constructors=%zu\n",error.what(),stage,constructor_index);return 1;}
 }
+// A collection is starting (or over): see grpc_native::Service::LeaveWaits.
+extern "C" void NativeNetworkLeaveWaits(bool leave){if(auto *grpc=live_grpc.load())grpc->LeaveWaits(leave);}

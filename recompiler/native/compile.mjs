@@ -42,6 +42,7 @@ export async function fileSHA256(file) {
 
 const sha256 = bytes => crypto.createHash("sha256").update(bytes).digest("hex");
 const shardKey = (name, index) => name + "-" + String(index).padStart(5, "0");
+const ordersSlots = (name, entries) => name === "unity" && entries.includes(unityVectorTrace);
 
 // Committed shards: the object, then its trace index, whose presence marks
 // the pair complete. A stopped build resumes from here, like the browser's
@@ -121,7 +122,7 @@ export async function compileLibrary({name, image, address, valid, heads, semant
         const key = shardKey(name, index + offset);
         const entries = pending.slice(index * 128, index * 128 + 128);
         // Keep the original linker name and reuse every unaffected cache entry.
-        const orderSlots = name === "unity" && entries.includes(unityVectorTrace);
+        const orderSlots = ordersSlots(name, entries);
         if (orderSlots) cache.revisions.set(key, ".slots1");
         let result = await cache.get(key, true);
         if (!result) {
@@ -250,9 +251,9 @@ async function checkShards({sample, wasm, libraries, log}) {
   let differences = 0, checked = 0;
   for (let i = 0; i < chosen.length && checked < sample; i += step, ++checked) {
     const {lib, shard} = chosen[i];
-    const reference = await wasm.shard({image:new DiskFile(lib.imageFile), address:lib.address,
+    const reference = await wasm.shard({image:new DiskFile(shard.image), address:shard.address,
       entries:new TextEncoder().encode(shard.entries.map(n => "0x" + n.toString(16) + "\n").join("")),
-      heads:new DiskFile(shard.headsFile), semantics:new DiskFile(lib.semantics), pollFlags:POLL_FLAGS,
+      heads:new DiskFile(shard.heads), semantics:new DiskFile(lib.semantics), pollFlags:POLL_FLAGS,
       optimization:shard.optimization, binaryHeads:true});
     const ours = await fs.promises.readFile(shard.object);
     const same = Buffer.from(await reference.object.arrayBuffer()).equals(ours) && reference.targets === shard.targets;
@@ -268,7 +269,7 @@ async function checkShards({sample, wasm, libraries, log}) {
 }
 
 export async function compileWindows({kit, apk, master, output, toolsDir, work, workers, linker = "native", check = 0,
-    shards, log = console.log, runtimeOnly = false, progress = () => {}, staged = false, background = false}) {
+    shards, log = console.log, runtimeOnly = false, progress = () => {}, staged = false, background = false, countBlocks}) {
   kit = path.resolve(kit);
   const k = await kitModules(kit, runtimeOnly);
   const plan = JSON.parse(await fs.promises.readFile(path.join(kit, "game-plan.json"), "utf8"));
@@ -294,7 +295,7 @@ export async function compileWindows({kit, apk, master, output, toolsDir, work, 
   await kitFile(kit, "aarch64.bc", kitFiles["aarch64.bc"]);
   const cache = await shardCache(shards ? path.resolve(shards) : path.join(work, "shards"), kit, plan, tools, log, runtimeOnly);
   log("Compiled shards are kept in " + cache.dir);
-  const checked = [];
+  const compiled = [];
   const pool = runtimeOnly && worker === 1 ? new WorkerPool(tools, workers, plan.region ?? "global", log) : null;
   async function buildLibrary(lib) {
     log("Compiling " + lib.name + " for Windows…");
@@ -307,20 +308,20 @@ export async function compileWindows({kit, apk, master, output, toolsDir, work, 
       tools:pool ?? tools, cache, workers, scratch, prioritize:pool?.global, progress:state => {
         if (runtimeOnly) progress(state);
         else if (state.completed === state.count || state.completed % 20 === 0) log(state.name + " · " + state.completed + " / " + state.count);
-        if (check) shards.push({key:state.object, entries:state.entries,
-          headsFile:path.join(scratch, lib.name + "-round" + state.round + ".u32"),
+        if (!runtimeOnly) shards.push({key:state.object, entries:state.entries, image:imageFile, address,
+          heads:path.join(scratch, lib.name + "-round" + state.round + ".u32"), orderSlots:ordersSlots(lib.name, state.entries),
           optimization:lib.name === "unity" && state.round === 0 && [6, 301, 523].includes(state.index) ? "-O2" : "-O1"});
       }});
-    checked.push({imageFile, address, semantics:path.join(kit, "aarch64.bc"), shards});
+    compiled.push({semantics:path.join(kit, "aarch64.bc"), shards});
     return {name:lib.name, objects};
   }
   const il2cpp = plan.libraries.find(l => l.name === "il2cpp");
   const methodInputs = async () => [await read(il2cpp.path), await k.patchedMember(read, il2cpp),
     await fs.openAsBlob((await kitFile(kit, il2cpp.heads, kitFiles[il2cpp.heads])).path),
     await readNumbers(path.join(kit, "spring_group.entries")), await fs.openAsBlob(path.join(kit, "aarch64.bc")), plan.region];
-  async function prepareMethods() {
+  async function prepareMethods(tuned) {
     log("Compiling the Windows navigation, animation and garbage collection methods…");
-    const methods = await k.playerMethods(tools, ...await methodInputs());
+    const methods = await k.playerMethods(tools, ...await methodInputs(), tuned);
     log("Windows player methods ready");
     return methods;
   }
@@ -351,9 +352,23 @@ export async function compileWindows({kit, apk, master, output, toolsDir, work, 
   }
   log("Shards: " + cache.reused + " reused, " + cache.compiled + " compiled");
   if (check) {
-    for (const lib of checked) for (const shard of lib.shards) Object.assign(shard, await cache.get(shard.key));
+    for (const lib of compiled) for (const shard of lib.shards) Object.assign(shard, await cache.get(shard.key));
     log("Checking " + check + " shards against the browser tools…");
-    await checkShards({sample:check, wasm, libraries:checked, log});
+    await checkShards({sample:check, wasm, libraries:compiled, log});
+  }
+  // The release's own build compiles the busiest shards once more, for speed.
+  let tuned;
+  if (!runtimeOnly) {
+    const {canTune, tuneShards} = await import("./tune.mjs");
+    const region = plan.region ?? "global";
+    if (canTune(tools, region, countBlocks)) {
+      tuned = await tuneShards({tools, cache, shards:compiled.flatMap(lib => lib.shards).sort((a, b) => a.key < b.key ? -1 : 1),
+        animation:await readNumbers(path.join(kit, "spring_group.entries")), semanticsDir:kit, workers, scratch, region, log, countBlocks});
+    } else if (countBlocks) {
+      throw Error("This game's blocks cannot be counted: " + (tools.hasTuner ? "tune.mjs does not know it" : "no tune program in " + toolsDir));
+    } else {
+      log("Not tuned for speed: " + (tools.hasTuner ? "no block profile for this game" : "no tune program in " + toolsDir));
+    }
   }
   let patchedMaster;
   if (!runtimeOnly) {
@@ -361,10 +376,11 @@ export async function compileWindows({kit, apk, master, output, toolsDir, work, 
     patchedMaster = new Blob([await patchMaster(kit, master, plan.region)]);
   }
   progress({name:"methods"});
-  const methods = startup ? startup.methods : await prepareMethods();
+  const methods = startup ? startup.methods : await prepareMethods(tuned?.animation);
   if (check) {
     const reference = await k.playerMethods(wasm, ...await methodInputs());
-    for (const [name, blob] of Object.entries(methods)) {
+    // The browser has nothing like the tuned animation group: compare the ordinary one.
+    for (const [name, blob] of Object.entries(tuned ? await prepareMethods() : methods)) {
       const same = Buffer.from(await blob.arrayBuffer()).equals(Buffer.from(await reference[name].arrayBuffer()));
       log((same ? "Same as the browser tools: " : "DIFFERS from the browser tools: ") + name);
       if (!same) throw Error(name + " differs from the browser tools");
@@ -386,7 +402,7 @@ export async function compileWindows({kit, apk, master, output, toolsDir, work, 
     }
   }
   for (const {objects:keys} of groups) for (const key of keys) {
-    const entry = await cache.get(key);
+    const entry = await tuned?.get(key) ?? await cache.get(key);
     if (!entry) throw Error("Missing compiled object " + key);
     const name = key + ".o";
     if (hasLivenessCall(entry.targets, plan.region)) {

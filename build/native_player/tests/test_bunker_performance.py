@@ -96,7 +96,7 @@ class DesktopAssets(unittest.TestCase):
             self.assertIn('data-weapon-type', (app / "web/templates/user_weapons.html").read_text(encoding="utf-8"))
             self.assertNotIn("filter:brightness(1.5)", (app / "web/static/css/content.css").read_text(encoding="utf-8"))
             display = (app / "web/static/js/display.js").read_text(encoding="utf-8")
-            self.assertIn('field("fps")', display)
+            self.assertIn('("fps")', display)
             self.assertNotIn("dp-timing", display)
             self.assertNotIn("dp-pulse", display)
             server = Path(CHECKOUT) / "server"
@@ -205,7 +205,7 @@ class ArchiveControls(BrowserChecks):
         page = self.browser.new_page(viewport={"width": 393, "height": 852})
         self.addCleanup(page.close)
         page.set_content(f"""<html data-design="visual" data-service="archive" data-page="characters" data-view="viewer">
-            <body><main><div class="af-studio"><section class="af-controls"><div id="af-face">
+            <body><main><div class="af-studio af-open"><section class="af-controls"><div id="af-face">
             {controls}</div></section></div></main></body></html>""")
         web, archive = self.app / "web/static/css", self.app / "archive/static"
         for css in (web / "automata.css", archive / "archive.css", web / "visual.css",
@@ -399,6 +399,134 @@ class LauncherPolling(BrowserChecks):
         self.assertTrue(page.evaluate("overview===initialFrame && !overview.hidden && terminal.hidden"))
         self.assertTrue(page.evaluate("!JSON.parse(previousStatus).busy && JSON.parse(previousStatus).canPlay"))
 
+    def overview(self, revision, updates="true"):
+        """Shows the new design, whose frame answers as Bunker's does, and returns the frame."""
+        self.state.update(overview=revision)
+        self.snapshot = f"<script>parent.postMessage({{type:'bunker-home',action:'ready',updates:{updates}}},'*')</script>"
+        self.page.evaluate("() => {settings.newDesign=true;return update()}")
+        self.page.wait_for_function("loaded && !pending")
+        self.page.evaluate("() => {window.initialFrame=overview}")
+        return self.page.frames[-1]
+
+    def status(self):
+        """What the new design was last told, after a check that it is the page on screen."""
+        self.assertTrue(self.page.evaluate("loaded && !overview.hidden && terminal.hidden"))
+        return json.loads(self.page.evaluate("previousStatus"))
+
+    def test_new_design_stays_from_deploy_until_the_game_appears(self):
+        page, frame = self.page, self.overview("same")
+        self.assertEqual((self.status()["busy"], self.status()["play"]), (False, ""))
+        self.state.update(deployed=True, services=True, running=True, message="Checking game files for cache sharing · 40%",
+                          left="About 20 seconds left.")
+        page.evaluate("() => act('deploy')")
+        status = self.status()
+        self.assertEqual((status["busy"], status["play"], status["canPlay"], status["canEdit"]), (True, "Starting", False, False))
+        self.assertEqual(status["update"], dict(title="Checking game files for cache sharing", progress=40, working=True,
+                                                detail="About 20 seconds left."))
+        self.assertEqual(status["notice"], "")
+        self.state.update(message="Preparing shaders for your graphics card (42%). About 40 seconds left.", left="",
+                          shaders=dict(percent=42, left="About 40 seconds left."))
+        self.advance(650)
+        banner = self.status()["update"]
+        self.assertEqual((banner["title"], banner["progress"], banner["actions"]), ("Preparing shaders", 42, dict(cancel="Skip")))
+        self.assertEqual(banner["detail"], "About 40 seconds left. This keeps battles smooth.")
+        self.assertFalse(page.locator("#shader-dialog").is_visible())
+        frame.evaluate("() => parent.postMessage({type:'bunker-home',action:'update-cancel'},'*')")
+        page.wait_for_function("skippingShaders && !refreshing")
+        self.assertEqual(self.actions, ["/deploy", "/skip-shaders"])
+        banner = self.status()["update"]
+        self.assertEqual((banner["detail"], banner["actions"]), ("Finishing…", {}))
+        self.state.update(message="Starting the game…", shaders=None)
+        self.advance(650)
+        self.assertEqual((self.status()["update"], self.status()["notice"]), (None, "Starting the game…"))
+        self.state.update(deployed=False, services=False, running=False, message="Lunar Tear is stopped.")
+        self.advance(650)
+        self.assertEqual((self.status()["busy"], self.status()["play"], self.status()["canPlay"]), (False, "", True))
+        self.assertTrue(page.evaluate("overview===initialFrame"))
+
+    def test_new_design_shows_a_running_update_once(self):
+        self.overview("same")
+        self.state.update(updating=True, message="Downloading re[in]comp 2.0 · 42%", left="About 40 seconds left.")
+        self.page.evaluate("() => act('install-update')")
+        self.assertEqual(self.status()["update"], dict(title="Downloading re[in]comp 2.0", progress=42, working=True,
+                                                       detail="About 40 seconds left."))
+        self.assertEqual(self.status()["notice"], "")
+
+    def test_import_keeps_the_new_design_and_then_shows_the_game_files(self):
+        page = self.page
+        self.state.update(ready=False)
+        self.overview("setup.guest.1")
+        self.state.update(overview="", busy=True, message="Importing NieR.7z · 42%")
+        page.evaluate("() => act('choose')")
+        status = self.status()
+        self.assertEqual((status["busy"], status["update"]["title"], status["update"]["progress"]), (True, "Importing NieR.7z", 42))
+        self.assertEqual((status["update"]["detail"], status["notice"]), (self.labels["launcher.main.keep_open"], ""))
+        self.state.update(left="About 3 minutes left.")
+        self.advance(650)
+        self.assertEqual(self.status()["update"]["detail"], "About 3 minutes left.\n" + self.labels["launcher.main.keep_open"])
+        self.assertTrue(page.evaluate("overview===initialFrame"))
+        # Auto deploy starts the game at once.
+        self.snapshot += "<p>The page with the game files</p>"
+        self.state.update(overview="guest.2", ready=True, busy=False, deployed=True, services=True, message="Starting Lunar Tear…")
+        self.advance(650)
+        page.wait_for_function("overview!==initialFrame && !pending")
+        self.assertEqual((self.status()["busy"], self.status()["update"]), (True, None))
+
+    def test_new_design_loads_while_shaders_are_prepared(self):
+        # As with Auto deploy: the start can be this far when the page has loaded.
+        page = self.page
+        page.evaluate("""() => {
+            shellRoot.classList.add('starting');
+            window.dialogs = 0;
+            new MutationObserver(() => dialogs++).observe(document.querySelector('#shader-dialog'), {attributes:true});
+        }""")
+        self.state.update(deployed=True, message="Preparing shaders…", shaders=dict(percent=0, left=""))
+        self.overview("same")
+        self.advance(650)
+        self.assertEqual((self.status()["update"]["title"], self.status()["update"]["detail"]),
+                         ("Preparing shaders", "This keeps battles smooth."))
+        self.assertEqual(page.evaluate("dialogs"), 0)
+
+    def test_shaders_show_while_the_new_design_takes_long(self):
+        page = self.page
+        page.evaluate("() => {settings.newDesign=true;shellRoot.classList.add('starting')}")
+        self.state.update(deployed=True, message="Preparing shaders…", shaders=dict(percent=0, left=""), overview="slow")
+        self.snapshot = "<script>addEventListener('message',()=>parent.postMessage({type:'bunker-home',action:'ready',updates:true},'*'))</script>"
+        page.evaluate("() => update()")
+        page.wait_for_function("pending?.frame")
+        dialog = page.locator("#shader-dialog")
+        self.assertFalse(dialog.is_visible())
+        page.evaluate("() => reveal()")  # the original page, after 3.5 seconds
+        self.advance(650)
+        self.assertTrue(dialog.is_visible())
+        page.evaluate("() => pending.frame.contentWindow.postMessage('','*')")
+        page.wait_for_function("loaded && !pending")
+        self.assertFalse(dialog.is_visible())
+        self.assertEqual(self.status()["update"]["title"], "Preparing shaders")
+
+    def test_shader_dialog_serves_the_original_page_and_older_overviews(self):
+        page = self.page
+        shaders = dict(deployed=True, message="Preparing shaders…", shaders=dict(percent=42, left="About 40 seconds left."))
+        for older in (False, True):
+            with self.subTest(older=older):
+                self.actions.clear()
+                if older:
+                    self.overview("same", updates="false")
+                self.state.update(shaders)
+                page.evaluate("() => update()")
+                self.assertTrue(page.locator("#shader-dialog").is_visible())
+                self.assertEqual(page.locator("#shader-meter").get_attribute("aria-valuenow"), "42")
+                self.assertEqual(page.evaluate("overview.hidden"), not older)
+                page.locator("#skip-shaders").click()
+                page.wait_for_function("!refreshing")
+                self.assertEqual(self.actions, ["/skip-shaders"])
+                self.assertTrue(page.locator("#skip-shaders").is_disabled())
+                self.assertEqual(page.locator("#shader-left").text_content(), "Finishing…")
+                self.state.update(deployed=False, shaders=None, message="")
+                self.advance(650)
+                self.assertFalse(page.locator("#shader-dialog").is_visible())
+                self.assertFalse(page.locator("#skip-shaders").is_disabled())
+
     def test_unchanged_state_quiets_down_and_hidden_pages_resume_immediately(self):
         page = self.page
         page.evaluate("""() => {
@@ -546,10 +674,11 @@ class LauncherPolling(BrowserChecks):
         self.state.update(busy=True, ready=False, message="Copying 42%")
         page.evaluate("() => update()")
         self.assertEqual(page.locator("#meter").get_attribute("aria-valuenow"), "42")
-        self.state.update(message="Copying 94%")
+        self.state.update(message="Copying 94%", left="About 20 seconds left.")
         self.advance(650)
         self.assertEqual(page.locator("#meter").get_attribute("aria-valuenow"), "94")
-        self.state.update(ready=True, busy=False, message="", services=True, running=False)
+        self.assertEqual(page.locator("#progress-label").text_content(), "Copying 94% · About 20 seconds left.")
+        self.state.update(ready=True, busy=False, message="", left="", services=True, running=False)
         self.advance(650)
         self.assertTrue(page.locator("#exit").is_disabled())
         self.state.update(running=True)

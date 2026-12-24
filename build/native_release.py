@@ -382,7 +382,7 @@ def build_player_entry(cxx, original, destination, work):
     # The linker embeds the output filename in the GPU-selection export table.
     entry = work/'player-entry.exe'
     run(cxx, '-std=c++17', '-O2', '-static', '-municode', '-mwindows', '-Wl,--no-insert-timestamp',
-        NATIVE/'player-entry.cpp', resources, '-o', entry)
+        NATIVE/'player-entry.cpp', resources, '-lsynchronization', '-o', entry)
     if entry.resolve() != destination.resolve():
         shutil.copyfile(entry, destination)
 

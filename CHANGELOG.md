@@ -5,6 +5,8 @@ above the dated sections it holds.
 
 ## Unreleased
 
+- **Nearly twice the frame rate on Windows.** On our test PC with the **Unlimited** setting, the Quest menu now runs at about 430 frames a second instead of 235, and a walk through a story quest at about 770 instead of 415. If you play with a limit such as 60 or 120 FPS, each frame takes your processor about half as long, so a slower PC can hold that limit more often. The Japanese edition only gets a part of this for now.
+- **Starts that never finished.** On Windows, about one start in 60 stopped before the title screen and stayed there. That no longer happens.
 - **Fewer freezes in fights and new scenes.** The game used to stop for a moment whenever your graphics driver met a new effect. Your driver now gets these effects, called shaders, ready before the game starts. The first time, that takes half a minute or more, depending on your computer. It happens again after a driver update. Other starts only take a moment to check that everything is still there. You can press **Skip** at any time, and the next start picks up from there. To turn this off, set **Pod Programs › Display › Graphics › Prepare shaders** to **Off**.
 - **The launcher's new design** now stays on screen from **Deploy** until the game appears. Before, the original design came back for a moment. On Linux, the launcher's window blocked the new design, so you only saw the original one. It now opens there too.
 - **Time left.** The launcher now shows about how long it still needs to check, import or download your game files. An update shows its progress only once.

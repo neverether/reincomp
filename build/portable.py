@@ -89,7 +89,8 @@ def main():
         import json
         lock = json.loads((HERE.parent/'release.lock.json').read_bytes())
         expected = lock.get('jp', {}).get('portable', {}).get('sha256', 'new')
-    if a.development:
+    # A browser compiles the game once. The released EXE's busiest code went through tune.mjs as well.
+    if a.development or a.browser:
         expected = 'new'
     if a.first_launch_tools:
         run(a.node,HERE/'portable_first_launch.mjs',windows,a.apk,a.master,target)

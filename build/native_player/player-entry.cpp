@@ -3,6 +3,7 @@
 #include <cstdlib>
 #include "gpu-choice.h"
 #include "shader-build-windows.h"
+#include "unity-semaphores.h"
 
 // Match the GPU selection exports of Unity's Windows standalone entry point.
 extern "C" {
@@ -31,5 +32,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR commandLine, i
         std::fprintf(stderr, "Could not load UnityMain from UnityPlayer.dll (Windows error %lu)\n", GetLastError());
         return 1;
     }
+    if (!unity_semaphores::install(unity))
+        std::fprintf(stderr, "Unity keeps the semaphores of Windows\n");
     return start(instance, previous, commandLine, show);
 }

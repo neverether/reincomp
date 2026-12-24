@@ -1,5 +1,6 @@
 // Link with runtime/runtime.cpp. Exercise the same cache with lifted entries,
 // host imports and hooks, without any game data.
+#include "../../runtime/fast_fenv.h" // first: remill has a macro named like a constant of glibc's fenv.h
 #include "../../runtime/runtime.h"
 #include <array>
 #include <cassert>
@@ -7,10 +8,14 @@
 #include <thread>
 #include <utility>
 
+extern "C" void __bunker_set_fpsr_unobserved(bool) noexcept;
+extern "C" void __remill_fpu_set_rounding(int32_t);
+extern "C" Memory *__remill_jump(State &, addr_t, Memory *);
+
 namespace {
 using recomp::Runtime;
 constexpr addr_t low = 0x2000, high = 0xecf00002000; // same low word and 12-bit cache slot
-constexpr addr_t observed = 0x3000, replaced = 0x4000, redirected = 0x5000, direct = 0x6000;
+constexpr addr_t observed = 0x3000, replaced = 0x4000, redirected = 0x5000, direct = 0x6000, crowded = 0x7000;
 
 Memory *trace(State &s, addr_t pc, Memory *memory) {
     s.gpr.x0.qword += pc;
@@ -66,6 +71,47 @@ void checkTraceBatches() {
     runtime = Runtime{};
     check(copy, first, first);
 }
+
+// Imports with an engine binding skip the import itself, except where the table has a gap.
+constexpr addr_t engine = 0x9000;
+Runtime *nested;
+void callEngine(State &s, void *function) { s.gpr.x0.qword = reinterpret_cast<uint64_t (*)(uint64_t)>(function)(s.gpr.x0.qword); }
+void leaveForTrace(State &s, void *) { recomp::TailCallFromHostImport(low, s.gpr.x0.qword + 1); }
+Memory *jump(State &s, addr_t pc, Memory *memory) { return __remill_jump(s, pc - 0x1000, memory); }
+Memory *roundUp(State &s, addr_t pc, Memory *memory) {
+    __remill_fpu_set_rounding(kFPURoundUpInf);
+    assert(recomp::fpenv::GetRound() == FE_UPWARD);
+    // A callback into other guest code starts with that code's own mode and leaves this one alone.
+    check(*nested, engine + 0x1000, 6);
+    assert(recomp::fpenv::GetRound() == FE_UPWARD);
+    return trace(s, pc, memory);
+}
+void checkEngineBindings() {
+    static const recomp::EngineBinding table[]{
+        {callEngine, reinterpret_cast<void *>(+[](uint64_t x) { return x + 6; })}, {}, {leaveForTrace, nullptr}};
+    assert(!recomp::SetEngineBindings(engine, std::size(table), table)); // the imports still keep FPSR here
+    __bunker_set_fpsr_unobserved(true);
+    assert(recomp::SetEngineBindings(engine, std::size(table), table));
+    Runtime runtime;
+    const recomp::Trace entries[]{{low, trace}, {high + 4, roundUp}}; // high itself has a probe by now
+    runtime.AddTraces(entries, std::size(entries));
+    for (unsigned i = 0; i < 4; ++i) {
+        runtime.AddImport(engine + 8*i, [i](State &s) { s.gpr.x0.qword = 100 + i; });
+        const recomp::Trace caller{engine + 0x1000 + 8*i, jump};
+        runtime.AddTraces(&caller, 1);
+    }
+    nested = &runtime;
+    for (int round : {FE_TONEAREST, FE_DOWNWARD}) {
+        recomp::fpenv::SetRound(round);
+        check(runtime, engine + 0x1000, 6);
+        check(runtime, engine + 0x1008, 101);
+        check(runtime, engine + 0x1010, low + 1);
+        check(runtime, engine + 0x1018, 103);
+        check(runtime, high + 4, high + 4);
+        assert(recomp::fpenv::GetRound() == round);
+    }
+    recomp::fpenv::SetRound(FE_TONEAREST);
+}
 }
 
 int main() {
@@ -84,7 +130,15 @@ int main() {
     recomp::AddGuestOverride(replaced, [](State &s) { s.gpr.x0.qword = 3; });
     recomp::AddGuestRedirect(redirected, [](State &s) { s.gpr.x0.qword = 9; return low; });
     recomp::AddGuestDirectEntry(direct, replacement);
+    std::vector<recomp::Trace> crowd;
+    for (unsigned i = 0; i < 200; ++i) {
+        crowd.push_back({crowded + 4*i, trace});
+        if (i % 3 == 0) recomp::AddGuestOverride(crowded + 4*i, [i](State &s) { s.gpr.x0.qword = i; });
+    }
+    runtime.AddTraces(std::move(crowd));
     recomp::PublishGuestOverrides();
+    for (int round = 0; round < 2; ++round)
+        for (unsigned i = 0; i < 200; ++i) check(runtime, crowded + 4*i, i % 3 ? crowded + 4*i : i);
     for (int i = 0; i < 3; ++i) {
         check(runtime, observed, observed + 1);
         check(runtime, replaced, 3);
@@ -119,4 +173,5 @@ int main() {
     }
     for (size_t i = 0; i < many.size(); i += 2) many[i] = Runtime{};
     for (size_t i = 1; i < many.size(); i += 2) check(many[i], low, i + 1);
+    checkEngineBindings();
 }
