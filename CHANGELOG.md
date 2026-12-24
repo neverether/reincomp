@@ -5,36 +5,42 @@ above the dated sections it holds.
 
 ## Unreleased
 
-- **Nearly twice the frame rate on Windows.** On our test PC with the **Unlimited** setting, the Quest menu now runs at about 430 frames a second instead of 235, and a walk through a story quest at about 770 instead of 415. If you play with a limit such as 60 or 120 FPS, each frame takes your processor about half as long, so a slower PC can hold that limit more often. The Japanese edition only gets a part of this for now.
+## 1.10.0 (2026-12-25)
+
+The Windows player now draws nearly twice as many frames. Your graphics driver gets the game’s effects ready before the game starts, so fights and new scenes freeze far less. A game that fell back to slow software rendering finds its own way back to your graphics card. This release comes with [Bunker 2.11.0](https://github.com/veritr1x/bunker/releases/tag/v2.11.0), whose Archive plays the game’s live-drawn stories and shows its 3D sets with the game’s own sky, light and effects.
+
+### Faster and smoother
+
+- **Nearly twice the frame rate on Windows.** On our test PC, with the new **Unlimited** setting, the Quest menu now runs at about 430 frames a second instead of 235, a walk through a story quest at about 780 instead of 415, and a Subjugation fight at about 180 instead of 100. If you play with a limit such as 60 or 120 FPS, each frame takes your processor about half as long, so a slower PC can hold that limit more often. The Japanese edition only gets a part of this for now.
+- **Fewer freezes in fights and new scenes.** The game used to stop for a moment whenever your graphics driver met a new effect. Your driver now gets these effects, called shaders, ready before the game starts. The first time, that takes half a minute or more, depending on your computer. It happens again after a driver update. Other starts only take a moment to check that everything is still there. You can press **Skip** at any time, and the next start picks up from there. To turn this off, set **Pod Programs › Display › Graphics › Prepare shaders** to **Off** ([#48](https://github.com/veritr1x/reincomp/issues/48)).
+- **Freezes when you connect a device.** On Windows, the game stopped for a moment when you connected or removed headphones, a USB hub or any other device, because it looked through all controllers again each time. Now it only does that when a PlayStation controller comes or goes.
+- **No longer stuck on software rendering.** If the game was killed while it was starting, the launcher mistook that for a graphics crash. From then on the game ran on the processor instead of the graphics card, which is very slow. Now only real crashes count, and it takes two in a row. The game also returns to your graphics card on its own, after one start or, if it keeps crashing, after the next update. While software rendering is on, the launcher tells you. To switch back yourself, open **Pod Programs › Display** and set **Renderer** to **GPU** ([#49](https://github.com/veritr1x/reincomp/issues/49)).
 - **Starts that never finished.** On Windows, about one start in 60 stopped before the title screen and stayed there. That no longer happens.
-- **Fewer freezes in fights and new scenes.** The game used to stop for a moment whenever your graphics driver met a new effect. Your driver now gets these effects, called shaders, ready before the game starts. The first time, that takes half a minute or more, depending on your computer. It happens again after a driver update. Other starts only take a moment to check that everything is still there. You can press **Skip** at any time, and the next start picks up from there. To turn this off, set **Pod Programs › Display › Graphics › Prepare shaders** to **Off**.
-- **The launcher's new design** now stays on screen from **Deploy** until the game appears. Before, the original design came back for a moment. On Linux, the launcher's window blocked the new design, so you only saw the original one. It now opens there too.
+
+### Display settings
+
+- **Unlimited frame rate.** The game draws as many frames as your PC can, past your screen’s refresh rate. It uses more power and makes more heat.
+- **Graphics card.** On a computer with more than one card, you can now choose which one runs the game, starting with the next launch. The page also shows the card the game last ran on.
+- **NVIDIA DLSS** is offered only when the game runs on an NVIDIA card. Before, you could also choose it on a PC whose NVIDIA card was not in use or had been removed. The game then ran without an upscaler, although the page promised FSR 3.1.
+- **Power saving in the game’s settings** keeps the frame rate you chose and only turns graphics effects off. Before, it drew 10 frames a second on Linux, and on Windows at the 30 FPS setting. At 30 FPS, the **Low** graphics setting did the same.
+- **Frame rate overlay.** Its small labels, such as **FPS** and the resolution, stay readable. After a while they had turned into pieces of other letters.
+- **More tabs.** **Screen** holds the window, resolution, HDR and frame rate, and **Graphics** holds the renderer, graphics card, upscaling and effects. **Scene color** and **3D shadows** keep their own.
+
+### The launcher and the Bunker window
+
+- **The launcher’s new design** now stays on screen from **Deploy** until the game appears. Before, the original design came back for a moment. On Linux, the launcher’s window blocked the new design, so you only saw the original one. It now opens there too.
 - **Time left.** The launcher now shows about how long it still needs to check, import or download your game files. An update shows its progress only once.
 - **Ghost controller input in the Bunker on Linux.** Lists in the Bunker no longer scroll on their own when a controller reports a stick off centre as it opens. Versions 1.3.0 to 1.9.1 fixed this in the game, but were packed with an older Bunker window that lacked the fix. The window also now writes `.reincomp/bunker-pad.log` (`.reincomp-jp/` for JP), which 1.7.0 announced ([#33](https://github.com/veritr1x/reincomp/issues/33)).
-- **Archive 3D viewer.** Skirts, sashes, scarves and hair no longer flicker as the model turns. Models convert again the first time you open them.
-- **Hair and cloth physics in the Archive.** Hair, skirts, sleeves and ribbons now swing with each motion, using the game's own spring settings for every costume, enemy and equipped weapon that has them. Pausing holds them still for a photo. On a weapon's own page, its tassels and chains hang down.
-- **Weapon grips in the Archive.** When you equip a weapon, characters whose battle pose leaves the hand open now close their fingers around it.
-- **High detail in the Archive's 3D viewer.** A new button beside Spin and Reset sharpens the scene, the character and the weapon. It draws more pixels and uses the sets' full-size textures, so it needs more graphics power and memory. It is on unless you turn it off, and Bunker remembers your choice.
-- **The game's own skies and scenery in the 3D viewer.** Every set now has its real sky and distance haze instead of invented ones. Pieces that were missing from 48 sets are back, such as towers, screens, clouds and the network world's blocks. Floors and walls mix their textures as in the game, signs and crystals glow, and water and clouds move. The light is the game's too: the sun and its shadows, fine relief, reflections on shiny surfaces, swaying cloth, and particles such as fire, snow and smoke, with heat haze, glass and holograms where the game has them. Each set also has the game's own final colours. Distant scenery that was cut off is back, and a wider view shows more of each set. Sets convert again the first time you open them.
-- **Full screen in the 3D viewer.** A new button lets the model fill the whole screen, without the bars and playback controls. The button, Escape or Back leaves it. The buttons over the model are now icons only, and fade when you leave them alone. A touch, the mouse or a key brings them back.
-- **Swap the sky.** Under Scene › Sky in the 3D viewer, put any set's sky behind another. Bunker remembers your choice for each set.
-- **Group scenes.** The 3D viewer's new Group tab stands more costumes beside the first, as many as your device can handle. Each has its own place, height, size, motion, speed, outfit, weapon and face.
-- **3D viewer tabs** keep their icons when you hold a phone sideways.
-- **Pod Programs › Story Jump: both routes.** You can now switch between Hina's and Yuzuki's routes while your story is in The Sun and the Moon, or reach The People and the World through either. Quests you already cleared stay cleared. Before, picking the other route blocked every jump.
-- **Story Jump's route choice** shows only for The Sun and the Moon, and lines up with the rest of its bar on phones and desktop.
-- **Pod Programs after an update.** Editing your save before starting the game no longer fails with errors such as “no such table: user_mission_pass_points”. The save is backed up and brought up to date first.
-- **Pod Programs › Display** is split into more tabs. **Screen** holds the window, resolution, HDR and frame rate, and **Graphics** holds the renderer, graphics card, upscaling and effects. **Scene color** and **3D shadows** keep their own.
-- **Bottom rows in Pod Programs.** The row with buttons such as **Undo** and **Save** now stays on the bottom edge of the window on every page, however long the page is. It has even room above and below the buttons. The Archive's list of collections does the same on windows wide enough to show it.
-- **Top bars in Pod Programs.** Tabs, page names and buttons under the header now sit in the middle of their bar. Before, they had more than twice as much room above as below.
-- **Easier to read.** The smallest text in Pod Programs and the Archive is now 12 pixels. Some labels were only 9. Faint hints and disabled buttons stand out more, and selected rows stay readable in the light theme. Long names move to a new line, or break with a hyphen, instead of being cut off.
-- **The Archive's home page** fits on phones held sideways.
-- **Pod Programs › Controller in Chinese.** The letters on the drawn Xbox controller no longer overlap.
-- **Pod Programs › Display › Frame rate overlay.** Its small labels, such as **FPS** and the resolution, stay readable. After a while they had turned into pieces of other letters. A three-digit 1% low no longer touches its label.
-- **Pod Programs › Display › Frame rate › Unlimited.** The game draws as many frames as your PC can, past your screen's refresh rate. It uses more power and makes more heat.
-- **Power saving in the game's settings** keeps the frame rate you chose and only turns graphics effects off. Before, it drew 10 frames a second on Linux, and on Windows at the 30 FPS setting. At 30 FPS, the **Low** graphics setting did the same.
-- **Pod Programs › Display › Graphics card.** On a computer with more than one card, you can now choose which one runs the game, starting with the next launch. The page also shows the card the game last ran on.
-- **No longer stuck on software rendering.** If the game was killed while it was starting, the launcher mistook that for a graphics crash. From then on the game ran on the processor instead of the graphics card, which is very slow. Now only real crashes count, and it takes two in a row. The game also returns to your graphics card on its own, after one start or, if it keeps crashing, after the next update. While software rendering is on, the launcher tells you. To switch back yourself, open **Pod Programs › Display** and set **Renderer** to **GPU** ([#49](https://github.com/veritr1x/reincomp/issues/49)).
-- **NVIDIA DLSS** is offered only when the game runs on an NVIDIA card. Before, you could also choose it on a PC whose NVIDIA card was not in use or had been removed. The game then ran without an upscaler, although the page promised FSR 3.1.
+
+### New in Bunker 2.11.0
+
+- **Stories and movies in the Archive.** Play 45 Records, 21 Dark Memories and 12 Recollections of Dusk from start to finish, with voices, music and sounds. Every cutscene plays under its own title, in your game’s language, with the game’s subtitles where there are any.
+- **The Archive’s 3D viewer** shows every set with the game’s own sky, light, moving water and particles. Hair and cloth swing with each motion, and hands close around their weapon. Put several costumes into one scene, swap the sky, sharpen the picture with **High detail**, or let the model fill the whole screen.
+- **Summons.** Choose which characters, weapon types, costumes or weapons **Bunker’s All in One** gives you. Chapter summon boxes keep track of what you have drawn. Many other summons now match Japan’s rate tables and recordings.
+- **Rewards and the Arena.** Stamina, BP, Arena rewards and lost items no longer get stuck after you turn the calendar off. Every Arena battle brings three new opponents again, and you can ascend the five Blackhorn weapons from the Subjugation missions ([#50](https://github.com/veritr1x/reincomp/issues/50)).
+- **Pod Programs** is easier to read, and its bars and buttons are tidier on every screen size. **Story Jump** follows both routes of The Sun and the Moon. Editing your save right after an update no longer fails.
+
+The [Bunker 2.11.0 release notes](https://github.com/veritr1x/bunker/releases/tag/v2.11.0) list every change.
 
 ## 1.9.1 (2026-12-23)
 
