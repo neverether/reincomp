@@ -10,6 +10,7 @@ func init() {
 	chooseCompilation = compilationDialog
 	openProgressWindow = openStatusWindow
 	openInstallWindow = openBuildProgress
+	openShaderWindow = openShaderProgress
 }
 
 func openStatusWindow(text string) (func(string), func()) {

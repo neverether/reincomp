@@ -828,6 +828,9 @@ cache hits and fallback to Unity when conversion fails.
 With the converter dependencies from `build/linux_player/converter-requirements.txt`
 installed, run `python -m unittest discover -s build/native_player/tests -p "test_bundle_*.py"`
 to check the Windows and Linux worker loops, compression and type trees.
+`test_shader_library.py` in the same folder needs them too. It checks which of the
+game's shaders are collected for the graphics driver. `test_shader_build.py
+--compiler g++` checks the program that hands them over before the game starts.
 
 `python build/build.py --compile-only --out <folder>` compiles the whole host
 layer and stops. It needs no pack; CI runs it on every push.

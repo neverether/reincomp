@@ -3,8 +3,8 @@
 // The launcher writes them to the file named by REINCOMP_DISPLAY_FILE before
 // the game starts and again on every save of the Display page (by rename), as
 // key=value lines: width, height, mode (windowed, borderless, exclusive), fps
-// (a number or "game"; above 30 the game's render interval is repaired, see
-// frame_rate.h), texture_skip, effects_off, idle, supersample (the percent of
+// (a number, for which the game's render interval is repaired, see
+// frame_rate.h, or "game"), texture_skip, effects_off, idle, supersample (the percent of
 // the window the scene is drawn at), 3D shadows and scene color. The window's first
 // size comes from Unity's own arguments; this applies the rest and any change
 // while the game runs, and frame_stats (the corner of Bunker's frame rate

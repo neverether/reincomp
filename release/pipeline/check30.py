@@ -11,7 +11,7 @@ archive=out/pin['asset']
 def sha(f): return hashlib.file_digest(f,'sha256').hexdigest()
 assert archive.stat().st_size==pin['size']
 with archive.open('rb') as f: assert sha(f)==pin['sha256']
-seen=set();needed=['GameAssembly.so','bunker-server','launcher','bunker-window','webkit/bin/bunker-window','webkit/SOURCE','tools/update.json','tools/archive-media','pods/VERSION','pods/app/japanese_campaigns.json','Reincarnation.x86_64','UnityPlayer.so']
+seen=set();needed=['GameAssembly.so','bunker-server','launcher','bunker-window','webkit/bin/bunker-window','webkit/SOURCE','tools/update.json','tools/archive-media','tools/shader-builder','tools/shader_library.py','tools/shader-bundles.txt','pods/VERSION','pods/app/japanese_campaigns.json','Reincarnation.x86_64','UnityPlayer.so']
 with tarfile.open(archive,'r|gz') as tar:
  for p in tar:
   path=pathlib.PurePosixPath(p.name)
@@ -33,6 +33,6 @@ with tarfile.open(archive,'r|gz') as tar:
    actual=json.load(tar.extractfile(p))
    assert expected and actual==expected,'packaged campaign data differs from the pinned Bunker catalog'
    print(reg,len(actual),'campaigns match the pinned Bunker catalog')
-  elif p.name in ['bunker-window','bunker-server','launcher','Reincarnation.x86_64','tools/archive-media']: assert p.mode & 0o111, p.name
+  elif p.name in ['bunker-window','bunker-server','launcher','Reincarnation.x86_64','tools/archive-media','tools/shader-builder']: assert p.mode & 0o111, p.name
 assert set(needed)<=seen,set(needed)-seen
 print(reg,len(seen),'files verified, upscaling libraries',[p for p in sorted(seen) if p.endswith('.so') and ('Fsr' in p or 'dlss' in p.lower())])

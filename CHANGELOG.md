@@ -5,6 +5,9 @@ above the dated sections it holds.
 
 ## Unreleased
 
+- **Fewer freezes in fights and new scenes.** The game used to stop for a moment whenever your graphics driver met a new effect. Your driver now gets these effects, called shaders, ready before the game starts. The first time, that takes half a minute or more, depending on your computer. It happens again after a driver update. Other starts only take a moment to check that everything is still there. You can press **Skip** at any time, and the next start picks up from there. To turn this off, set **Pod Programs › Display › Graphics › Prepare shaders** to **Off**.
+- **The launcher's new design** now stays on screen from **Deploy** until the game appears. Before, the original design came back for a moment. On Linux, the launcher's window blocked the new design, so you only saw the original one. It now opens there too.
+- **Time left.** The launcher now shows about how long it still needs to check, import or download your game files. An update shows its progress only once.
 - **Ghost controller input in the Bunker on Linux.** Lists in the Bunker no longer scroll on their own when a controller reports a stick off centre as it opens. Versions 1.3.0 to 1.9.1 fixed this in the game, but were packed with an older Bunker window that lacked the fix. The window also now writes `.reincomp/bunker-pad.log` (`.reincomp-jp/` for JP), which 1.7.0 announced ([#33](https://github.com/veritr1x/reincomp/issues/33)).
 - **Archive 3D viewer.** Skirts, sashes, scarves and hair no longer flicker as the model turns. Models convert again the first time you open them.
 - **Hair and cloth physics in the Archive.** Hair, skirts, sleeves and ribbons now swing with each motion, using the game's own spring settings for every costume, enemy and equipped weapon that has them. Pausing holds them still for a photo. On a weapon's own page, its tassels and chains hang down.
@@ -18,7 +21,18 @@ above the dated sections it holds.
 - **Pod Programs › Story Jump: both routes.** You can now switch between Hina's and Yuzuki's routes while your story is in The Sun and the Moon, or reach The People and the World through either. Quests you already cleared stay cleared. Before, picking the other route blocked every jump.
 - **Story Jump's route choice** shows only for The Sun and the Moon, and lines up with the rest of its bar on phones and desktop.
 - **Pod Programs after an update.** Editing your save before starting the game no longer fails with errors such as “no such table: user_mission_pass_points”. The save is backed up and brought up to date first.
-- **Page footers** in Pod Programs and the Archive now rest at the bottom of the window on short pages.
+- **Pod Programs › Display** is split into more tabs. **Screen** holds the window, resolution, HDR and frame rate, and **Graphics** holds the renderer, graphics card, upscaling and effects. **Scene color** and **3D shadows** keep their own.
+- **Bottom rows in Pod Programs.** The row with buttons such as **Undo** and **Save** now stays on the bottom edge of the window on every page, however long the page is. It has even room above and below the buttons. The Archive's list of collections does the same on windows wide enough to show it.
+- **Top bars in Pod Programs.** Tabs, page names and buttons under the header now sit in the middle of their bar. Before, they had more than twice as much room above as below.
+- **Easier to read.** The smallest text in Pod Programs and the Archive is now 12 pixels. Some labels were only 9. Faint hints and disabled buttons stand out more, and selected rows stay readable in the light theme. Long names move to a new line, or break with a hyphen, instead of being cut off.
+- **The Archive's home page** fits on phones held sideways.
+- **Pod Programs › Controller in Chinese.** The letters on the drawn Xbox controller no longer overlap.
+- **Pod Programs › Display › Frame rate overlay.** Its small labels, such as **FPS** and the resolution, stay readable. After a while they had turned into pieces of other letters. A three-digit 1% low no longer touches its label.
+- **Pod Programs › Display › Frame rate › Unlimited.** The game draws as many frames as your PC can, past your screen's refresh rate. It uses more power and makes more heat.
+- **Power saving in the game's settings** keeps the frame rate you chose and only turns graphics effects off. Before, it drew 10 frames a second on Linux, and on Windows at the 30 FPS setting. At 30 FPS, the **Low** graphics setting did the same.
+- **Pod Programs › Display › Graphics card.** On a computer with more than one card, you can now choose which one runs the game, starting with the next launch. The page also shows the card the game last ran on.
+- **No longer stuck on software rendering.** If the game was killed while it was starting, the launcher mistook that for a graphics crash. From then on the game ran on the processor instead of the graphics card, which is very slow. Now only real crashes count, and it takes two in a row. The game also returns to your graphics card on its own, after one start or, if it keeps crashing, after the next update. While software rendering is on, the launcher tells you. To switch back yourself, open **Pod Programs › Display** and set **Renderer** to **GPU** ([#49](https://github.com/veritr1x/reincomp/issues/49)).
+- **NVIDIA DLSS** is offered only when the game runs on an NVIDIA card. Before, you could also choose it on a PC whose NVIDIA card was not in use or had been removed. The game then ran without an upscaler, although the page promised FSR 3.1.
 
 ## 1.9.1 (2026-12-23)
 

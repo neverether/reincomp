@@ -472,7 +472,7 @@ def prepare(a, folder, work, server, deps, pods, bunker, cxx):
     run(python, '-I', '-c', 'import UnityPy; from UnityPy.export.Texture2DConverter import parse_image_data')
     run(python, '-IB', NATIVE/'prepare-common-strings.py', game/'unity-common-strings.json')
     for name in ('desktop_services.py','desktop_display.py','desktop_bundles.py','desktop_shader.py','octo_cache.py',
-                 'resource_setup.py','resource-setup.html','resource-setup.css'):
+                 'resource_setup.py','resource-setup.html','resource-setup.css','shader_library.py','shader-bundles.txt'):
         shutil.copy2(NATIVE/name,game/name)
     go = a.go or shutil.which('go')
     if not go:

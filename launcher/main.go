@@ -673,6 +673,14 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 		}
 		defer menu.close()
 	}
+	if desktop && host == "" {
+		_, software := readStartCrashes(data)
+		if display, err := savedDisplay(settings, fps, render, software); err == nil {
+			if ended, err := prepareShaders(l, game, assets, display, setup, session); ended {
+				return err
+			}
+		}
+	}
 	fmt.Println("Starting the game...")
 	dir := filepath.Dir(game)
 	args := []string{native, apk, filepath.Join(data, "storage"),
@@ -696,12 +704,21 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 		return e
 	}
 	defer gameLog.Close()
-	// The renderer of the latest start, for the crash fallback below.
+	// How the latest start draws, for a change made while it runs and for a crash.
 	var started displaySettings
+	startDisplay := func() (displaySettings, error) {
+		crashes, software := 0, false
+		if host == "" { // the renderer on a Bunker server host is the server's to choose
+			crashes, software = startRenderer(data)
+		}
+		display, err := savedDisplay(settings, fps, render, software)
+		display.startCrashes = crashes
+		return display, err
+	}
 	makePlayer := func() (*exec.Cmd, error) {
 		cmd := exec.Command(game, args...)
 		if l.linux {
-			display, err := savedDisplay(settings, fps, render)
+			display, err := startDisplay()
 			if err != nil {
 				return nil, err
 			}
@@ -730,7 +747,7 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 				}
 			}
 		} else if desktop {
-			display, err := savedDisplay(settings, fps, render)
+			display, err := startDisplay()
 			if err != nil {
 				return nil, err
 			}
@@ -750,6 +767,7 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 				return nil, err
 			}
 			if err = placeSoftwareRenderer(dir, display.software); err != nil {
+				os.Remove(filepath.Join(data, startCrashFile)) // without Mesa, try the GPU again
 				return nil, err
 			}
 			started = display
@@ -802,7 +820,7 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 			session.started = func(pid int) { menu.send("player " + strconv.Itoa(pid)) }
 		}
 		session.applyDisplay = func(pid int, resize bool) error {
-			display, err := savedDisplay(settings, fps, render)
+			display, err := savedDisplay(settings, fps, render, started.software)
 			if err != nil {
 				return err
 			}
@@ -836,9 +854,8 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 			stoppedLog = runtimeLog
 		}
 		stopped := gameStopped(e, processExitCode, stoppedLog)
-		// The renderer on a Bunker server host is the server's to change.
 		if (desktop || l.linux) && host == "" && !errors.Is(e, errReturnToLauncher) {
-			if note, ok := softwareAfterStartCrash(data, started, e, gameLog); ok {
+			if note := afterStartCrash(data, started, e, gameLog); note != "" {
 				return fmt.Errorf("%w\n\n%s", stopped, note)
 			}
 		}
@@ -1072,7 +1089,9 @@ func resourcesReady(assets string) bool {
 }
 
 // revisionReady reports the Android revision catalog and its two file trees.
-func revisionReady(assets string) bool {
+func revisionReady(assets string) bool { return revisionFolder(assets) != "" }
+
+func revisionFolder(assets string) string {
 	base := filepath.Join(assets, "assets", "revisions", "0")
 	for _, leaf := range []string{"", "android"} {
 		revision := filepath.Join(base, leaf)
@@ -1080,10 +1099,10 @@ func revisionReady(assets string) bool {
 		resources, e2 := os.Stat(filepath.Join(revision, "resources"))
 		if e1 == nil && e2 == nil && bundles.IsDir() && resources.IsDir() && regularFile(filepath.Join(revision, "list.bin")) &&
 			(regularFile(filepath.Join(revision, "info.json")) || regularFile(filepath.Join(base, "info.json"))) {
-			return true
+			return revision
 		}
 	}
-	return false
+	return ""
 }
 
 func locateResources(root, resourceDir string) string {

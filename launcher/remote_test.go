@@ -98,6 +98,8 @@ func TestLinuxRemotePlay(t *testing.T) {
 	l := at(root)
 	offset := 30000
 	write(t, filepath.Join(l.data, "pods", "display.conf"), "fps=30\n", 0644)
+	// The server chooses the renderer, whatever crashed here without it.
+	write(t, filepath.Join(l.data, startCrashFile), "3 "+version+"\n", 0644)
 	// The saved port is not the server's: it is found on a well-known one, for this session.
 	t.Setenv("REINCOMP_BUNKER_PORT_OFFSET", strconv.Itoa(offset+1))
 	wellKnownAssetPorts = []int{baseAssetPort + offset}
@@ -110,7 +112,7 @@ func TestLinuxRemotePlay(t *testing.T) {
 	write(t, l.window, "#!/bin/sh\nprintf 'window\\t77\\n'\ncat >/dev/null\n", 0755)
 	t.Setenv("DISPLAY", ":77")
 	write(t, filepath.Join(l.data, "player-"+filepath.Base(runtimeDir), "Reincarnation.x86_64"),
-		"#!/bin/sh\necho \"$REINCOMP_BUNKER_PORT_OFFSET\" > \"$REINCOMP_INSTALL_ROOT/player-offset\"\necho \"$REINCOMP_CONTROLLER_CONF\" > \"$REINCOMP_INSTALL_ROOT/player-conf\"\ncp \"$REINCOMP_VIEW_STATE\" \"$REINCOMP_INSTALL_ROOT/view-seen\"\n", 0755)
+		"#!/bin/sh\necho \"$REINCOMP_BUNKER_PORT_OFFSET\" > \"$REINCOMP_INSTALL_ROOT/player-offset\"\necho \"$REINCOMP_CONTROLLER_CONF\" > \"$REINCOMP_INSTALL_ROOT/player-conf\"\necho \"$LIBGL_ALWAYS_SOFTWARE\" > \"$REINCOMP_INSTALL_ROOT/player-software\"\ncp \"$REINCOMP_VIEW_STATE\" \"$REINCOMP_INSTALL_ROOT/view-seen\"\n", 0755)
 	t.Chdir(root)
 	if err := runLinux(root, linuxOptions{noLauncher: true}); err != nil {
 		t.Fatal(err)
@@ -135,6 +137,9 @@ func TestLinuxRemotePlay(t *testing.T) {
 	}
 	if got := read("player-offset"); got != strconv.Itoa(offset) {
 		t.Fatalf("the player's port offset = %q", got)
+	}
+	if got, crashes := read("player-software"), filepath.Join(l.data, startCrashFile); got != "" || !regularFile(crashes) {
+		t.Fatalf("this computer's crashes changed a game on a server: LIBGL_ALWAYS_SOFTWARE=%q", got)
 	}
 	// The server's Display and Controller are kept apart from this computer's.
 	remote := filepath.Join(l.data, "remote", "pods")

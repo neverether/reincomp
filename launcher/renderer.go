@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 )
 
 // Software rendering is the safety net for a GPU driver that crashes the game
@@ -30,8 +31,16 @@ const softwareRendererDir = "software"
 // which Export logs collects beside the player's own log.
 func logRenderer(w io.Writer, display displaySettings) {
 	name := "GPU"
+	if display.gpu != "" {
+		name = "GPU, graphics card " + display.gpu
+	}
 	if display.software {
 		name = "software (Mesa llvmpipe on the CPU)"
+	}
+	if display.startCrashes != 0 {
+		name += fmt.Sprintf(", crashes in a row before this start: %d", display.startCrashes)
+	} else if display.software {
+		name += ", chosen in Pod Programs > Display"
 	}
 	fmt.Fprintf(io.MultiWriter(w, os.Stdout), "reincomp: renderer: %s\n", name)
 }
@@ -117,60 +126,165 @@ func softwareEnvironment(linux bool) []string {
 	return []string{"GALLIUM_DRIVER=llvmpipe"}
 }
 
-// A crash ends the process with an exception status on Windows
-// (0xC0000005 and the like, and 0xCFFFFFFF for a window Windows closed
-// because it stopped responding) and with a signal on Linux. A normal quit
-// exits with 0, and Unity's own errors with a small code.
+// What a crash ends the game with on Linux. The signals that end a program
+// from outside (SIGKILL, SIGTERM, SIGHUP) say nothing about the game.
+var crashSignals = map[syscall.Signal]bool{
+	syscall.SIGSEGV: true, syscall.SIGABRT: true, syscall.SIGBUS: true,
+	syscall.SIGILL: true, syscall.SIGFPE: true, syscall.SIGTRAP: true,
+}
+
 func playerCrashed(e error) bool {
 	var exit *exec.ExitError
 	if !errors.As(e, &exit) {
 		return false
 	}
+	if status, ok := exit.Sys().(syscall.WaitStatus); ok && status.Signaled() {
+		return crashSignals[status.Signal()]
+	}
 	return crashStatus(exit.ExitCode())
 }
 
-// crashStatus reads an exit code as exec reports it: -1 for a signal.
+// crashStatus reads an exit code. On Windows a crash leaves an exception status
+// (0xC0000005 and the like, and 0xCFFFFFFF for a window Windows closed because
+// it stopped responding), and -1 comes from a program that ended the game. A
+// normal quit exits with 0, and Unity's own errors with a small code.
 func crashStatus(code int) bool {
-	return code == -1 || uint32(code) >= 0xC0000000
+	return uint32(code) >= 0xC0000000 && uint32(code) != 0xFFFFFFFF
 }
 
 // Unity writes this to the player log when it unloads its first scene's
-// assets, after the splash has been drawing for a while: a crash before it
-// happened while the game was starting.
+// assets, as the player leaves the title screen: a crash before it happened
+// while the game was starting.
 const playerLogStarted = "Unloading "
 
-func playerStartedDrawing(playerLog string) bool {
+func playerStarted(playerLog string) bool {
 	contents, err := os.ReadFile(playerLog)
 	return err == nil && bytes.Contains(contents, []byte(playerLogStarted))
 }
 
-const softwareFallbackNote = "The game closed while it was starting, which a graphics driver problem can cause. " +
-	"The next start uses software rendering on the CPU: it is slow, but it does not need the graphics driver. " +
-	"To go back, choose Renderer: GPU in Pod Programs > Display."
+// A graphics driver can crash the game while it starts. After two such crashes
+// in a row one start draws with Software, and the next tries the GPU again.
+// After a third, Software stays until another version of reincomp is installed.
+//
+// This file in the data folder counts them: "2 1.9.1" is two crashes, and
+// Software for 1.9.1. A start on the GPU takes it away. display.conf holds only
+// the player's own choice, and Pod Programs > Display deletes this file when the
+// player makes one (desktop_display.py).
+const startCrashFile = "start-crashes"
 
-// softwareAfterStartCrash chooses Software for the next start when the game
-// crashed with the GPU renderer before it started drawing, and says so. The
-// upscalers' own crash guard (fsr31.starting) handles a crash in an upscaler.
-func softwareAfterStartCrash(data string, display displaySettings, e error, w io.Writer) (string, bool) {
-	if display.software || !playerCrashed(e) || playerStartedDrawing(filepath.Join(data, "player.log")) {
-		return "", false
-	}
-	if _, err := os.Stat(filepath.Join(data, "fsr31.starting")); err == nil {
-		return "", false
-	}
-	out := io.MultiWriter(w, os.Stdout)
-	if err := chooseRenderer(data, "software", "start-crash"); err != nil {
-		fmt.Fprintf(out, "reincomp: could not choose software rendering after the crash: %v\n", err)
-		return "", false
-	}
-	fmt.Fprintln(out, "reincomp: renderer: the game crashed while starting on the GPU; the next start uses software rendering")
-	return softwareFallbackNote, true
+func readStartCrashes(data string) (count int, software bool) {
+	raw, _ := os.ReadFile(filepath.Join(data, startCrashFile))
+	var installed string
+	fmt.Sscan(string(raw), &count, &installed)
+	return count, count >= 2 && installed == version
 }
 
-// chooseRenderer writes renderer=VALUE to Bunker Display, keeping the other
-// settings. REASON, when given, tells the Display page why it was chosen;
-// the page's next save drops it.
-func chooseRenderer(data, value, reason string) error {
+func writeStartCrashes(data string, count int, installed string) error {
+	return os.WriteFile(filepath.Join(data, startCrashFile), []byte(fmt.Sprintln(count, installed)), 0644)
+}
+
+// startRenderer is called for each start. It returns the crashes in a row
+// before it, and whether it draws with Software because of them.
+func startRenderer(data string) (crashes int, software bool) {
+	crashes, software = readStartCrashes(data)
+	switch {
+	case !software:
+		os.Remove(filepath.Join(data, startCrashFile))
+	case crashes == 2: // for this start only
+		writeStartCrashes(data, crashes, "")
+	}
+	// 1.9.1 and older chose Software for good after one crash, or when the
+	// game was ended while it was starting. Count that as two.
+	if savedRenderer(data) == "" && chooseDisplay(data, "renderer", "", "") == nil {
+		return 2, false
+	}
+	return crashes, software
+}
+
+// savedRenderer is the player's choice in Display, "gpu" or "software", or ""
+// for the one that 1.9.1 and older made after a crash.
+func savedRenderer(data string) string {
+	conf, _ := os.ReadFile(filepath.Join(data, "pods", "display.conf"))
+	settings := displayValues(string(conf))
+	if settings["renderer"] != "software" {
+		return "gpu"
+	}
+	if settings["renderer_reason"] != "" {
+		return ""
+	}
+	return "software"
+}
+
+const (
+	startAgainNote = "The game crashed while it was starting. This is often caused by a graphics driver. Please start it again. " +
+		"If it crashes a second time, the game will switch to software rendering, which is much slower but does not need your graphics card."
+	cardAgainNote = "The game crashed while it was starting on the graphics card you chose in Pod Programs > Display. Please start it again. " +
+		"If it crashes a second time, the launcher will go back to choosing the card automatically."
+	softwareOnceNote = "The game crashed twice in a row while it was starting, probably because of a graphics driver. " +
+		"The next time you start it, it will use software rendering, which is much slower but does not need your graphics card. " +
+		"After that, it will try your graphics card again."
+	softwareStaysNote = "The game keeps crashing when it starts on your graphics card, so it will use software rendering until the next update. " +
+		"This is much slower. To try your graphics card again sooner, open Pod Programs > Display and set Renderer to GPU."
+	softwareChosenNote = "Software rendering is turned on, so the game runs slowly on your processor instead of your graphics card. " +
+		"To switch back, open Pod Programs > Display and set Renderer to GPU."
+	cardFallbackNote = "The game crashed twice in a row on the graphics card you chose in Pod Programs > Display. " +
+		"From now on, the launcher will choose the card automatically again."
+)
+
+// softwareNote says why the next start draws with Software, or "" when it
+// draws on the GPU.
+func softwareNote(data string) string {
+	switch crashes, software := readStartCrashes(data); {
+	case savedRenderer(data) == "software":
+		return softwareChosenNote
+	case software && crashes == 2:
+		return softwareOnceNote
+	case software:
+		return softwareStaysNote
+	}
+	return ""
+}
+
+// afterStartCrash counts a crash of the game while it was starting, and says
+// what the next start does about it. A card chosen in Display is given up
+// before the GPU is. The upscalers' own crash guard (fsr31.starting) handles a
+// crash in an upscaler.
+func afterStartCrash(data string, display displaySettings, e error, w io.Writer) string {
+	if !playerCrashed(e) || playerStarted(filepath.Join(data, "player.log")) {
+		return ""
+	}
+	if _, err := os.Stat(filepath.Join(data, "fsr31.starting")); err == nil {
+		return ""
+	}
+	if display.software {
+		// The graphics driver was not in use, so it is not what crashes the game.
+		os.Remove(filepath.Join(data, startCrashFile))
+		return ""
+	}
+	out := io.MultiWriter(w, os.Stdout)
+	crashes := display.startCrashes + 1
+	fmt.Fprintf(out, "reincomp: the game crashed while it was starting on the GPU (crashes in a row: %d)\n", crashes)
+	var err error
+	if display.gpu != "" && crashes >= 2 {
+		if err = chooseDisplay(data, "gpu", "", "start-crash"); err == nil {
+			return cardFallbackNote
+		}
+	} else if err = writeStartCrashes(data, crashes, version); err == nil {
+		if display.gpu != "" {
+			return cardAgainNote
+		} else if crashes == 1 {
+			return startAgainNote
+		}
+		return softwareNote(data)
+	}
+	fmt.Fprintf(out, "reincomp: could not save this, so the next start uses the same renderer: %v\n", err)
+	return ""
+}
+
+// chooseDisplay writes KEY=VALUE to Bunker Display, or no KEY for an empty
+// VALUE, keeping the other settings. REASON, when given, tells the Display page
+// why it was chosen; the page's next save drops it.
+func chooseDisplay(data, setting, value, reason string) error {
 	path := filepath.Join(data, "pods", "display.conf")
 	conf, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -179,14 +293,16 @@ func chooseRenderer(data, value, reason string) error {
 	var lines []string
 	for _, line := range strings.Split(strings.ReplaceAll(string(conf), "\r\n", "\n"), "\n") {
 		key, _, _ := strings.Cut(line, "=")
-		if key = strings.TrimSpace(key); key == "renderer" || key == "renderer_reason" || strings.TrimSpace(line) == "" {
+		if key = strings.TrimSpace(key); key == setting || key == setting+"_reason" || strings.TrimSpace(line) == "" {
 			continue
 		}
 		lines = append(lines, line)
 	}
-	lines = append(lines, "renderer="+value)
+	if value != "" {
+		lines = append(lines, setting+"="+value)
+	}
 	if reason != "" {
-		lines = append(lines, "renderer_reason="+reason)
+		lines = append(lines, setting+"_reason="+reason)
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return err

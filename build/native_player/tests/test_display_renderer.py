@@ -1,5 +1,6 @@
 """Pod Programs > Display's Renderer: GPU or Software (Mesa's llvmpipe), read by launcher/renderer.go."""
 from pathlib import Path
+import re
 import sys
 from urllib.parse import unquote
 import tempfile
@@ -19,6 +20,9 @@ except ImportError:  # the page test needs Pod Programs' packages
     FastAPI = None
 
 PAGE = Path(__file__).resolve().parents[1]/"desktop-display.html"
+NVIDIA = desktop_display.Card("10de:2684", "NVIDIA GeForce RTX 4090", True)
+RADEON = desktop_display.Card("1002:164e", "AMD Radeon(TM) Graphics", False)
+RAN_ON_RADEON = "Renderer: AMD  Radeon(TM) Graphics\nVendor:   ATI Technologies Inc.\n"
 
 
 class OfferSoftware(unittest.TestCase):
@@ -45,13 +49,13 @@ def stand_in_display(folder):
     display.TEXTURES = [("full", "Full")]
     display.IDLE = [("on", "On"), ("off", "Off")]
     display.EFFECT = [("on", "On"), ("off", "Off")]
-    display.conf_path = lambda: folder/"display.conf"
+    display.conf_path = lambda: folder/"pods/display.conf"
 
     def parse_settings(lines):
         settings = dict(display.DEFAULTS)
         for line in lines:
             key, _, value = line.partition("=")
-            if key.strip() in settings:
+            if key.strip() in settings and (key.strip() != "upscale" or value.strip() in dict(display.UPSCALE)):
                 settings[key.strip()] = value.strip()
         return settings
 
@@ -76,15 +80,23 @@ def stand_in_display(folder):
 
 @unittest.skipIf(FastAPI is None, "needs fastapi, jinja2 and python-multipart")
 class RendererPage(unittest.TestCase):
-    def page(self, conf=None, software=True, upscalers=True, nvidia=True, dlss=True, corners=None):
+    def page(self, conf=None, software=True, upscalers=True, nvidia=True, dlss=True, corners=None, cards=None, crashes=None, shaders=True):
+        """CARDS are this computer's, by default one; [] when they cannot be listed and NVIDIA is all there is.
+        CRASHES is the launcher's count of crashes while starting."""
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         folder = Path(tmp.name)
+        (folder/"pods").mkdir()
         if conf is not None:
-            (folder/"display.conf").write_text(conf)
+            (folder/"pods/display.conf").write_text(conf)
+        if crashes is not None:
+            (folder/"start-crashes").write_text(crashes)
         display, text = stand_in_display(folder)
         if corners:
             display.FRAME_STATS = corners
+        if shaders:
+            for name in ("shader_library.py", "shader-bundles.txt"):
+                (folder/name).touch()
         if upscalers:
             for name in ("Fsr31.dll", "amd_fidelityfx_loader_vk.dll", "amd_fidelityfx_upscaler_vk.dll",
                          "Fsr31.so", "libffx_backend_vk_x64.so"):
@@ -95,11 +107,12 @@ class RendererPage(unittest.TestCase):
         with mock.patch.dict(sys.modules, {"android_display": display, "bunker_text": text}), \
                 mock.patch.object(desktop_display, "__file__", str(folder/"desktop_display.py")), \
                 mock.patch.object(desktop_display, "offer_software", lambda *_: software), \
+                mock.patch.object(desktop_display, "graphics_cards", lambda: [NVIDIA if nvidia else RADEON] if cards is None else cards), \
                 mock.patch.object(desktop_display, "gpu_ids", lambda: ["VEN_10DE" if nvidia else "VEN_1002"]):
             desktop_display.install(None, "")
         app = FastAPI()
         app.include_router(display.router)
-        self.conf = folder/"display.conf"
+        self.conf, self.log, self.crashes = folder/"pods/display.conf", folder/"player.log", folder/"start-crashes"
         return TestClient(app)
 
     def form(self, **changes):
@@ -121,6 +134,36 @@ class RendererPage(unittest.TestCase):
         self.assertIn('<option value="120" selected>', html)
         self.assertIn('<option value="640" selected>', html)
 
+    def test_preparing_shaders_can_be_switched_off(self):
+        client = self.page()
+        html = client.get("/display").text
+        self.assertIn('<option value="on" selected>Before the game starts</option>', html)
+        self.assertIn('<span class="note" id="shaders-note" hidden>', html)
+        client.post("/display", data=self.form(shaders="off"))
+        self.assertIn("shaders=off\n", self.conf.read_text())
+        client.post("/display", data=self.form())  # an older page, without the choice
+        self.assertIn("shaders=off\n", self.conf.read_text())
+        self.assertIn('<span class="note" id="shaders-note">', client.get("/display").text)
+        client.post("/display", data=self.form(shaders="on"))
+        self.assertNotIn("shaders=", self.conf.read_text())
+        self.assertIn("error=", client.post("/display", data=self.form(shaders="later"), follow_redirects=False).headers["location"])
+        # Software draws without the graphics card, and older packages have no list of the shaders.
+        self.assertIn('<div id="shader-choice" hidden>', self.page("renderer=software\n").get("/display").text)
+        html = self.page(shaders=False, software=False, cards=[]).get("/display").text
+        self.assertNotIn('id="shaders"', html)
+        self.assertNotIn('pods.visual.display.power', html)
+
+    def test_unlimited_frame_rate(self):
+        html = self.page("fps=144\n").get("/display").text
+        self.assertIn('<option value="1000">Unlimited</option>', html)
+        self.assertIn('<span class="note" id="unlimited-note" hidden>', html)
+        client = self.page()
+        client.post("/display", data=self.form(fps="1000"))
+        self.assertIn("fps=1000\n", self.conf.read_text())
+        html = client.get("/display").text
+        self.assertIn('<option value="1000" selected>Unlimited</option>', html)
+        self.assertIn('<span class="note" id="unlimited-note">', html)
+
     def test_frame_rate_overlay(self):
         self.assertNotIn('name="frame_stats"', self.page().get("/display").text)  # an older Bunker has none
         corners = [("off", "Off"), ("top_left", "Top left"), ("bottom_right", "Bottom right")]
@@ -137,12 +180,19 @@ class RendererPage(unittest.TestCase):
         client.post("/display", data=self.form(frame_stats="off"))
         self.assertNotIn("frame_stats", self.conf.read_text())
 
+    def test_settings_are_grouped_under_their_own_headings(self):
+        html = self.page().get("/display").text
+        self.assertEqual(re.findall(r'<h2 class="bracket-header" data-toc[^>]*>([^<]+)</h2>', html),
+                         ["Screen", "pods.display.frame_rate", "Rendering", "pods.display.upscaling", "pods.display.effects",
+                          "Scene color", "3D shadows"])
+
     def test_gpu_is_the_default(self):
         html = self.page().get("/display").text
         self.assertIn('<option value="gpu" selected>GPU</option>', html)
-        self.assertIn('<option value="software">Software (slow, for troubleshooting)</option>', html)
+        self.assertIn('<option value="software">Software (slow)</option>', html)
         self.assertIn('<div id="software-note" hidden>', html)
-        self.assertIn('<div id="upscaler">', html)
+        self.assertIn('id="upscaler-title">', html)
+        self.assertIn('<div class="panel" id="upscaler">', html)
 
     def test_linux_upscalers(self):
         with mock.patch.object(sys, "platform", "linux"):
@@ -160,6 +210,80 @@ class RendererPage(unittest.TestCase):
             self.assertNotIn('id="upscaler"', self.page(upscalers=False).get("/display").text)
         with mock.patch.object(sys, "platform", "win32"):
             self.assertIn('value="fsr4"', self.page().get("/display").text)
+
+    def test_choose_a_graphics_card(self):
+        client = self.page("fps=60\n", cards=[RADEON, NVIDIA])
+        html = client.get("/display").text
+        self.assertIn('<option value="" data-dlss selected>Automatic</option>', html)
+        self.assertIn('<option value="1002:164e">AMD Radeon(TM) Graphics</option>', html)
+        self.assertIn('<option value="10de:2684" data-dlss>NVIDIA GeForce RTX 4090</option>', html)
+        self.assertNotIn("last ran on", html)
+        self.assertIn("HDR, the renderer and the graphics card change the next time the game starts.", html)
+        response = client.post("/display", data=self.form(upscale="fsr31", gpu="1002:164e"), follow_redirects=False)
+        self.assertIn("graphics card changes the next time the game starts", unquote(response.headers["location"]))
+        self.assertIn("gpu=1002:164e\n", self.conf.read_text())
+        client.post("/display", data=self.form(upscale="fsr31"))  # a form without the card keeps it
+        self.assertIn("gpu=1002:164e\n", self.conf.read_text())
+        self.log.write_text(RAN_ON_RADEON)
+        html = client.get("/display").text
+        self.assertIn('<option value="1002:164e" selected>', html)
+        self.assertIn("Last ran on AMD Radeon(TM) Graphics.", html)
+        saved = self.conf.read_text()
+        response = client.post("/display", data=self.form(upscale="off", gpu="1002:ffff"), follow_redirects=False)
+        self.assertIn("error=Choose a valid graphics card.", unquote(response.headers["location"]))
+        self.assertEqual(self.conf.read_text(), saved)
+        client.post("/display", data=self.form(upscale="off", gpu=""))
+        self.assertNotIn("gpu=", self.conf.read_text())
+
+    def test_one_card_leaves_nothing_to_choose(self):
+        client = self.page("gpu=1002:164e\n")
+        html = client.get("/display").text
+        self.assertNotIn('id="gpu"', html)
+        self.assertIn("HDR and the renderer change the next time the game starts.", html)
+        client.post("/display", data=self.form())
+        self.assertNotIn("gpu=", self.conf.read_text())
+
+    def test_after_a_start_crash_on_the_chosen_card(self):
+        client = self.page("gpu_reason=start-crash\n", cards=[RADEON, NVIDIA])
+        self.assertIn('id="gpu-reason"', client.get("/display").text)
+        client.post("/display", data=self.form(gpu="10de:2684"))
+        self.assertNotIn("gpu_reason", self.conf.read_text())
+        self.assertNotIn('id="gpu-reason"', client.get("/display").text)
+
+    def test_dlss_needs_an_nvidia_card(self):
+        off, note = '<option value="dlss" hidden disabled>', '<span class="note" id="dlss-note">DLSS needs an NVIDIA card.'
+        client = self.page("upscale=dlss\n", cards=[RADEON, NVIDIA])
+        self.assertIn('<option value="dlss" selected>', client.get("/display").text)
+        # Automatic goes by the card of the game's latest start.
+        self.log.write_text(RAN_ON_RADEON)
+        html = client.get("/display").text
+        self.assertIn(off, html)
+        self.assertIn(note, html)
+        self.assertIn('<option value="off" selected>', html)
+        self.assertIn('<option value="" selected>Automatic</option>', html)
+        for gpu in ("", "1002:164e"):
+            response = client.post("/display", data=self.form(gpu=gpu), follow_redirects=False)
+            self.assertIn("error=DLSS needs an NVIDIA card.", unquote(response.headers["location"]))
+            self.assertEqual(self.conf.read_text(), "upscale=dlss\n")
+        client.post("/display", data=self.form(gpu="10de:2684"))
+        self.assertIn("upscale=dlss\n", self.conf.read_text())
+        self.assertIn('<option value="dlss" selected>', client.get("/display").text)
+        # With one card there is nothing to find out, and AMD's or Intel's alone never shows it.
+        html = self.page("upscale=dlss\n", nvidia=False).get("/display").text
+        self.assertNotIn('value="dlss"', html)
+        self.assertNotIn('id="dlss-note"', html)
+
+    def test_dlss_when_the_cards_cannot_be_listed(self):
+        client = self.page("upscale=dlss\n", cards=[])
+        self.assertIn('<option value="dlss" selected>', client.get("/display").text)
+        self.assertNotIn('value="dlss"', self.page(cards=[], nvidia=False).get("/display").text)
+        client = self.page("upscale=dlss\n", cards=[])
+        self.log.write_text(RAN_ON_RADEON)
+        html = client.get("/display").text
+        self.assertIn('<option value="dlss" hidden disabled>', html)
+        self.assertIn("DLSS needs an NVIDIA card. The game last ran on AMD Radeon(TM) Graphics.", html)
+        self.log.write_text("Renderer: llvmpipe (LLVM 20.1.2, 256 bits)\nVendor:   Mesa\n")
+        self.assertIn('<option value="dlss" selected>', client.get("/display").text)
 
     def test_hdr(self):
         client = self.page(upscalers=False)
@@ -276,20 +400,72 @@ class RendererPage(unittest.TestCase):
         html = self.page("upscale=dlss\nrenderer=software\n").get("/display").text
         self.assertIn('<option value="software" selected>', html)
         self.assertIn('<div id="software-note">', html)
-        self.assertIn('<div id="upscaler" hidden>', html)
-        self.assertIn("Software rendering runs on the CPU: expect about 10–25 FPS at 540p", html)
-        self.assertIn("FSR and DLSS are unavailable.", html)
+        self.assertIn('id="upscaler-title" hidden>', html)
+        self.assertIn('<div class="panel" id="upscaler" hidden>', html)
+        self.assertIn("which is slow: about 10–25 FPS at 540p", html)
+        self.assertIn("FSR and DLSS are not available.", html)
         self.assertNotIn('id="software-reason"', html)
 
-    def test_after_a_start_crash(self):
+    def test_software_after_start_crashes(self):
+        """launcher/renderer.go counts the crashes in data/start-crashes. display.conf keeps the player's choice."""
+        for crashes, says in (("2 1.9.1", "so it will use Software for one start."), ("2", "After that, it will try your graphics card again."),
+                              ("3 1.9.1", "so it will use Software until the next update.")):
+            with self.subTest(crashes=crashes):
+                client = self.page("renderer=gpu\nupscale=dlss\n", crashes=crashes)
+                html = client.get("/display").text
+                self.assertIn('<option value="gpu">GPU</option><option value="for_now" selected>Software (temporary)</option>'
+                              '<option value="software">', html)
+                self.assertIn('<div id="software-note">', html)
+                self.assertIn('<div class="panel" id="upscaler" hidden>', html)
+                self.assertIn(says, html.split('id="software-reason"', 1)[1].split("</p>", 1)[0])
+                # Saving something else changes neither the player's choice nor the launcher's.
+                client.post("/display", data=self.form(renderer="for_now", bloom="off"), follow_redirects=False)
+                self.assertIn("renderer=gpu\n", self.conf.read_text())
+                self.assertIn("bloom=off\n", self.conf.read_text())
+                self.assertEqual(self.crashes.read_text(), crashes)
+
+    def test_a_choice_ends_software_for_now(self):
+        for choice, now in (("gpu", '<option value="gpu" selected>'), ("software", '<option value="software" selected>')):
+            with self.subTest(choice=choice):
+                client = self.page("renderer=gpu\n", crashes="3 1.9.1")
+                response = client.post("/display", data=self.form(renderer=choice), follow_redirects=False)
+                self.assertIn("renderer changes the next time the game starts", unquote(response.headers["location"]))
+                self.assertIn(f"renderer={choice}\n", self.conf.read_text())
+                self.assertFalse(self.crashes.exists())
+                html = client.get("/display").text
+                self.assertIn(now, html)
+                self.assertNotIn("Software (temporary)", html)
+
+    def test_one_start_crash_changes_nothing_here(self):
+        for crashes in ("1 1.9.1", "", "x y"):
+            html = self.page("renderer=gpu\n", crashes=crashes).get("/display").text
+            self.assertIn('<option value="gpu" selected>', html)
+            self.assertNotIn("Software (temporary)", html)
+
+    def test_a_form_from_before_the_gpu_worked_again(self):
+        """The game started on the GPU, which took the count away, while the page was still open."""
+        client = self.page("renderer=gpu\n")
+        response = client.post("/display", data=self.form(renderer="for_now", bloom="off"), follow_redirects=False)
+        self.assertNotIn("error", response.headers["location"])
+        self.assertIn("renderer=gpu\n", self.conf.read_text())
+        self.assertIn("bloom=off\n", self.conf.read_text())
+
+    def test_chosen_software_is_not_for_now(self):
+        html = self.page("renderer=software\n", crashes="2 1.9.1").get("/display").text
+        self.assertIn('<option value="software" selected>', html)
+        self.assertNotIn("Software (temporary)", html)
+
+    def test_software_that_an_older_version_chose_after_a_crash(self):
+        """The launcher goes back to the GPU at the next start (startRenderer)."""
         html = self.page("renderer=software\nrenderer_reason=start-crash\n").get("/display").text
-        self.assertIn('id="software-reason"', html)
-        self.assertIn("closed while it was starting on the GPU", html)
+        self.assertIn('<option value="gpu" selected>', html)
+        self.assertNotIn('id="software-reason"', html)
 
     def test_not_offered_without_mesa(self):
-        html = self.page("renderer=software\n", software=False).get("/display").text
+        html = self.page("renderer=software\n", software=False, crashes="3 1.9.1").get("/display").text
         self.assertNotIn('id="renderer"', html)
-        self.assertIn('<div id="upscaler">', html)
+        self.assertIn('id="upscaler-title">', html)
+        self.assertIn('<div class="panel" id="upscaler">', html)
 
     def test_save(self):
         client = self.page("renderer=gpu\nupscale=dlss\n")

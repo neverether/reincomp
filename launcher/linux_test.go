@@ -4,12 +4,14 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +19,9 @@ import (
 
 // The other tests describe the Windows folder on any host.
 func TestMain(m *testing.M) {
+	if os.Getenv("SHADER_CHILD") != "" {
+		shaderChild()
+	}
 	linuxPlayer = false
 	wellKnownAssetPorts = nil // a Bunker server running here is not the tests'
 	os.Exit(m.Run())
@@ -39,6 +44,34 @@ func TestLinuxUpscaler(t *testing.T) {
 		}
 		if tc.want != "" && (env["REINCOMP_FSR_QUALITY"] != "0" || env["REINCOMP_FSR_SHARPNESS"] != "78" || display.supersample != 0) {
 			t.Errorf("%q lost the quality or sharpening settings or enabled supersampling", tc.saved)
+		}
+	}
+}
+
+func TestLinuxGraphicsCard(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows allows no colons in file names")
+	}
+	root := t.TempDir()
+	drm := filepath.Join(root, "class", "drm")
+	for i, card := range [][4]string{{"0000:01:00.0", "10de", "2684", "nvidia"}, {"0000:0f:00.0", "1002", "164e", "amdgpu"}} {
+		device := filepath.Join(root, "devices", "pci0000:00", card[0])
+		write(t, filepath.Join(device, "vendor"), "0x"+card[1]+"\n", 0444)
+		write(t, filepath.Join(device, "device"), "0x"+card[2]+"\n", 0444)
+		node := filepath.Join(drm, "renderD"+strconv.Itoa(128+i))
+		if err := errors.Join(os.MkdirAll(node, 0755), os.Symlink("../../../bus/pci/drivers/"+card[3], filepath.Join(device, "driver")),
+			os.Symlink(device, filepath.Join(node, "device"))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for id, want := range map[string]string{
+		"":          "",
+		"8086:46a6": "",
+		"10de:2684": "__NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia",
+		"1002:164e": "DRI_PRIME=pci-0000_0f_00_0 __GLX_VENDOR_LIBRARY_NAME=mesa",
+	} {
+		if got := strings.Join(linuxCard(drm, id), " "); got != want {
+			t.Errorf("%q: %q", id, got)
 		}
 	}
 }
@@ -82,6 +115,32 @@ func TestLinuxGalliumThread(t *testing.T) {
 	env := strings.Join(cmd.Env, "\n") + "\n"
 	if !strings.Contains(env, "GALLIUM_THREAD=1\n") || strings.Contains(env, "GALLIUM_THREAD=0\n") {
 		t.Fatal("the player ignored the user's Gallium setting")
+	}
+}
+
+// NVIDIA's driver keeps built shaders for each program name. The player and
+// the program that prepares them share one, or the one that Steam has set.
+func TestLinuxShaderStoreName(t *testing.T) {
+	const name = "__GL_SHADER_DISK_CACHE_APP_NAME"
+	t.Setenv(name, "")
+	if err := os.Unsetenv(name); err != nil {
+		t.Fatal(err)
+	}
+	named := func(env []string) (got []string) {
+		for _, entry := range env {
+			if value, ok := strings.CutPrefix(entry, name+"="); ok {
+				got = append(got, value)
+			}
+		}
+		return got
+	}
+	player := linuxCommand("/player/game", "root", "data", "", "", false, displaySettings{})
+	if got := named(player.Env); !reflect.DeepEqual(got, []string{"reincomp"}) || !reflect.DeepEqual(named(linuxGraphics(displaySettings{})), got) {
+		t.Fatalf("the player's name: %q", got)
+	}
+	t.Setenv(name, "steamapp_shader_cache")
+	if got := named(linuxCommand("/player/game", "root", "data", "", "", false, displaySettings{}).Env); !reflect.DeepEqual(got, []string{"steamapp_shader_cache"}) {
+		t.Fatalf("with Steam: %q", got)
 	}
 }
 
@@ -523,7 +582,7 @@ func TestLinuxDisplay(t *testing.T) {
 	defer func() { displayMode = oldMode }()
 	write(t, filepath.Join(data, "pods", "display.conf"),
 		"fps=max\nresolution=1080\ntextures=half\nshadows=off\nbloom=off\nidle=on\nwindow_mode=borderless\n", 0644)
-	display, err := savedDisplay(data, "", "")
+	display, err := savedDisplay(data, "", "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -549,7 +608,7 @@ func TestLinuxDisplay(t *testing.T) {
 	// The desktop's own resolution, when it cannot be read here, is left to the game.
 	displayMode = func() (int, int, int) { return 0, 0, 0 }
 	write(t, filepath.Join(data, "pods", "display.conf"), "fps=60\nresolution=native\nwindow_mode=exclusive\nshadow_map=4096\nshadow_strength=120\nshadow_detail=35\nhdr=on\nhdr_peak=900\nhdr_hue=-27\nhdr_color=112\n", 0644)
-	display, _ = savedDisplay(data, "", "")
+	display, _ = savedDisplay(data, "", "", false)
 	writeLinuxDisplay(data, display)
 	state, _ = os.ReadFile(linuxDisplayFile(data))
 	if want := "width=0\nheight=0\nmode=exclusive\nfps=60\ntexture_skip=0\neffects_off=0\nidle=0\nsupersample=0\nshadow_map=4096\nshadow_strength=120\nshadow_detail=35\nframe_stats=0\nprofile=900,160,140,112,-27,0,100,100\n"; string(state) != want {
@@ -572,7 +631,7 @@ func TestLinuxDisplay(t *testing.T) {
 	for conf, want := range map[string]string{"supersample=200\n": "supersample=200\n", "supersample=150\n": "supersample=150\n",
 		"supersample=300\n": "supersample=0\n", "supersample=200\nrenderer=software\n": "supersample=0\n"} {
 		write(t, filepath.Join(data, "pods", "display.conf"), "fps=60\nresolution=native\nwindow_mode=exclusive\n"+conf, 0644)
-		display, _ = savedDisplay(data, "", "")
+		display, _ = savedDisplay(data, "", "", false)
 		writeLinuxDisplay(data, display)
 		if state, _ = os.ReadFile(linuxDisplayFile(data)); !strings.Contains(string(state), "\nidle=0\n"+want) {
 			t.Fatalf("%q: display state = %q", conf, state)
@@ -581,7 +640,7 @@ func TestLinuxDisplay(t *testing.T) {
 	// RecompLauncher's window mode setting replaces only the mode.
 	displayMode = func() (int, int, int) { return 2560, 1440, 60 }
 	write(t, filepath.Join(data, "pods", "display.conf"), "resolution=1080\nwindow_mode=borderless\n", 0644)
-	display, _ = savedDisplay(data, "", "")
+	display, _ = savedDisplay(data, "", "", false)
 	linuxUnityArgs = []string{"-screen-fullscreen", "0"}
 	if got := strings.Join(linuxCommand("/player/game", root, data, "view", "home", false, display).Args[4:], " "); got != "-screen-width 1920 -screen-height 1080 -screen-fullscreen 0" {
 		t.Fatalf("player arguments with a chosen window mode = %q", got)

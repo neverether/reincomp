@@ -20,6 +20,7 @@ sdk/**/*.py text eol=lf
 build/picturebook/** text eol=lf
 build/native_player/*.css text eol=lf
 build/native_player/*.html text eol=lf
+build/native_player/shader-bundles.txt text eol=lf
 build/native_player/external-mods.js text eol=lf
 build/native_player/external_mods/**/*.py text eol=lf
 build/native_player/external_mods/**/*.html text eol=lf

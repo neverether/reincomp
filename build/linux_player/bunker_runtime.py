@@ -124,7 +124,8 @@ def add_bunker(runtime, bunker, work, wheels=None, go=None, window=None, game_pl
         (tools / "update.json").write_text(json.dumps(update))
         shutil.copyfile(ROOT / "recompiler/web/master_digest.py", tools / "master_digest.py")
     for src in (HERE / "run_pods.py", HERE / "patch_master.py", *(NATIVE / name for name in (
-            "desktop_services.py", "desktop_display.py", "resource_setup.py", "resource-setup.html", "resource-setup.css"))):
+            "desktop_services.py", "desktop_display.py", "resource_setup.py", "resource-setup.html", "resource-setup.css",
+            "shader_library.py", "shader-bundles.txt"))):
         shutil.copyfile(src, tools / src.name)
 
     pods = runtime / "pods"

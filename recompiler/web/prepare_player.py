@@ -67,7 +67,8 @@ def prepare(args):
         release.build_player_entry(args.cxx, members['game/WindowsPlayer.exe'], entry, work)
         members['game/WindowsPlayer.exe'] = entry
         for name in ('resource-setup.html','resource-setup.css','resource_setup.py','package_assets.py','desktop_shader.py',
-                     'desktop_bundles.py','desktop_display.py','desktop_services.py','header_emblem.py','octo_cache.py'):
+                     'desktop_bundles.py','desktop_display.py','desktop_services.py','header_emblem.py','octo_cache.py',
+                     'shader_library.py','shader-bundles.txt'):
             members['game/'+name] = NATIVE/name
         common_strings = work/'unity-common-strings.json'
         release.run(args.release/'pods/python/python.exe', '-IB', NATIVE/'prepare-common-strings.py', common_strings)

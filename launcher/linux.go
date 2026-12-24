@@ -533,14 +533,53 @@ func linuxCommand(game, root, data, view, home string, window bool, display disp
 		// dependency supplies the normal graphics driver for this process.
 		cmd.Env = append(cmd.Env, "SDL_OPENGL_LIBRARY="+filepath.Join(cmd.Dir, "GameAssembly.so"))
 	}
+	cmd.Env = append(cmd.Env, linuxGraphics(display)...)
+	return cmd
+}
+
+// linuxGraphics is what the graphics driver reads, for the player and for the
+// program that prepares its shaders (shaders.go).
+func linuxGraphics(display displaySettings) []string {
 	if display.software {
-		cmd.Env = append(cmd.Env, softwareEnvironment(true)...)
-	} else if _, set := os.LookupEnv("GALLIUM_THREAD"); !set && linuxMesaD3D12() {
+		return softwareEnvironment(true)
+	}
+	env := linuxCard("/sys/class/drm", display.gpu)
+	if _, set := os.LookupEnv("GALLIUM_THREAD"); !set && linuxMesaD3D12() {
 		// Mesa's threaded context on D3D12 can flash black or overbright
 		// frames in Unity. Keep the GPU, but submit on the calling thread.
-		cmd.Env = append(cmd.Env, "GALLIUM_THREAD=0")
+		env = append(env, "GALLIUM_THREAD=0")
 	}
-	return cmd
+	if _, set := os.LookupEnv("__GL_SHADER_DISK_CACHE_APP_NAME"); !set {
+		// NVIDIA's driver keeps built shaders for each program by its name. Steam sets this as well.
+		env = append(env, "__GL_SHADER_DISK_CACHE_APP_NAME=reincomp")
+	}
+	return env
+}
+
+// linuxCard is what makes the game's OpenGL use the card chosen in Display,
+// given by its PCI vendor and device: Mesa reads DRI_PRIME, and NVIDIA's
+// driver its own switch. Either may have to take over from the driver that
+// libglvnd picks for the desktop, so the vendor is named as well.
+func linuxCard(drm, id string) []string {
+	nodes, _ := filepath.Glob(filepath.Join(drm, "renderD*", "device"))
+	for _, node := range nodes {
+		var ids []string
+		for _, name := range []string{"vendor", "device"} {
+			value, _ := os.ReadFile(filepath.Join(node, name))
+			ids = append(ids, strings.TrimPrefix(strings.TrimSpace(string(value)), "0x"))
+		}
+		if id == "" || strings.Join(ids, ":") != id {
+			continue
+		}
+		if driver, err := os.Readlink(filepath.Join(node, "driver")); err == nil && filepath.Base(driver) == "nvidia" {
+			return []string{"__NV_PRIME_RENDER_OFFLOAD=1", "__GLX_VENDOR_LIBRARY_NAME=nvidia"}
+		}
+		if card, err := filepath.EvalSymlinks(node); err == nil {
+			address := strings.NewReplacer(":", "_", ".", "_").Replace(filepath.Base(card))
+			return []string{"DRI_PRIME=pci-" + address, "__GLX_VENDOR_LIBRARY_NAME=mesa"}
+		}
+	}
+	return nil
 }
 
 // The Display settings the game library reads at its start and again whenever

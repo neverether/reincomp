@@ -205,13 +205,19 @@ The mouse cursor applies to the game area. Bunker menus and window borders use t
 
 Open **Bunker → Display → Window mode** and choose **Windowed** or **Borderless fullscreen**. Select **Save** to apply it now and use it on your next launch.
 
+**Frame rate → Unlimited** draws as many frames as your computer can. That uses more power and makes more heat, and your screen still shows no more than its refresh rate. On a Steam Deck, **Screen maximum** suits the battery better.
+
+**Graphics card** appears when your computer has more than one. **Automatic** leaves the choice to Windows or your Linux desktop, which usually takes the card your screen is plugged into. Pick a card by name to use it from the next start. The page also shows which card the game last ran on. NVIDIA DLSS is offered only while the game uses an NVIDIA card.
+
+**Graphics → Prepare shaders** has your graphics driver get the game's effects ready before the game starts. Without it, the game freezes for a moment when a fight or scene first shows a new one. The first start takes half a minute longer, or more on a slower computer. So does the first start after a driver update. Other starts only check that everything is still there. **Skip** starts the game right away, and the next start picks up where this one stopped. On Linux, a start without the launcher window spends at most 30 seconds on this.
+
 ### Steam Deck frame pacing
 
 On a Steam Deck, a fresh desktop profile uses the display refresh rate and a 720p render height. Saved Display settings take priority. The built-in [LCD screen](https://www.steamdeck.com/en/tech/deck) displays up to 60 Hz. The [OLED screen](https://www.steamdeck.com/en/tech) displays up to 90 Hz. Select **60 FPS** or **90 FPS** to match the active panel mode. The player requests VSync when the selected rate matches the reported refresh rate from 31 through 120 Hz.
 
 For **120 FPS**, use an external display running at 120 Hz. Start at **640p** in **Bunker → Display**, with supersampling off and the GPU renderer enabled. Use a Steam frame limit that permits 120 FPS. At 120 Hz each frame has 8.33 ms. Test the same route twice after loading, then try **720p** if frame times stay consistent. A 120 FPS target can still miss deadlines in busy scenes.
 
-If movement feels uneven, try **Low** in the game's graphics settings, **540p** and half-size textures in **Bunker → Display**. On Linux and Windows you can select Low directly and keep your chosen target above 30 FPS. **Game**, the 30 FPS cap and power saving retain their previous behavior.
+If movement feels uneven, try **Low** in the game's graphics settings, **540p** and half-size textures in **Bunker → Display**. On Linux and Windows, Low keeps your chosen frame rate. So does the game's power saving mode, which then only turns graphics effects off.
 
 Launching in Deck mode at **120 FPS** starts the managed heap at **416 MiB** to reduce collections during movement. This can use more memory. The game can still grow the heap. If you switched to 120 FPS during play, restart once for this memory setting to take effect. Frame queue settings stay under the control of the driver and compositor.
 

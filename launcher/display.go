@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -19,6 +20,7 @@ type displaySettings struct {
 	windowMode                              string
 	nativeResolution                        bool
 	nativeSizeUnknown                       bool
+	gpu                                     string // the chosen graphics card's PCI vendor and device, "" for Automatic
 	upscaler                                string // "", "fsr31", "fsr4" or "dlss"
 	fsrQuality, sharpness                   int
 	supersample                             int // percent of the window's size the scene is drawn at (150 or 200), 0 for off
@@ -28,24 +30,38 @@ type displaySettings struct {
 	hdrContrast, hdrMidtones                int
 	shadowMap, shadowStrength, shadowDetail int
 	frameStats                              int  // the corner of Bunker's frame rate overlay (frame_stats.h), 0 for off
+	shadersOff                              bool // the game starts without preparing its shaders (shaders.go)
 	software                                bool // Mesa's llvmpipe on the CPU (renderer.go)
+	startCrashes                            int  // the crashes in a row before this start (renderer.go)
+}
+
+// A graphics card as the Display page saves it (desktop_display.py): 10de:2684.
+var gpuID = regexp.MustCompile("^[0-9a-f]{4}:[0-9a-f]{4}$")
+
+// Display's Unlimited: the most the players take.
+const unlimitedFPS = "1000"
+
+// displayValues are the settings in display.conf's text. The last of two wins.
+func displayValues(conf string) map[string]string {
+	settings := make(map[string]string)
+	for _, line := range strings.Split(conf, "\n") {
+		if k, v, ok := strings.Cut(line, "="); ok {
+			settings[strings.TrimSpace(k)] = strings.TrimSpace(v)
+		}
+	}
+	return settings
 }
 
 func desktopDisplay(conf, fps, size string, mode func() (int, int, int)) displaySettings {
-	settings := make(map[string]string)
 	deck := os.Getenv("REINCOMP_DECK")
 	if deck == "" {
 		deck = os.Getenv("SteamDeck")
 	}
 	// The display file and explicit command-line overrides still win.
 	if deck == "1" {
-		settings["fps"], settings["resolution"] = "max", "720"
+		conf = "fps=max\nresolution=720\n" + conf
 	}
-	for _, line := range strings.Split(conf, "\n") {
-		if k, v, ok := strings.Cut(line, "="); ok {
-			settings[strings.TrimSpace(k)] = strings.TrimSpace(v)
-		}
-	}
+	settings := displayValues(conf)
 	windowMode := settings["window_mode"]
 	if windowMode != "borderless" && windowMode != "exclusive" {
 		windowMode = "windowed"
@@ -57,7 +73,7 @@ func desktopDisplay(conf, fps, size string, mode func() (int, int, int)) display
 	}
 	if fps == "" {
 		switch value := settings["fps"]; value {
-		case "30", "60", "90", "120", "144", "165":
+		case "30", "60", "90", "120", "144", "165", unlimitedFPS:
 			fps = value
 		case "max":
 			if hz > 1 {
@@ -107,6 +123,10 @@ func desktopDisplay(conf, fps, size string, mode func() (int, int, int)) display
 	if software {
 		upscaler = ""
 	}
+	gpu := settings["gpu"]
+	if software || !gpuID.MatchString(gpu) {
+		gpu = ""
+	}
 	// Supersampling draws the scene larger than the window and shrinks it. An upscaler draws it
 	// smaller, and software rendering has no time to spare: either leaves it out.
 	supersample := map[string]int{"150": 150, "200": 200}[settings["supersample"]]
@@ -123,13 +143,13 @@ func desktopDisplay(conf, fps, size string, mode func() (int, int, int)) display
 	return displaySettings{fps: fps, size: size, textureSkip: map[string]string{"half": "1", "quarter": "2"}[settings["textures"]],
 		effectsOff: effectsOff, idle: settings["idle"] == "on", windowMode: windowMode, nativeResolution: nativeResolution,
 		nativeSizeUnknown: nativeResolution && (width == 0 || height == 0), upscaler: upscaler,
-		fsrQuality: integer("fsr_quality", 1, 0, 4), sharpness: integer("fsr_sharpness", 20, 0, 100), supersample: supersample, software: software, frameStats: frameStats,
+		fsrQuality: integer("fsr_quality", 1, 0, 4), sharpness: integer("fsr_sharpness", 20, 0, 100), supersample: supersample, software: software, gpu: gpu, frameStats: frameStats,
 		shadowMap: shadowMap, shadowStrength: shadowStrength, shadowDetail: integer("shadow_detail", 0, 0, 100),
 		hdr: !software && settings["hdr"] == "on", hdrPeak: integer("hdr_peak", 400, 400, 4000),
 		hdrPaper: integer("hdr_paper", 160, 80, 400), hdrUI: integer("hdr_ui", 140, 80, 400),
 		hdrColor: integer("hdr_color", 100, 0, 200), hdrHue: integer("hdr_hue", 0, -180, 180),
 		hdrWarmth: integer("hdr_warmth", 0, -100, 100), hdrContrast: integer("hdr_contrast", 100, 50, 150),
-		hdrMidtones: integer("hdr_midtones", 100, 50, 150)}
+		hdrMidtones: integer("hdr_midtones", 100, 50, 150), shadersOff: settings["shaders"] == "off"}
 }
 
 // The launcher and its save commands can also be built on a non-Windows host.
@@ -152,10 +172,15 @@ func previousWindowSize(data string) (string, bool) {
 	return fmt.Sprintf("%dx%d", width, height), maximized == 1
 }
 
-func savedDisplay(data, fps, render string) (displaySettings, error) {
+// savedDisplay reads Bunker Display. With software, the game draws on the CPU
+// whatever is chosen there (startRenderer).
+func savedDisplay(data, fps, render string, software bool) (displaySettings, error) {
 	conf, err := os.ReadFile(filepath.Join(data, "pods", "display.conf"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return displaySettings{}, fmt.Errorf("read Bunker Display: %w", err)
+	}
+	if software {
+		conf = append(conf, "\nrenderer=software"...)
 	}
 	return desktopDisplay(string(conf), fps, render, displayMode), nil
 }
@@ -219,6 +244,9 @@ func desktopCommand(game, root, data string, display displaySettings, windowSize
 	}
 	if display.software {
 		cmd.Env = append(cmd.Env, softwareEnvironment(false)...)
+	}
+	if display.gpu != "" {
+		cmd.Env = append(cmd.Env, "REINCOMP_GPU="+display.gpu) // gpu-choice.h
 	}
 	cmd.Env = append(cmd.Env, display.colorEnvironment())
 	if display.upscaler != "" {

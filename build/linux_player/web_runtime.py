@@ -25,6 +25,12 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def build_shader_builder(out):
+    """Compile the program that prepares the game's shaders before it starts (launcher/shaders.go)."""
+    subprocess.run([os.environ.get("CXX", "c++"), "-std=c++17", "-O2", "-static-libstdc++", "-static-libgcc",
+                    HERE / "shader-builder.cpp", "-o", out, "-lGL", "-lX11", "-pthread"], check=True)
+
+
 def package(args):
     version = (ROOT / "launcher/VERSION").read_text().strip()
     lock = json.loads((ROOT / "bunker.lock.json").read_bytes())["bunker"]
@@ -108,6 +114,7 @@ def package(args):
                         scripts / "unity-common-strings.json"], check=True)
         # The launcher, Pod Programs with its packages, and the Archive helper.
         add_bunker(runtime, args.bunker, work / "bunker-build", args.wheels, args.go, args.window, args.game_plan)
+        build_shader_builder(scripts / "shader-builder")
         if not args.without_upscalers:
             build_upscalers(runtime, args.upscaler_work.resolve())
         check(runtime)
