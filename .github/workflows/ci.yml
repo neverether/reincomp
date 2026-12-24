@@ -27,6 +27,8 @@ jobs:
         run: python recompiler/tests/player-emblem.py
       - name: Test the release tool
         run: python release/test_desktop.py
+      - name: Check that a stale Linux Bunker window is refused
+        run: python build/linux_player/tests/test_bunker_window.py
       - name: Check JP and Global desktop profiles
         run: python release/test_jp.py
       - name: Test RecompLauncher regional setup

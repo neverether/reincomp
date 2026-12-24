@@ -12,7 +12,7 @@ esac
 stage="$TOP/stage-$reg"
 sha256sum -c "$TOP/tested-$reg.sha256"
 cmp "$stage/GameAssembly.so" "$TOP/assembly-$reg/GameAssembly.so"
-python -Bu build/linux_player/web_runtime.py --stage "$stage" --assembly-sha256 "$(sha256sum "$stage/GameAssembly.so"|cut -d' ' -f1)" --python-prefix "$(cat "$TOP/python-prefix")" --wheels "$TOP/wheels" --bunker "$TOP/b" --game-plan "$kit/game-plan.json" --window "$TOP/window30" --remill-license /build/LICENSE.remill.txt --upscaler-work "$TOP/upscale" --out "$TOP/linux-$reg"
+python -Bu build/linux_player/web_runtime.py --stage "$stage" --assembly-sha256 "$(sha256sum "$stage/GameAssembly.so"|cut -d' ' -f1)" --python-prefix "$(cat "$TOP/python-prefix")" --wheels "$TOP/wheels" --bunker "$TOP/b" --game-plan "$kit/game-plan.json" --window "$TOP/window" --remill-license /build/LICENSE.remill.txt --upscaler-work "$TOP/upscale" --out "$TOP/linux-$reg"
 python -Bu /r/@RUN@/src/check30.py "$reg"
 mkdir -p "$dest/linux"
 cp -p "$TOP/linux-$reg/"*.tar.gz "$dest/linux/"

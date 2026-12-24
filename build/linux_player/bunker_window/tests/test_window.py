@@ -537,6 +537,18 @@ def main():
         for number in range(13):
             joystick(0x81, number, 0)
 
+    # Opening a joystick can report sticks nobody touches at the end of their travel, and a
+    # resting controller may go on saying so. Neither may scroll the page (issue 33).
+    joystick(0x82, 0, 32767)
+    joystick(0x82, 1, 32767)
+    time.sleep(1.0)
+    joystick(2, 1, 32767)
+    time.sleep(1.0)
+    check("pad: a stick that is off centre when the controller opens does not scroll the page",
+          not launcher.saw(r"^/tok/scrolled$"))
+    joystick(2, 0, 0)
+    joystick(2, 1, 0)
+
     sh("xdotool", "mousemove", "5", "5")
     pad_opened()
     joystick(2, 3, -32767)

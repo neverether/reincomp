@@ -121,8 +121,8 @@ The packager compiles the launcher, Archive helper and desktop-patched Bunker
 server. `--game-plan` is the browser kit's `game-plan.json`, whose
 metadata patch an update applies. `--window` is the folder
 `build/linux_player/bundle_webkit.py` makes (`bunker-window` and `webkit/`).
-Rebuild that folder when updating from 1.1.0. Its old `webkit/lib/libGLESv2.so.2`
-can conflict with the desktop's `libGLdispatch.so.0`.
+Build that folder from the same checkout every time. `webkit/SOURCE` records the
+code it was built from, and the packager stops when that is not this checkout's.
 `bunker_runtime.py` adds the same Bunker parts to an
 unpacked runtime, for testing a change to them.
 

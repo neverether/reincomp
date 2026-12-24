@@ -3,8 +3,7 @@ export TOP=/build/@RUN@ R=/r/@RUN@ h=/r/@RUN@/log D=/build/@RUN@/desk B=/build/@
 export PATH=/build/env/bin:/build/go/bin:/build/node-v22.14.0-linux-x64/bin:$HOME/.cargo/bin:/usr/lib/llvm-18/bin:$PATH
 export GOTOOLCHAIN=local GOMAXPROCS=4 GOWORK=off PYTHONDONTWRITEBYTECODE=1
 cd "$D"
-mkdir -p /build/@RUN@/qa-tools /build/window
-test -x /build/window/bunker-window
+mkdir -p /build/@RUN@/qa-tools
 test -s /build/LICENSE.remill.txt
 patch="$B/android/app/src/main/python/patcher"
 for reg in global;do

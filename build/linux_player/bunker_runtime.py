@@ -22,6 +22,7 @@ ROOT = HERE.parents[1]
 NATIVE = HERE.parent / "native_player"
 sys.path.insert(0, str(HERE.parent))
 import game_regions
+from bundle_webkit import source_digest
 from native_release import (add_desktop_pages, archive_sources, overview_overlay, require_shared,
                             prepare_desktop_app, server_overlay, verify_bunker)
 
@@ -61,7 +62,18 @@ def build_linux_server(go, server, target, version, env, work):
     target.chmod(0o755)
 
 
+def check_window(window):
+    """Refuse a Bunker window that was not built from this checkout's code."""
+    source = window / "webkit" / "SOURCE"
+    built = source.read_text(encoding="utf-8").strip() if source.is_file() else "unknown code"
+    if built != source_digest():
+        raise ValueError(f"The Bunker window in {window} was built from other code ({built[:12]}) than this checkout "
+                         f"({source_digest()[:12]}): build it again with bundle_webkit.py")
+
+
 def add_bunker(runtime, bunker, work, wheels=None, go=None, window=None, game_plan=None):
+    if window:
+        check_window(window)
     go = go or shutil.which("go")
     if not go:
         raise ValueError("Install Go or provide --go to compile the server, launcher and Archive helper")

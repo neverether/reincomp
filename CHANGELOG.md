@@ -5,6 +5,7 @@ above the dated sections it holds.
 
 ## Unreleased
 
+- **Ghost controller input in the Bunker on Linux.** Lists in the Bunker no longer scroll on their own when a controller reports a stick off centre as it opens. Versions 1.3.0 to 1.9.1 fixed this in the game, but were packed with an older Bunker window that lacked the fix. The window also now writes `.reincomp/bunker-pad.log` (`.reincomp-jp/` for JP), which 1.7.0 announced ([#33](https://github.com/veritr1x/reincomp/issues/33)).
 - **Archive 3D viewer.** Skirts, sashes, scarves and hair no longer flicker as the model turns. Models convert again the first time you open them.
 - **Hair and cloth physics in the Archive.** Hair, skirts, sleeves and ribbons now swing with each motion, using the game's own spring settings for every costume, enemy and equipped weapon that has them. Pausing holds them still for a photo. On a weapon's own page, its tassels and chains hang down.
 - **Weapon grips in the Archive.** When you equip a weapon, characters whose battle pose leaves the hand open now close their fingers around it.
