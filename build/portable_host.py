@@ -21,7 +21,7 @@ sys.path[:0] = [str(HERE), str(NATIVE)]
 import build as host_build
 import game_regions
 import native_release
-from compile_player import WRAPS, compile_adapter, compile_fsr
+from compile_player import WRAPS, compile_adapter, compile_field_vm, compile_fsr
 from portable_inputs import BUNKER, PORTABLE, download, digest
 
 PROTOC = ('protoc-31.1-win64.zip', '70381b116ab0d71cb6a5177d9b17c7c13415866603a0fd40d513dafe32d56c35')
@@ -158,8 +158,7 @@ def build_native(a, work, bunker, release, abi):
 
     def field_vm():
         # compile_adapter runs the same command; built here first, it finds the library ready.
-        run('cargo', 'build', '--locked', '--release', '--manifest-path', ROOT/'host/field_vm/Cargo.toml',
-            '--target', 'x86_64-pc-windows-gnu', '--target-dir', work/'field-vm')
+        compile_field_vm(work/'field-vm')
 
     def adapter():
         compile_adapter(work,game,a.cxx,[*flags,'-DREINCOMP_VIEW_REVISION=1','-Wl,--image-base,0x2da8e0000'],original,bunker,abi)

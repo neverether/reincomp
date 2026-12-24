@@ -1,5 +1,7 @@
 """Build the Windows Unity adapters against an APK-derived link plan."""
 import csv
+import json
+import os
 import shutil
 import subprocess
 import sys
@@ -83,6 +85,18 @@ def compile_fsr(work, dest, cxx, link_flags=(), import_name=None):
     subprocess.run(args,check=True,cwd=work if import_name else None)
 
 
+def compile_field_vm(folder):
+    """Build the field interpreter in `folder` and return its library."""
+    triple = 'x86_64-pc-windows-gnu'
+    # Rust writes the full paths of the crates' sources into the library. Their folder gets the same
+    # name on every computer, so every computer builds the same bytes.
+    crates = os.environ.get('CARGO_HOME') or Path.home()/'.cargo'
+    flags = json.dumps([f'--remap-path-prefix={crates}=cargo'])
+    run('cargo', 'build', '--locked', '--release', '--manifest-path', ROOT/'host/field_vm/Cargo.toml',
+        '--target', triple, '--target-dir', folder, '--config', f'target.{triple}.rustflags={flags}')
+    return folder/triple/'release/libreincomp_field.a'
+
+
 def field_sync_libraries(cxx, library):
     # Older Rust staticlibs supply these imports. Linking them again changes
     # the adapter's import table and breaks reproduction of the pinned player.
@@ -156,11 +170,7 @@ def compile_adapter(work, dest, cxx, flags, original, bunker, abi):
     run(dest.parent/'pods/python/python.exe', '-I', SOURCE/'header_emblem.py',
         dest/'WindowsPlayer_Data', bunker, work/'bunker_icon.h')
     compile_module('bunker_button', header_source(mobile))
-    vm = work/'field-vm'
-    target = 'x86_64-pc-windows-gnu'
-    run('cargo', 'build', '--locked', '--release', '--manifest-path', ROOT/'host/field_vm/Cargo.toml',
-        '--target', target, '--target-dir', vm)
-    field = vm/target/'release/libreincomp_field.a'
+    field = compile_field_vm(work/'field-vm')
     run(cxx, *flags, '-DREINCOMP_BUNKER_MODULES', *(['-DREINCOMP_NOTICE_DOTS'] if notice_dots else []),
         *(['-DREINCOMP_FRAME_STATS'] if frame_stats else []), '-I'+str(work), '-I'+str(mobile),
         '-static', '-shared', cpp, SOURCE/'hdr-output.cpp', SOURCE/'scene-shadows.cpp', *modules, ROOT/'host/bunker_view.cpp',

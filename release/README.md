@@ -47,7 +47,8 @@ and commit before `publish` can upload any files.
   changed, and the EXE's SHA-256 and size.
 
 The kit must pass `recompiler/web/check_player.py` (blank emblem placeholder,
-windowed launcher) before the EXE is linked.
+windowed launcher, no path of the building computer's home folder) before the
+EXE is linked.
 
 `build VERSION` uses the [native compiler](../BUILDING.md#without-a-browser)
 by default. Set `native` in `machine.json` to the folder containing `tools.json`.

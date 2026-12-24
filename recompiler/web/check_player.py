@@ -7,7 +7,10 @@ makes every installation fail.
 
 The kit's launcher must also be a windowed program (go build -ldflags
 -H=windowsgui): a console build opens a terminal window beside the game on
-every start."""
+every start.
+
+No file may name the home folder of the computer that built the kit:
+compilers like to write the full paths of their sources into what they build."""
 import argparse
 import hashlib
 import io
@@ -41,18 +44,39 @@ def check_windowed(exe, name='launcher.exe'):
         raise ValueError(f'{name} is a console program (subsystem {subsystem}); build it with -ldflags -H=windowsgui')
 
 
+def check_home(names, read, home=None):
+    """read(name) gives the bytes of each of these files."""
+    folder = (home or Path.home()).parts[1:]
+    if len(folder) < 2:  # /root names nobody
+        return
+    paths = {sep.join(folder).lower().encode(code) for sep in ('\\', '\\\\', '/') for code in ('utf-8', 'utf-16-le')}
+    found = []
+    for name in names:
+        data = read(name).lower()
+        if any(path in data for path in paths):
+            found.append(name)
+    if found:
+        raise ValueError('These files name the home folder of this computer: ' + ', '.join(found))
+
+
+def check_files(names, read):
+    player = b''.join(read(name) for name, _ in json.loads(read('player.json'))['parts'])
+    check_emblem(player)
+    if 'launcher.exe' in names:  # assemble_kit checks before the launcher is added
+        check_windowed(read('launcher.exe'))
+    check_home(names, read)
+    with ZipFile(io.BytesIO(player)) as z:
+        check_home(z.namelist(), z.read)
+
+
 def check_kit(kit):
     """kit: a kit directory, or the public compiler ZIP made from one."""
     if kit.is_dir():
-        read = lambda name: (kit / name).read_bytes()
-        check_emblem(b''.join(read(name) for name, _ in json.loads(read('player.json'))['parts']))
-        if (kit / 'launcher.exe').is_file():  # assemble_kit checks before the launcher is added
-            check_windowed(read('launcher.exe'))
+        check_files([path.relative_to(kit).as_posix() for path in kit.rglob('*') if path.is_file()],
+                    lambda name: (kit / name).read_bytes())
     else:
         with ZipFile(kit) as z:
-            check_emblem(b''.join(z.read(name) for name, _ in json.loads(z.read('player.json'))['parts']))
-            if 'launcher.exe' in z.namelist():
-                check_windowed(z.read('launcher.exe'))
+            check_files(z.namelist(), z.read)
 
 
 if __name__ == '__main__':
@@ -65,6 +89,7 @@ if __name__ == '__main__':
         print(f'{args.launcher.name} is a windowed program.')
     elif args.kit:
         check_kit(args.kit)
-        print('The player package can install its header emblem, and the launcher is a windowed program.')
+        print('The player package can install its header emblem, the launcher is a windowed program, '
+              'and no file names the home folder of this computer.')
     else:
         cli.error('give a kit or --launcher')
