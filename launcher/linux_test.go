@@ -224,13 +224,15 @@ func TestPlayOptions(t *testing.T) {
 		{[]string{"--server-ports", "--no-launcher"}, linuxOptions{ports: port(""), noLauncher: true}},
 		{[]string{"--server"}, linuxOptions{server: port("")}},
 		{[]string{"--server", "38080"}, linuxOptions{server: port("38080")}},
+		{[]string{"--server", "--autostart"}, linuxOptions{server: port(""), autostart: "on"}},
+		{[]string{"--server", "--autostart", "off"}, linuxOptions{server: port(""), autostart: "off"}},
 	} {
 		got, err := parseLinuxArgs(test.args)
 		if err != nil || !reflect.DeepEqual(got, test.want) {
 			t.Errorf("%q = %+v, %v", test.args, got, err)
 		}
 	}
-	for _, args := range [][]string{{"--compile"}, {"--compile", "fast"}, {"--dump"}, {"--dump", "a", "--assets", "b"}, {"--launcher", "--no-launcher"}, {"--fullscreen"}} {
+	for _, args := range [][]string{{"--compile"}, {"--compile", "fast"}, {"--dump"}, {"--dump", "a", "--assets", "b"}, {"--launcher", "--no-launcher"}, {"--fullscreen"}, {"--autostart"}} {
 		if _, err := parseLinuxArgs(args); err == nil {
 			t.Errorf("%q was accepted", args)
 		}

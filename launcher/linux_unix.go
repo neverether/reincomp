@@ -25,6 +25,9 @@ func init() {
 		play := filepath.Join(root, "Play.sh")
 		return syscall.Exec(play, append([]string{play}, os.Args[1:]...), os.Environ())
 	}
+	// Play.sh holds play.lock as descriptor 9 and becomes this program, whose
+	// programs inherit it: unlocking it lets it go for all of them.
+	releaseInstallation = func() { syscall.Flock(9, syscall.LOCK_UN) }
 	lockResourceFiles = func(root string) (io.Closer, error) {
 		if err := os.MkdirAll(root, 0755); err != nil {
 			return nil, err
