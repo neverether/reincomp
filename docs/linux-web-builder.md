@@ -37,6 +37,9 @@ stay. A failed or interrupted update leaves the installation as it was. An
 installation built before `original-master.bin.e` was part of the download
 is updated with a new build from the web builder instead.
 
+`./Play.sh --update` does the same from a terminal, without a desktop, and
+exits. Close the game, the launcher and a `--server` of this installation first.
+
 Bunker's **Display** page sets the window size, the window mode and the frame
 rate as on Windows. Unity's own `-screen-*` arguments after `--` replace them
 for that start.
