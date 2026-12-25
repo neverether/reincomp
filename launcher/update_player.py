@@ -423,13 +423,17 @@ def swap_split_player(stage, exe, current, old):
 
 
 def apply_update(stage, exe, digest, parent, args, guard=None, root=None):
+    """Swap the staged player in once PARENT has ended, then start it with ARGS.
+
+    Without a PARENT nothing is waited for, and without ARGS nothing is started:
+    the launcher's -update swaps the players while it runs, and stays closed."""
     import ctypes
     from ctypes import wintypes
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel.OpenProcess.restype = wintypes.HANDLE
     kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
     kernel.CloseHandle.argtypes = [wintypes.HANDLE]
-    handle = kernel.OpenProcess(0x100000, False, parent)
+    handle = kernel.OpenProcess(0x100000, False, parent) if parent else None
     if handle:
         try:
             if kernel.WaitForSingleObject(handle, 120000) != 0:
@@ -461,7 +465,7 @@ def apply_update(stage, exe, digest, parent, args, guard=None, root=None):
             (stage.parent / ".active").unlink()
         with contextlib.suppress(OSError):
             stage.parent.rmdir()
-    return subprocess.Popen([exe, *args], cwd=exe.parent)
+    return subprocess.Popen([exe, *args], cwd=exe.parent) if args is not None else None
 
 
 if __name__ == "__main__":
@@ -475,10 +479,14 @@ if __name__ == "__main__":
                 cancel.set()
             threading.Thread(target=watch_launcher, daemon=True).start()
             base = "https://veritr1x.github.io/reincomp/" if args[5:] == ["jp-site"] and root.name == ".bunker-player-jp" else SITE
+            # Without a launcher window to show the builder, it runs in Microsoft Edge.
             print("VERIFIED " + rebuild(root, Path(args[0]), args[1], args[2], cancel=cancel, base=base,
-                                        expected_exe=args[3], launcher_origin=args[4]), flush=True)
+                                        expected_exe=args[3], launcher_origin=args[4] or None), flush=True)
         elif mode == "apply":
             apply_update(Path(args[0]), Path(args[1]), args[2], int(args[3]), args[4:], guard=sys.stdin, root=root)
+        elif mode == "install":
+            # The launcher waits for this and reports a failure itself.
+            apply_update(Path(args[0]), Path(args[1]), args[2], None, None, root=root)
         else:
             raise ValueError("Unknown update operation")
     except Exception as error:

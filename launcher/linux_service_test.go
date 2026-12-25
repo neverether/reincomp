@@ -3,9 +3,7 @@
 package main
 
 import (
-	"context"
 	"fmt"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -32,38 +30,6 @@ func TestReleaseInstallation(t *testing.T) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if out, _ := cmd.Output(); string(out) != "<nil>\n" {
 		t.Fatalf("Play.sh cannot start again: %q", out)
-	}
-}
-
-// hosting is the note of a server for other devices, and something that answers there.
-func hosting(t *testing.T) string {
-	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { l.Close() })
-	return fmt.Sprintf(`{"address":"0.0.0.0","assetPort":%d}`, l.Addr().(*net.TCPAddr).Port)
-}
-
-// What the running server uses is not replaced under it.
-func TestNotWhileHosting(t *testing.T) {
-	root, _ := linuxInstall(t)
-	l := at(root)
-	for _, file := range []string{l.server, l.python, filepath.Join(root, "game.apk"), filepath.Join(root, "original-master.bin.e"), filepath.Join(root, "Play.sh")} {
-		write(t, file, "", 0755)
-	}
-	write(t, hostedFile(l.data), hosting(t), 0644)
-	port, digest := "", strings.Repeat("a", 64)
-	release := windowsRelease{Version: "999.0.0", Bunker: "999.0.0", Runtime: digest, Executable: digest, Asset: linuxPrefix + "999.0.0.tar.gz"}
-	for name, err := range map[string]error{
-		"second server": runLinux(root, linuxOptions{server: &port}),
-		"import":        runLinux(root, linuxOptions{dump: "a.7z"}),
-		"update":        linuxUpdate(context.Background(), root, release, func(string) {}),
-	} {
-		if err == nil || !strings.Contains(err.Error(), "serving other devices") {
-			t.Errorf("%s: %v", name, err)
-		}
 	}
 }
 

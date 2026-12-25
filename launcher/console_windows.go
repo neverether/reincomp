@@ -14,6 +14,9 @@ func init() {
 	if window, _, _ := kernel.NewProc("GetConsoleWindow").Call(); window != 0 {
 		return // a console build has its own
 	}
+	if isBackgroundStart(os.Args[1:]) {
+		return // closing the terminal of the launcher that started it must not end it
+	}
 	const attachParentProcess = ^uintptr(0) // (DWORD)-1
 	if ok, _, _ := kernel.NewProc("AttachConsole").Call(attachParentProcess); ok == 0 {
 		return // started from Explorer: no terminal

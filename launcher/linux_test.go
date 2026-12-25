@@ -22,6 +22,12 @@ func TestMain(m *testing.M) {
 	if os.Getenv("SHADER_CHILD") != "" {
 		shaderChild()
 	}
+	if os.Getenv("UPDATE_CHILD") != "" {
+		updateChild()
+	}
+	if os.Getenv("AUTOSTART_CHILD") != "" {
+		autostartChild()
+	}
 	linuxPlayer = false
 	wellKnownAssetPorts = nil // a Bunker server running here is not the tests'
 	os.Exit(m.Run())
@@ -227,13 +233,18 @@ func TestPlayOptions(t *testing.T) {
 		{[]string{"--server", "38080"}, linuxOptions{server: port("38080")}},
 		{[]string{"--server", "--autostart"}, linuxOptions{server: port(""), autostart: "on"}},
 		{[]string{"--server", "--autostart", "off"}, linuxOptions{server: port(""), autostart: "off"}},
+		{[]string{"--autostart", "on", "--server", "9080"}, linuxOptions{server: port("9080"), autostart: "on"}},
+		{[]string{"--server", "--autostart=on"}, linuxOptions{server: port(""), autostart: "on"}},
+		{[]string{"--autostart=off"}, linuxOptions{autostart: "off"}},
+		{[]string{"--autostart", "off"}, linuxOptions{autostart: "off"}},
 	} {
 		got, err := parseLinuxArgs(test.args)
 		if err != nil || !reflect.DeepEqual(got, test.want) {
 			t.Errorf("%q = %+v, %v", test.args, got, err)
 		}
 	}
-	for _, args := range [][]string{{"--compile"}, {"--compile", "fast"}, {"--dump"}, {"--dump", "a", "--assets", "b"}, {"--launcher", "--no-launcher"}, {"--fullscreen"}, {"--autostart"}} {
+	for _, args := range [][]string{{"--compile"}, {"--compile", "fast"}, {"--dump"}, {"--dump", "a", "--assets", "b"}, {"--launcher", "--no-launcher"}, {"--fullscreen"}, {"--autostart"},
+		{"--server", "--autostart=later"}, {"--update", "--server"}, {"--update", "--dump", "a.7z"}, {"--update", "--", "-screen-width", "1280"}} {
 		if _, err := parseLinuxArgs(args); err == nil {
 			t.Errorf("%q was accepted", args)
 		}

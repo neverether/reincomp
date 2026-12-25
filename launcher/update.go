@@ -304,9 +304,24 @@ func (w *resourceWindow) installUpdate(ctx context.Context, root, exe string, up
 }
 
 func (w *resourceWindow) startPlayerUpdate(ctx context.Context, root, exe string, update *launcherUpdate) error {
-	release := update.release
+	return updatePlayer(ctx, root, exe, update.release, "http://"+w.server.Addr,
+		func(line string) { w.mu.Lock(); w.status = line; w.mu.Unlock() },
+		func(url string) { w.mu.Lock(); update.page = url; w.mu.Unlock() })
+}
+
+// updatePlayer rebuilds the Windows player of RELEASE beside EXE and puts it
+// in place. With ORIGIN, the launcher window's own address, that window shows
+// the builder at the address PAGE is given; a helper then swaps the players
+// once this program has ended and starts the new one with this start's
+// arguments. Without one (-update) the builder runs in Microsoft Edge,
+// unseen, and the players are swapped before this returns: the new one is
+// not started. STATUS is given what the builder reports.
+func updatePlayer(ctx context.Context, root, exe string, release windowsRelease, origin string, status, page func(string)) error {
 	if !canUpdatePortable(root, exe) || !newerVersion(release.Version, version) || !release.installable() {
 		return errors.New("No newer compatible Windows release is available.")
+	}
+	if err := notHosting(root); err != nil {
+		return err
 	}
 	stage, err := os.MkdirTemp(filepath.Dir(exe), updatePrefix)
 	if err != nil {
@@ -327,7 +342,6 @@ func (w *resourceWindow) startPlayerUpdate(ctx context.Context, root, exe string
 	defer guard.Close()
 	python := filepath.Join(root, "pods", "python", "python.exe")
 	args := []string{"-I", "-B", "-u", "-X", "utf8", "-c", updateHelper}
-	origin := "http://" + w.server.Addr
 	buildArgs := append(args, "build", root, candidate, release.Bunker, release.Runtime, release.Executable, origin)
 	if gameRegion == "jp" && release.SeparateSite {
 		buildArgs = append(buildArgs, "jp-site")
@@ -357,14 +371,10 @@ func (w *resourceWindow) startPlayerUpdate(ctx context.Context, root, exe string
 		line := scanner.Text()
 		if hash, ok := strings.CutPrefix(line, "VERIFIED "); ok && updateHash.MatchString(hash) {
 			digest = hash
-		} else if page, ok := strings.CutPrefix(line, "UPDATE_PAGE "); ok && updatePageURL.MatchString(page) {
-			w.mu.Lock()
-			update.page = page
-			w.mu.Unlock()
+		} else if url, ok := strings.CutPrefix(line, "UPDATE_PAGE "); ok && updatePageURL.MatchString(url) {
+			page(url)
 		} else {
-			w.mu.Lock()
-			w.status = line
-			w.mu.Unlock()
+			status(line)
 		}
 	}
 	if err = cmd.Wait(); err != nil {
@@ -379,6 +389,21 @@ func (w *resourceWindow) startPlayerUpdate(ctx context.Context, root, exe string
 	if err = ctx.Err(); err != nil {
 		return err
 	}
+	if origin == "" {
+		// Windows lets a running program be renamed, so this one need not end first.
+		install := exec.Command(python, append(args, "install", root, candidate, exe, digest)...)
+		hideHelperWindow(install)
+		diagnostic.Reset()
+		install.Stderr = &diagnostic
+		started = true // what a swap leaves is for the helper's own rules to remove
+		err = install.Run()
+		guard.Close()
+		cleanUpdateStage(stage)
+		if err != nil {
+			return fmt.Errorf("Update failed: %s (%w)", strings.TrimSpace(diagnostic.String()), err)
+		}
+		return nil
+	}
 	// The running EXE is locked on Windows. Wait for this process to exit
 	// before replacing it, including when it was launched with a custom name.
 	applyArgs := append(args, "apply", root, candidate, exe, digest, strconv.Itoa(os.Getpid()))
@@ -390,4 +415,49 @@ func (w *resourceWindow) startPlayerUpdate(ctx context.Context, root, exe string
 	}
 	started = true
 	return apply.Process.Release()
+}
+
+// updateNow is --update on Linux and -update on Windows: Update and restart
+// without the window, and without the restart. EXE is the Windows player,
+// which says how it ended in a window when it was started without a terminal.
+func updateNow(root, exe string) error {
+	release, err := latestRelease(context.Background())
+	if err != nil {
+		return fmt.Errorf("The newest release could not be checked: %w", err)
+	}
+	if !newerVersion(release.Version, version) {
+		showNotice("This is the newest release.")
+		return nil
+	}
+	able := canUpdatePortable(root, exe)
+	if linuxPlayer {
+		able = canUpdateLinux(root)
+	}
+	if !able {
+		return fmt.Errorf("re[in]comp %s is available, but this installation lacks the original files an update needs. Build it in the web builder.", release.Version)
+	}
+	if !release.installable() {
+		return fmt.Errorf("re[in]comp %s is available, but its build for this installation is not ready yet. Try again later.", release.Version)
+	}
+	if err := notHosting(root); err != nil {
+		return err
+	}
+	last := ""
+	progress := func(s string) {
+		if s != last { // a download reports the same percentage many times
+			fmt.Println(s)
+		}
+		last = s
+	}
+	if linuxPlayer {
+		err = linuxUpdate(context.Background(), root, release, progress)
+	} else {
+		fmt.Printf("Building re[in]comp %s…\n", release.Version)
+		err = updatePlayer(context.Background(), root, exe, release, "", progress, func(string) {})
+	}
+	if err != nil {
+		return fmt.Errorf("Update failed: %s", strings.TrimPrefix(err.Error(), "Update failed: "))
+	}
+	showNotice(fmt.Sprintf("re[in]comp %s is installed.", release.Version))
+	return nil
 }

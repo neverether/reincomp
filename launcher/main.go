@@ -94,13 +94,23 @@ func main() {
 	flag.Var(&hosting, "server", "serve the save to other devices on every network at asset port 8080 (-server=ADDRESS, -server=PORT or -server=ADDRESS:PORT for others), without the game, until closed")
 	var names hostNames
 	flag.Var(&names, "server-name", "with -server: another name this computer is reached by, for Pod Programs opened in a browser (repeatable)")
+	var autostart autostartFlag
+	flag.Var(&autostart, "autostart", "with -server: start it now and each time you sign in to Windows, without a window; -autostart=off ends that")
+	update := flag.Bool("update", false, "install the newest release, then stop")
 	flag.Parse()
 	sound = !*silent
+	serving := hosting != "" && hosting != "false"
 	self, e := os.Executable()
-	if e == nil {
+	if word := flag.Arg(0); e == nil && word != "" && (serving || autostart != "" || *update) {
+		e = strayWord(word)
+	} else if e == nil && autostart == "off" {
+		e = stopWithWindows()
+	} else if e == nil && autostart != "" && !serving {
+		e = errors.New("-autostart starts the server for other devices: use it with -server")
+	} else if e == nil {
 		var installed installation
 		window := openInstallWindow
-		if *prepareOnly || *exportLogs != "" || *exportSave != "" || *importSave != "" || hosting != "" && hosting != "false" {
+		if *prepareOnly || *exportLogs != "" || *exportSave != "" || *importSave != "" || serving || *update {
 			window = nil
 		}
 		installed, e = installPlayer(self, window, *compileMode)
@@ -117,13 +127,10 @@ func main() {
 				}
 			} else if *exportSave != "" || *importSave != "" {
 				e = saves(installed.root, *exportSave, *importSave)
-			} else if hosting != "" && hosting != "false" {
-				*assets, e = windowsAssets(installed.root, filepath.Dir(self), *assets)
-				if e == nil {
-					// A portable EXE's folder is held no longer, so the same EXE can play on this server.
-					release()
-					e = hostServer(installed.root, *assets, string(hosting), names)
-				}
+			} else if serving {
+				e = serveOthers(installed.root, self, *assets, string(hosting), names, autostart, release)
+			} else if *update {
+				e = updateNow(installed.root, self)
 			} else {
 				if installed.staged && !*prepareOnly {
 					var stop func()
@@ -140,6 +147,9 @@ func main() {
 	}
 	if e != nil {
 		fmt.Fprintln(os.Stderr, "\n"+e.Error())
+		if autostart == "first" {
+			os.Exit(1) // the launcher that started it reads this and says so
+		}
 		// The portable player has no console, so a failure there needs its own window.
 		if !*prepareOnly && showFailure(e.Error()) {
 			os.Exit(1)
@@ -1344,6 +1354,15 @@ func cacheProgress(line string) (string, bool) {
 // showFailure reports a startup failure in a window when the launcher has no
 // console to print it in. It returns false when the console already shows it.
 var showFailure = func(string) bool { return false }
+
+// strayWord refuses WORD, at which the options ended: "-autostart off" would
+// otherwise turn it on, and "-server ADDRESS" would serve on every network.
+func strayWord(word string) error {
+	return fmt.Errorf("%q is not an option. A value is written with its option, as in -autostart=off or -server=ADDRESS:PORT.", word)
+}
+
+// showNotice says TEXT in the terminal, or in a window when the launcher has none.
+var showNotice = func(text string) { fmt.Println(text) }
 
 // parentConsole: the windowed launcher was started from a terminal and writes
 // there (console_windows.go). That terminal reads its own input, so a failure

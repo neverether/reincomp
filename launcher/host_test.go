@@ -112,6 +112,27 @@ touch '`+root+`/pods-stopped'
 			t.Fatalf("%s: %v", name, err)
 		}
 	}
+	// So does one that comes while the server is still starting: it is not waited for.
+	os.Remove(filepath.Join(root, "pods-stopped"))
+	server, _ := os.ReadFile(l.server)
+	write(t, l.server, "#!/bin/sh\ntouch '"+root+"/server-starting'\nexec sleep 30\n", 0755)
+	go func() {
+		for end := time.Now().Add(10 * time.Second); time.Now().Before(end); sleepBriefly() {
+			if _, err := os.Stat(filepath.Join(root, "server-starting")); err == nil {
+				self, _ := os.FindProcess(os.Getpid())
+				self.Signal(syscall.SIGTERM)
+				return
+			}
+		}
+	}()
+	began := time.Now()
+	if err := runLinux(root, linuxOptions{server: &port}); err != nil || time.Since(began) > 10*time.Second {
+		t.Fatalf("stopped while starting: %v after %v", err, time.Since(began))
+	}
+	if _, err := os.Stat(filepath.Join(root, "pods-stopped")); err == nil {
+		t.Fatal("Pod Programs started for a server that was stopped")
+	}
+	write(t, l.server, string(server), 0755)
 	// A port outside 8080 to 65535 is refused.
 	port = "80"
 	if err := runLinux(root, linuxOptions{server: &port}); err == nil {
@@ -122,7 +143,7 @@ touch '`+root+`/pods-stopped'
 	t.Cleanup(func() { startWait = 3 * time.Minute })
 	port = ""
 	write(t, l.server, "#!/bin/sh\nexec sleep 30\n", 0755)
-	began := time.Now()
+	began = time.Now()
 	if err := runLinux(root, linuxOptions{server: &port}); err == nil || !strings.Contains(err.Error(), "did not start") || time.Since(began) > 10*time.Second {
 		t.Fatalf("silent server: %v after %v", err, time.Since(began))
 	}

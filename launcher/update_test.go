@@ -7,6 +7,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -137,4 +141,81 @@ func TestWindowsUpdateChannel(t *testing.T) {
 	if !newerVersion("0.2.10", "0.2.6") || newerVersion("0.2.5", "0.2.6") || newerVersion("invalid", "0.2.6") {
 		t.Fatal("invalid ordering")
 	}
+}
+
+// updateChild stands in for the Python that runs update_player.py.
+// UPDATE_CHILD is the player its build makes; "locked" is one that cannot be
+// swapped in.
+func updateChild() {
+	args := os.Args[1:]
+	args = args[slices.Index(args, "-c")+2:]
+	player := os.Getenv("UPDATE_CHILD")
+	switch args[0] {
+	case "build": // ROOT CANDIDATE BUNKER RUNTIME EXECUTABLE ORIGIN
+		if args[6] != "" {
+			fmt.Fprintln(os.Stderr, "the build was given a launcher window")
+			os.Exit(1)
+		}
+		if os.WriteFile(args[2], []byte(player), 0644) != nil {
+			os.Exit(1)
+		}
+		fmt.Println("Compiling the player")
+		fmt.Println("Compiling the player")
+		fmt.Printf("VERIFIED %x\n", sha256.Sum256([]byte(player)))
+	case "install": // ROOT CANDIDATE EXE DIGEST
+		if player == "locked" {
+			fmt.Fprintln(os.Stderr, "move new in failed (WinError 5): Access denied.")
+			os.Exit(1)
+		}
+		if os.Rename(args[3], filepath.Join(filepath.Dir(args[2]), "old.exe")) != nil || os.Rename(args[2], args[3]) != nil {
+			os.Exit(1)
+		}
+	default:
+		os.Exit(1)
+	}
+	os.Exit(0)
+}
+
+// -update on Windows rebuilds the player without a launcher window and swaps
+// it in while this launcher runs. The new player is not started.
+func TestWindowsTerminalUpdate(t *testing.T) {
+	root, exe := windowsInstall(t)
+	python := filepath.Join(root, "pods", "python", "python.exe")
+	if err := errors.Join(os.MkdirAll(filepath.Dir(python), 0755), copyFile(os.Args[0], python), os.Chmod(python, 0755)); err != nil {
+		t.Fatal(err)
+	}
+	release := func(player string) windowsRelease {
+		t.Setenv("UPDATE_CHILD", player)
+		return windowsRelease{Version: "9999.0.0", Bunker: "2.0.0", Runtime: strings.Repeat("a", 64), Executable: fmt.Sprintf("%x", sha256.Sum256([]byte(player)))}
+	}
+	var said []string
+	update := func(release windowsRelease) error {
+		said = nil
+		return updatePlayer(context.Background(), root, exe, release, "", func(s string) { said = append(said, s) }, func(string) { t.Error("a page was opened") })
+	}
+	check := func(want string) {
+		t.Helper()
+		if got, _ := os.ReadFile(exe); string(got) != want {
+			t.Errorf("the player is %q, want %q", got, want)
+		}
+		if stages, _ := filepath.Glob(filepath.Join(filepath.Dir(exe), updatePrefix+"*")); len(stages) != 0 {
+			t.Errorf("left %q", stages)
+		}
+	}
+	if err := update(release("new player")); err != nil || !reflect.DeepEqual(said, []string{"Compiling the player", "Compiling the player"}) {
+		t.Fatalf("update: %v, said %q", err, said)
+	}
+	check("new player")
+	// A swap that fails says why, and the installed player stays.
+	if err := update(release("locked")); err == nil || !strings.Contains(err.Error(), "Access denied") {
+		t.Fatalf("a player that cannot be swapped in: %v", err)
+	}
+	check("new player")
+	// A build that is not the published player is not installed.
+	other := release("another build")
+	other.Executable = strings.Repeat("b", 64)
+	if err := update(other); err == nil || !strings.Contains(err.Error(), "verification") {
+		t.Fatalf("an unpublished build: %v", err)
+	}
+	check("new player")
 }

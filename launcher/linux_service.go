@@ -32,11 +32,12 @@ func systemctl(args ...string) (string, error) {
 }
 
 // linuxServiceText runs Play.sh with ARGS in ROOT. Play.sh is found from the
-// folder: ExecStart has quoting rules that WorkingDirectory does not.
+// folder: ExecStart has quoting rules that WorkingDirectory does not. In both,
+// systemd reads % as the start of a specifier, and in ExecStart $ as a variable.
 func linuxServiceText(root string, args []string) string {
 	command := "/usr/bin/env bash ./Play.sh"
 	for _, arg := range args {
-		command += fmt.Sprintf(" %q", arg)
+		command += strings.NewReplacer("%", "%%", "$", "$$").Replace(fmt.Sprintf(" %q", arg))
 	}
 	return `[Unit]
 Description=Bunker server for other devices (re[in]comp)
@@ -65,8 +66,17 @@ func removeLinuxService() error {
 	if err := os.Remove(linuxServiceFile()); err != nil {
 		return err
 	}
+	systemctl("daemon-reload") // systemd forgets the service
 	fmt.Println("The server is stopped and no longer starts with this computer.")
 	return nil
+}
+
+// linuxServiceHint says how to stop the service while it runs (stopHostingHint).
+func linuxServiceHint() string {
+	if state, _ := systemctl("is-active", linuxService); state != "active" {
+		return ""
+	}
+	return "Stop that server first with systemctl --user stop " + linuxService + ", and start it again after."
 }
 
 // linger lets the user's services run without a login. It may ask for a password.
@@ -104,8 +114,15 @@ func installLinuxService(root string, options linuxOptions) error {
 	if err := os.WriteFile(linuxServiceFile(), []byte(linuxServiceText(root, args)), 0o644); err != nil {
 		return err
 	}
+	// A service that was not made whole, or does not start, is not left behind.
+	remove := func() {
+		systemctl("disable", "--now", linuxService)
+		os.Remove(linuxServiceFile())
+		systemctl("daemon-reload")
+	}
 	for _, command := range [][]string{{"daemon-reload"}, {"enable", linuxService}} {
 		if _, err := systemctl(command...); err != nil {
+			remove()
 			return err
 		}
 	}
@@ -116,8 +133,7 @@ func installLinuxService(root string, options linuxOptions) error {
 		err = awaitLinuxService(data)
 	}
 	if err != nil {
-		systemctl("disable", "--now", linuxService)
-		os.Remove(linuxServiceFile())
+		remove()
 		return fmt.Errorf("The server did not start, so it will not start with this computer either: %w\nSee journalctl --user -u %s and %s.",
 			err, linuxService, filepath.Join(data, "host"))
 	}

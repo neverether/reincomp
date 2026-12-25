@@ -179,8 +179,8 @@ func notHosting(root string) error {
 		return nil
 	}
 	stop := "Close that server first."
-	if linuxPlayer && regularFile(linuxServiceFile()) {
-		stop = "Stop that server first with systemctl --user stop " + linuxService + ", and start it again after."
+	if hint := stopHostingHint(); hint != "" {
+		stop = hint
 	}
 	return errors.New("This installation is serving other devices. " + stop)
 }

@@ -104,11 +104,17 @@ func parseLinuxArgs(args []string) (linuxOptions, error) {
 			}
 			o.serverNames = append(o.serverNames, value)
 		case "--autostart":
-			o.autostart = "on"
-			if i+1 < len(args) && args[i+1] == "off" {
-				i++
-				o.autostart = "off"
+			if !inline {
+				value = "on"
+				if i+1 < len(args) && (args[i+1] == "on" || args[i+1] == "off") {
+					i++
+					value = args[i]
+				}
 			}
+			if value != "on" && value != "off" {
+				return o, errors.New("--autostart takes on or off")
+			}
+			o.autostart = value
 		case "-h", "--help":
 			return o, errUsage
 		case "--":
@@ -131,6 +137,9 @@ func parseLinuxArgs(args []string) (linuxOptions, error) {
 	}
 	if o.autostart == "on" && o.server == nil {
 		return o, errors.New("--autostart starts the server for other devices: use it with --server")
+	}
+	if o.update && (len(args) != 1 || len(o.unity) != 0) {
+		return o, errors.New("--update is used on its own")
 	}
 	return o, nil
 }
@@ -193,36 +202,6 @@ func linuxTerminalUpdate(root string, update *launcherUpdate) error {
 	return nil
 }
 
-// linuxUpdateNow is --update.
-func linuxUpdateNow(root string) error {
-	release, err := latestRelease(context.Background())
-	if err != nil {
-		return fmt.Errorf("The newest release could not be checked: %w", err)
-	}
-	if !newerVersion(release.Version, version) {
-		fmt.Println("This is the newest release.")
-		return nil
-	}
-	if !canUpdateLinux(root) {
-		return fmt.Errorf("re[in]comp %s is available, but this installation lacks the original files an update needs. Build it in the web builder.", release.Version)
-	}
-	if !release.installable() {
-		return fmt.Errorf("re[in]comp %s is available, but its Linux build is not ready yet. Try again later.", release.Version)
-	}
-	last := ""
-	err = linuxUpdate(context.Background(), root, release, func(s string) {
-		if s != last { // a download reports the same percentage many times
-			fmt.Println(s)
-		}
-		last = s
-	})
-	if err != nil {
-		return fmt.Errorf("Update failed: %w", err)
-	}
-	fmt.Printf("re[in]comp %s is installed.\n", release.Version)
-	return nil
-}
-
 func runLinux(root string, options linuxOptions) error {
 	l := at(root)
 	if options.ports != nil {
@@ -255,7 +234,7 @@ func runLinux(root string, options linuxOptions) error {
 	}
 	fmt.Printf("re[in]comp %s\n", version)
 	if options.update {
-		return linuxUpdateNow(root)
+		return updateNow(root, "")
 	}
 	linuxUnityArgs = options.unity
 	// The game starts its converter as python3, and that must be the runtime's.

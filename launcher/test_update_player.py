@@ -241,6 +241,33 @@ class InstallUpdateTest(unittest.TestCase):
             old.terminate()
             old.wait(timeout=10)
 
+    def install(self, digest):
+        """The launcher's -update: it runs the helper and waits for it."""
+        helper = Path(__file__).with_name("update_player.py")
+        return subprocess.run([sys.executable, "-I", "-B", helper, "install", self.data.parent, self.stage, self.exe, digest],
+                              capture_output=True, text=True, timeout=120, creationflags=subprocess.CREATE_NO_WINDOW)
+
+    def test_launcher_that_waits_is_replaced_and_nothing_is_started(self):
+        system = Path(os.environ["SystemRoot"]) / "System32"
+        shutil.copyfile(system / "ping.exe", self.exe)
+        old = subprocess.Popen([self.exe, "-t", "127.0.0.1"], creationflags=subprocess.CREATE_NO_WINDOW,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            done = self.install(hashlib.sha256(b"verified update").hexdigest())
+            self.assertEqual((done.returncode, done.stderr), (0, ""))
+            self.assertEqual(self.exe.read_bytes(), b"verified update")
+            self.assertIsNone(old.poll())
+            self.assertFalse(self.error_log.exists())
+        finally:
+            old.terminate()
+            old.wait(timeout=10)
+
+    def test_launcher_that_waits_is_told_why_it_failed(self):
+        done = self.install(hashlib.sha256(b"another update").hexdigest())
+        self.assertEqual((done.returncode, done.stderr.strip()), (1, "The staged game update changed"))
+        self.assertEqual(self.exe.read_bytes(), b"installed")
+        self.assertFalse((self.data / "update-error.txt").exists())
+
 
 class LauncherWebViewTest(unittest.TestCase):
     def test_existing_webview_builds_without_edge(self):
