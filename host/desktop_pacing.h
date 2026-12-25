@@ -23,19 +23,53 @@ inline int syncCount(bool onDeck,int fps,int hz,bool vsync=false) {
     return vsync || (onDeck && fps>30 && fps<=120 && fps==hz) ? 1 : 0;
 }
 using Resolution=void(*)(int *);
+// The screen's refresh rate, a whole number: 59 for 59.94 Hz. 0 when it is unknown.
+inline int refreshRate(Resolution current) {
+    // Unity 2019.4 Resolution contains width, height and integer refreshRate.
+    int mode[3]{};
+    if(current)current(mode);
+    return mode[2];
+}
 // vsync is Display's V-Sync as it is now: both players apply a save while the game runs.
 inline int sync(int fps, Resolution current, bool vsync=false) {
     if(vsync)return 1;
     if(!deck() || !current || fps<=30 || fps>120)return 0;
-    // Unity 2019.4 Resolution contains width, height and integer refreshRate.
-    int mode[3]{};
-    current(mode);
-    return syncCount(true,fps,mode[2]);
+    return syncCount(true,fps,refreshRate(current));
+}
+
+using Clock=std::chrono::steady_clock;
+// Unity leaves out its own frame limit while frames wait for the screen, so
+// with V-Sync on the players keep the limit themselves. The game's pace needs
+// it too: at 30 FPS its characters move by a thirtieth of a second with every
+// frame. From the refresh rate up, the screen sets the pace, and a slightly
+// higher limit only catches a minimized window, which waits for no screen.
+inline double ownLimit(int fps,int hz,bool vsync) {
+    if(!vsync || fps<=0)return 0;
+    return hz>0 && fps+1>=hz ? fps*1.05 : fps;
+}
+struct Limit {
+    double due=0;  // when the next frame may start, in milliseconds
+    // How long the frame that begins at now has to wait. fps 0 is no limit.
+    double wait(double now,double fps) {
+        if(fps<=0){due=0;return 0;}
+        const double period=1000./fps;
+        // Count anew from the first frame, a late one and a changed limit.
+        if(due<=0 || now>due+period || due>now+period)due=now;
+        const double left=due>now?due-now:0;
+        due+=period;
+        return left;
+    }
+};
+// Holds the frame until then. sleep(ms) need not be exact, so it ends a little early.
+template<class Sleep> inline void hold(Limit &limit,double fps,Sleep sleep) {
+    const auto now=[]{return std::chrono::duration<double,std::milli>(Clock::now().time_since_epoch()).count();};
+    const double begin=now(),left=limit.wait(begin,fps);
+    if(left>.2)sleep(left-.15);
+    while(now()<begin+left)__builtin_ia32_pause();
 }
 
 // Main-thread time between actual updates, including time spent waiting on
 // the renderer. These are not GPU presentation timestamps.
-using Clock=std::chrono::steady_clock;
 struct Samples {
     std::array<double,600> ms{};
     unsigned count=0;

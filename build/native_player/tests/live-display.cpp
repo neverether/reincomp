@@ -56,8 +56,14 @@ int main() {
             live_display::current().textureSkip == 1, "a change is the current setting");
   check(!live_display::change(uint64_t(1) << 20) && live_display::current().fps == 60, "a refused change leaves the settings");
 
-  check(live_display::pacedRate(120) == 0 && live_display::pacedRate(121) == 121 && live_display::pacedRate(165) == 165 &&
-            live_display::pacedRate(166) == 0 && live_display::pacedRate(1000) == 0, "the pacer carries 121 to 165");
+  const auto paced = [](int fps, bool vsync) {
+    Settings live;
+    live.fps = fps, live.vsync = vsync;
+    return live_display::pacedRate(live);
+  };
+  check(!paced(120, false) && paced(121, false) == 121 && paced(165, false) == 165 && !paced(166, false) && !paced(1000, false),
+        "the pacer carries 121 to 165");
+  check(!paced(144, true), "V-Sync paces the frames itself");
 
   if (!failures) std::printf("live display: all checks passed\n");
   return failures != 0;

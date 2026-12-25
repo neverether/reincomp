@@ -121,6 +121,10 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./present-sync.exe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $compiler -std=c++17 -O2 -static build/native_player/tests/frame-limit.cpp -o frame-limit.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./frame-limit.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & $compiler -std=c++17 -O2 -static build/native_player/tests/live-display.cpp -o live-display.exe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./live-display.exe

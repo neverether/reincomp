@@ -443,6 +443,6 @@ def install(control, token):
             return display.redirect(message="Saved. The graphics card changes the next time the game starts.")
         if note:
             return display.redirect(message="Saved. " + note)
-        return display.redirect(message=bunker_text.t("pods.runtime.saved", next=bunker_text.t("pods.runtime.deploy")))
+        return display.redirect(message=bunker_text.t("pods.runtime.saved", next="").strip())
 
     display.router = router

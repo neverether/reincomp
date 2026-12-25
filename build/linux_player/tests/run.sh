@@ -55,6 +55,8 @@ for region in -UREINCOMP_JP -DREINCOMP_JP; do
     g++ -std=c++17 -O2 -w "$region" -DADDRESS_SIZE_BITS=64 -I"$here/../../../third_party/remill-include" "$here/test_frame_rate.cpp" -o "$out/frame_rate"
     "$out/frame_rate"
 done
+g++ -std=c++17 -O2 -Wall -Wextra "$here/../../native_player/tests/frame-limit.cpp" -o "$out/frame-limit"
+"$out/frame-limit"
 g++ -std=c++17 -O2 -Wall -Wextra "$here/test_load_gc.cpp" -o "$out/load_gc"
 REINCOMP_DECK=0 "$out/load_gc"
 REINCOMP_DECK=1 "$out/load_gc"

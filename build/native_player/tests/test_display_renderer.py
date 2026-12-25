@@ -74,7 +74,7 @@ def stand_in_display(folder):
     display.templates = Jinja2Templates(directory=str(templates))
     display.templates.env.globals["t"] = lambda key, default=None, **_: default or key
     text = types.ModuleType("bunker_text")
-    text.t = lambda key, **_: key
+    text.t = lambda key, **values: " ".join([key, *filter(None, values.values())])
     return display, text
 
 
@@ -565,8 +565,8 @@ class RendererPage(unittest.TestCase):
             self.assertNotIn("error=", location)
             if shown:
                 self.assertIn("message=" + shown, location)
-            else:
-                self.assertNotIn("next time", location)
+            else:  # the game has already changed: nothing about a restart or Deploy
+                self.assertEqual(location.rpartition("message=")[2], "pods.runtime.saved")
 
     def test_a_saved_renderer_offers_to_restart_the_running_game(self):
         client = self.page("renderer=gpu\n", control="http://launcher")

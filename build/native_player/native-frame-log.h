@@ -411,7 +411,7 @@ static void applyLiveDisplay(const live_display::Settings &live){
     static const auto setIdle=reinterpret_cast<void(*)(int)>(GetProcAddress(guest,"NativeSetIdlePacing"));
     static const auto setPacer=reinterpret_cast<void(*)(int)>(GetProcAddress(GetModuleHandleW(L"EngineCalls.dll"),"SetNativePresentRate"));
     // The render-thread pacer carries limits of 121 to 165, from the start and after any save.
-    if(setPacer)setPacer(live_display::pacedRate(live.fps));
+    if(setPacer)setPacer(live_display::pacedRate(live));
     if(first)return; // the start's other settings came with the environment
     if(setRate)setRate(live.fps);
     if(setIdle)setIdle(live.idle);
@@ -596,6 +596,15 @@ static void observePlayerFrame(){
     static unsigned foreground=0,focusSamples=0;
     auto id=frame();
     if(lastFrame==id)return;
+    // Before the frame reads its input. Set below with V-Sync.
+    static double heldLimit=0;
+    static desktop_pacing::Limit limit;
+    desktop_pacing::hold(limit,heldLimit,[](double ms){
+        static const HANDLE timer=CreateWaitableTimerExW(nullptr,nullptr,2,TIMER_ALL_ACCESS); // CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
+        LARGE_INTEGER relative;relative.QuadPart=-static_cast<LONGLONG>(ms*10000.);
+        if(timer && SetWaitableTimer(timer,&relative,0,nullptr,nullptr,FALSE))WaitForSingleObject(timer,INFINITE);
+        else if(ms>2)Sleep(static_cast<DWORD>(ms-1));
+    });
     static const bool traceActors=std::getenv("REINCOMP_TRACE_DESKTOP_INPUT")!=nullptr;
     if(traceActors)finishActorTraceFrame(id);
 #ifdef REINCOMP_BUNKER_MODULES
@@ -684,7 +693,7 @@ static void observePlayerFrame(){
     if(checkpoint && (idleTarget || idleTarget!=previousIdleTarget || liveChanged || lastFrame<0 || id%120==0)){
         int desired=idleTarget?idleTarget:requestedRate;
         if(!idleTarget && renderInterval==1 && desired>120 && desired<165 && actor && (actor()&13)==13 &&
-           live_display::pacedRate(requestedRate)){
+           live_display::pacedRate(live)){
             // The render-thread pacer provides the requested rate only in
             // foreground play. Keep Unity's own cap when that pacer is idle.
             DWORD pid=0;GetWindowThreadProcessId(GetForegroundWindow(),&pid);
@@ -697,6 +706,7 @@ static void observePlayerFrame(){
         }();
         const int sync=idleTarget?0:desktop_pacing::sync(desired,desktop,live.vsync);
         if(desired && vsync()!=sync)setVsync(sync);
+        heldLimit=idleTarget?0:desktop_pacing::ownLimit(requestedRate,desktop_pacing::refreshRate(desktop),live.vsync);
     }
     if(idleTarget!=previousIdleTarget && log){
         std::fprintf(log,"Idle pacing frame=%d idleTarget=%d targetFps=%d renderInterval=%d\n",

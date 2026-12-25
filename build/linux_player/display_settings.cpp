@@ -20,6 +20,7 @@
 #include <map>
 #include <string>
 #include <sys/stat.h>
+#include <thread>
 
 #include "frame_rate.h"
 #include "../../host/desktop_pacing.h"
@@ -251,6 +252,7 @@ void applyLinuxDisplay() {
     static timespec modified{};
     static bool first=true;
     static int displaySync=0;
+    static double heldLimit=0;
     static const auto desktop=engine<desktop_pacing::Resolution>("UnityEngine.Screen::get_currentResolution_Injected");
     static const auto target=engine<int(*)()>("UnityEngine.Application::get_targetFrameRate");
     static const auto setTarget=engine<void(*)(int)>("UnityEngine.Application::set_targetFrameRate");
@@ -285,6 +287,7 @@ void applyLinuxDisplay() {
         }
         if(current.valid) {
             displaySync=desktop_pacing::sync(current.fps,desktop,current.vsync);
+            heldLimit=desktop_pacing::ownLimit(current.fps,desktop_pacing::refreshRate(desktop),current.vsync);
             desktop_pacing::rate=current.fps;
         }
     }
@@ -304,4 +307,6 @@ void applyLinuxDisplay() {
         applyShadows(current.shadows);
         frameStats(current.frameStats);
     }
+    static desktop_pacing::Limit limit;
+    desktop_pacing::hold(limit,heldLimit,[](double ms) { std::this_thread::sleep_for(std::chrono::duration<double,std::milli>(ms)); });
 }

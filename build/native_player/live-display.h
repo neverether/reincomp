@@ -78,5 +78,6 @@ inline bool change(uint64_t message) {
 }
 
 // The render-thread pacer (native-pacing.h) carries limits just above 120.
-inline int pacedRate(int fps) { return fps > 120 && fps <= 165 ? fps : 0; }
+// With V-Sync on, the screen paces the frames and a second clock would only get in its way.
+inline int pacedRate(const Settings &live) { return !live.vsync && live.fps > 120 && live.fps <= 165 ? live.fps : 0; }
 }
