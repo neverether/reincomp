@@ -16,6 +16,14 @@ Once the index is ready, the player links newly downloaded files to matching
 imported files on the same volume. Translated or modified files keep their own
 contents. Converted Windows bundles have a separate cache.
 
+**Update and restart** in the Bunker page rebuilds the player for the new
+release from the original files saved when it was installed, checks the result
+against the published player and replaces the EXE and its `.pak`. The save,
+the game files and the settings stay. `NierReincarnation.exe -update` does the
+same from a terminal, without the launcher window, and exits without starting
+the game. It builds in Microsoft Edge, which shows no window. Close the game,
+the launcher and a `-server` of this installation first.
+
 ## Publishing a tested runtime
 
 The version-matched public compiler and player kit is a ZIP asset on the

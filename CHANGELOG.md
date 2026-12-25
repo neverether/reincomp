@@ -5,6 +5,13 @@ above the dated sections it holds.
 
 ## Unreleased
 
+- `"Nier Reincarnation.exe" -update` and `./Play.sh --update` install the newest release from a terminal, without the launcher window ([#52](https://github.com/veritr1x/reincomp/pull/52)).
+- The server for other devices can start with the computer: add `-autostart` to `-server` on Windows, or `--autostart` to `--server` on Linux ([#51](https://github.com/veritr1x/reincomp/pull/51)).
+- Ctrl+C or a shutdown closes the server for other devices and Pod Programs cleanly.
+- On Linux, the game can be started from the same folder while its server for other devices runs, and plays on it.
+- An update, an import and a second server are refused while the installation serves other devices.
+- On Windows, `-server ADDRESS` written without `=` is refused instead of serving on every network.
+
 ## 1.10.0 (2026-12-25)
 
 This release comes with [Bunker 2.11.0](https://github.com/veritr1x/bunker/releases/tag/v2.11.0): stories and a better 3D viewer in the Archive, more choice in **Bunker’s All in One**, and fixes for stamina, Arena rewards and Blackhorn weapons ([#50](https://github.com/veritr1x/reincomp/issues/50)).
