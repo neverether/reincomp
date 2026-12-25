@@ -218,6 +218,7 @@ func TestPlayOptions(t *testing.T) {
 		{[]string{"--no-launcher", "--", "-screen-width", "1280"}, linuxOptions{noLauncher: true, unity: []string{"-screen-width", "1280"}}},
 		{[]string{"--dump", "a.7z", "--prepare-only"}, linuxOptions{dump: "a.7z", prepareOnly: true}},
 		{[]string{"--assets=/lib", "--launcher"}, linuxOptions{assets: "/lib", launcher: true}},
+		{[]string{"--update"}, linuxOptions{update: true}},
 		{[]string{"--server-ports"}, linuxOptions{ports: port("")}},
 		{[]string{"--server-ports", "11945"}, linuxOptions{ports: port("11945")}},
 		{[]string{"--server-ports", "default"}, linuxOptions{ports: port("default")}},

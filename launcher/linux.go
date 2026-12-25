@@ -24,13 +24,14 @@ type linuxOptions struct {
 	dump, assets                      string
 	compile                           string
 	prepareOnly, launcher, noLauncher bool
+	update                            bool
 	ports                             *string // nil unless --server-ports was given
 	server                            *string // nil unless --server was given
 	serverNames                       []string
 	unity                             []string
 }
 
-const linuxUsage = `usage: Play.sh [--dump ARCHIVE | --assets FOLDER] [--prepare-only] [--launcher | --no-launcher]
+const linuxUsage = `usage: Play.sh [--update] [--dump ARCHIVE | --assets FOLDER] [--prepare-only] [--launcher | --no-launcher]
                [--server-ports [PORT|default]] [--server [ADDRESS][:PORT]] [--server-name NAME]
                [-- UNITY ARGUMENTS]
 
@@ -40,6 +41,7 @@ const linuxUsage = `usage: Play.sh [--dump ARCHIVE | --assets FOLDER] [--prepare
   --compile MODE     first install of an offline compiler kit: background or all
   --launcher         open the graphical Bunker launcher
   --no-launcher      start the game directly
+  --update           install the newest release, then exit
   --server-ports     show or save the local asset port and exit
   --server           serve the save to other devices on every network (or ADDRESS)
                      at asset port 8080 (or PORT), without the game, until Ctrl+C
@@ -76,6 +78,8 @@ func parseLinuxArgs(args []string) (linuxOptions, error) {
 			o.launcher = true
 		case "--no-launcher":
 			o.noLauncher = true
+		case "--update":
+			o.update = true
 		case "--server-ports":
 			if !inline && i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
 				i++
@@ -177,6 +181,36 @@ func linuxTerminalUpdate(root string, update *launcherUpdate) error {
 	return nil
 }
 
+// linuxUpdateNow is --update.
+func linuxUpdateNow(root string) error {
+	release, err := latestRelease(context.Background())
+	if err != nil {
+		return fmt.Errorf("The newest release could not be checked: %w", err)
+	}
+	if !newerVersion(release.Version, version) {
+		fmt.Println("This is the newest release.")
+		return nil
+	}
+	if !canUpdateLinux(root) {
+		return fmt.Errorf("re[in]comp %s is available, but this installation lacks the original files an update needs. Build it in the web builder.", release.Version)
+	}
+	if !release.installable() {
+		return fmt.Errorf("re[in]comp %s is available, but its Linux build is not ready yet. Try again later.", release.Version)
+	}
+	last := ""
+	err = linuxUpdate(context.Background(), root, release, func(s string) {
+		if s != last { // a download reports the same percentage many times
+			fmt.Println(s)
+		}
+		last = s
+	})
+	if err != nil {
+		return fmt.Errorf("Update failed: %w", err)
+	}
+	fmt.Printf("re[in]comp %s is installed.\n", release.Version)
+	return nil
+}
+
 func runLinux(root string, options linuxOptions) error {
 	l := at(root)
 	if options.ports != nil {
@@ -205,6 +239,9 @@ func runLinux(root string, options linuxOptions) error {
 		}
 	}
 	fmt.Printf("re[in]comp %s\n", version)
+	if options.update {
+		return linuxUpdateNow(root)
+	}
 	linuxUnityArgs = options.unity
 	// The game starts its converter as python3, and that must be the runtime's.
 	os.Setenv("PATH", filepath.Dir(l.python)+string(os.PathListSeparator)+os.Getenv("PATH"))
