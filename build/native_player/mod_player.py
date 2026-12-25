@@ -83,6 +83,58 @@ def skip_destroyed_badges(folder):
                     encoding='utf-8', newline='\n')
 
 
+def back_closes_menu(folder):
+    """The game's Back does nothing on the first page of its menu, so Esc and B left the menu open there.
+    On that page they now use the menu's own button, which closes it, as a tap on it does."""
+    path = folder/'controller_actions.c'
+    source = path.read_text(encoding='utf-8')
+    if 'close_home_menu' in source:
+        return
+    edits = (
+        ('static void go_back(void) {\n    if (close_popover()) return;\n',
+         'static int close_home_menu(void);\n'
+         'static void go_back(void) {\n    if (close_popover() || close_home_menu()) return;\n'),
+        ('            unsigned closed = close_popover() != 0;\n',
+         '            unsigned closed = close_popover() != 0 || close_home_menu();\n'),
+        ('static void (*each_frame)(void);\n',
+         '// The first page of the game\'s menu, with nothing over it that Back belongs to: the menu\'s own button\n'
+         '// closes it. The game\'s Back has no meaning there.\n'
+         'static int close_home_menu(void) {\n'
+         '    void *roots = klass("Dark.View.UserInterface", "WindowSystemRoot"), *root = NULL;\n'
+         '    if (!roots || !invoke(roots, NULL, "get_Instance", 0, NULL, &root) || !root) return 0;\n'
+         '    if (!enabled(root, "get_IsOpenMenu") || !enabled(root, "get_IsHome") || enabled(root, "get_IsBlock")) return 0;\n'
+         '    if (front_dialog() || choice(3) || choice(2)) return 0;\n'
+         '    void *found = instances("Dark.View.HeadUpDisplay.Menu", "MomMenuButtonAction");\n'
+         '    for (uintptr_t j = 0; found && j < api.array_length(found); ++j) {\n'
+         '        void *obj = item(found, j);\n'
+         '        if (active(obj) && invoke(api.object_get_class(obj), obj, "OnTapMomMenuButton", 0, NULL, NULL)) return 1;\n'
+         '    }\n'
+         '    return 0;\n'
+         '}\n'
+         'static void (*each_frame)(void);\n'))
+    for old, new in edits:
+        if source.count(old) != 1:
+            raise ValueError(f'Bunker controller_actions.c changed at {old!r}')
+        source = source.replace(old, new)
+    path.write_text(source, encoding='utf-8', newline='\n')
+
+
+def use_key_in_field(folder):
+    """E is the next tab's key in the menus and had no meaning in the field. There it now uses the mark over
+    something to examine, enter or talk to, as Enter does. The game side decides, since it knows the screen."""
+    path = folder/'controller_actions.c'
+    source = path.read_text(encoding='utf-8')
+    if 'E, is for the mark' in source:
+        return
+    old = '        int action = pad_action(now.screen, button, key ? &direct_on : &settings);\n'
+    if source.count(old) != 1:
+        raise ValueError(f'Bunker controller_actions.c changed at {old!r}')
+    path.write_text(source.replace(old, old +
+        '        // In the field the key of RB, E, is for the mark over something to examine, enter or talk to.\n'
+        '        if (key && now.screen == PAD_SCREEN_FIELD && button == PAD_BTN_RB) action = PAD_ACT_CONFIRM;\n'),
+        encoding='utf-8', newline='\n')
+
+
 def stage_desktop(mobile, work):
     from header_button import adapted_source
     from startup_backport import apply, stage_controller
@@ -95,6 +147,8 @@ def stage_desktop(mobile, work):
         (work/name).write_text((mobile/name).read_text(encoding='utf-8'), encoding='utf-8', newline='\n')
     add_player_support(work)
     skip_destroyed_badges(work)
+    back_closes_menu(work)
+    use_key_in_field(work)
     camera = work/'free_cam.c'
     camera.write_text('#define REINCOMP_CAMERA_VM 1\n' + camera.read_text(encoding='utf-8'), encoding='utf-8', newline='\n')
     # On desktop the managed boundary runs the original Update first. The

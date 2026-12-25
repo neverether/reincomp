@@ -716,7 +716,14 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 	defer gameLog.Close()
 	// How the latest start draws, for a change made while it runs and for a crash.
 	var started displaySettings
+	// What Display asked for at the latest start (a crash at start can make the
+	// game draw on the CPU all the same), and its file then and one start before.
+	var asked displaySettings
+	var startConf, previousConf []byte
 	startDisplay := func() (displaySettings, error) {
+		asked, _ = savedDisplay(settings, fps, render, false)
+		conf, _ := os.ReadFile(filepath.Join(settings, "pods", "display.conf"))
+		previousConf, startConf = startConf, conf
 		crashes, software := 0, false
 		if host == "" { // the renderer on a Bunker server host is the server's to choose
 			crashes, software = startRenderer(data)
@@ -800,6 +807,10 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 			}
 		}
 		cmd.Env = append(cmd.Environ(), "REINCOMP_BUNKER_PORT_OFFSET="+portOffset)
+		if session != nil && session.resuming {
+			// A restart for a saved renderer or graphics card: go past the title screen without a tap.
+			cmd.Env = append(cmd.Env, "REINCOMP_RESUME=1")
+		}
 		var plugins, bundles string
 		if desktop && host == "" {
 			plugins, bundles = playerMods(data, gameLog)
@@ -836,9 +847,36 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 			}
 			if l.linux {
 				// The game library reads the file again when it changes.
-				return writeLinuxDisplay(data, display)
+				err = writeLinuxDisplay(data, display)
+			} else if err = applyPlayerDisplay(pid, display, resize); errors.Is(err, errUpscalingWaits) {
+				err = restartNote(started, display)
 			}
-			return applyPlayerDisplay(pid, display, resize)
+			if host == "" { // the renderer on a Bunker server host is the server's to choose
+				if now, e := savedDisplay(settings, fps, render, false); e == nil {
+					if again := restartFor(asked, now); again != nil && (err == nil || errors.As(err, new(displayNote))) {
+						return again
+					}
+				}
+			}
+			return err
+		}
+		session.restartFailed = func() bool {
+			if previousConf == nil {
+				return false
+			}
+			// Only the two settings a restart is for; the rest of the save stays.
+			before := map[string]string{}
+			for _, line := range strings.Split(strings.ReplaceAll(string(previousConf), "\r\n", "\n"), "\n") {
+				if key, value, ok := strings.Cut(line, "="); ok {
+					before[strings.TrimSpace(key)] = strings.TrimSpace(value)
+				}
+			}
+			for _, key := range []string{"renderer", "gpu"} {
+				if err := chooseDisplay(settings, key, before[key], ""); err != nil {
+					return false
+				}
+			}
+			return true
 		}
 		e = session.play(makePlayer, menu)
 		if errors.Is(e, errReturnToLauncher) {

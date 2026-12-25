@@ -16,6 +16,7 @@
 #include "signal_delivery.h"
 #include "liveness.h"
 #include "../../host/desktop_pacing.h"
+#include "frame_rate.h"
 #include "../../host/load_gc.h"
 #include "asset_bundles.h"
 #include "component_list.h"
@@ -72,6 +73,7 @@ static std::atomic<uint64_t> mainThread{};
 static struct { operator uint64_t() const { return mainThread.load(std::memory_order_relaxed); } } owner;
 static uint64_t GetCurrentThreadId() { return uint64_t(gettid()); }
 #include "../native_player/ui-vertex.h"
+#include "../native_player/shadow-margin.h"
 }
 std::function<void(State &)> bindUnityMethod(const char *, void *, unsigned assetPort,const std::filesystem::path &);
 void installLinuxOctoDownloads(const unsigned &portOffset);
@@ -381,6 +383,8 @@ public:
         unity_object::install();
         recomp::AddGuestDirectEntry(battle_data::findData,battle_data::find);
         recomp::AddGuestDirectEntry(text_layout::saveWrap,text_layout::save);
+        bunker::windows::frame_rate::AddPaceOverrides();  // story text and followers above the game's rate
+        shadow_margin::install([]() -> const scene_shadows::ShaderState * { return &scene_shadows::shader; });
         recomp::AddGuestDirectEntry(reflection_lookup::fromHandle,reflection_lookup::handle);
         recomp::AddGuestDirectEntry(startup_block::entry,startup_block::run);
         recomp::AddGuestDirectEntry(GAME_PC(825b0544),linux_gc::spill);
@@ -597,8 +601,8 @@ public:
             auto owner=pthread_self();
             if (pthread_equal(owner,subclassOwner.load())) subclassOwner.store(pthread_t{});
         }
-        if (pc==il2cpp_shutdown && hdr::requested) hdr::shutdown();
-        if (pc==il2cpp_runtime_invoke && args[0] && !args[1] && hdr::requested &&
+        if (pc==il2cpp_shutdown && hdr::available) hdr::shutdown();
+        if (pc==il2cpp_runtime_invoke && args[0] && !args[1] && hdr::available &&
             reinterpret_cast<void *>(args[0])==hdr::pipeline.load()) {
             auto result=run(pc,args);
             if (!args[3] || !*reinterpret_cast<void **>(args[3])) hdr::afterCamera(hdr::issue,hdr::menu);

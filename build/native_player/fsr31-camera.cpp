@@ -1,5 +1,6 @@
 #include "fsr31.h"
 #include "fsr31-pass.h"
+#include "fsr31-live.h"
 #include <algorithm>
 #include <atomic>
 #include <cctype>
@@ -264,19 +265,45 @@ float halton(unsigned index,unsigned base) {
 // and its final pass draws the larger picture into the window, so each window
 // pixel is the average of several drawn ones: the game has no anti-aliasing
 // of its own, and this smooths its stair-stepped edges.
-int supersample() {
-#ifndef _WIN32
-    return 0; // Linux handles live supersampling separately when the plugin is off.
+// Display's settings: the start's, then each save's (FsrConfigure). They are
+// taken between two cameras (takeSettings), so one camera is never drawn
+// half with the old ones.
+live::Wanted wanted{live::started(std::getenv("REINCOMP_UPSCALER"),std::getenv("REINCOMP_FSR_QUALITY"),
+                                  std::getenv("REINCOMP_FSR_SHARPNESS"),
+#ifdef _WIN32
+                                  std::getenv("REINCOMP_SUPERSAMPLE")
 #else
-    static const int percent=[]{
-        const char *value=std::getenv("REINCOMP_SUPERSAMPLE");
-        const int n=value ? std::atoi(value) : 0;
-        return n==150 || n==200 ? n : 0;
-    }();
-    return percent;
+                                  nullptr // Linux handles live supersampling separately when the plugin is off.
 #endif
-}
+                                  )};
+live::Config chosen=wanted.config();
+uint32_t chosenCount=wanted.count();
+uint32_t attempt=1;        // goes up when another kind of picture is chosen
+bool releasePending=false; // the upscaler's pass is no longer used: free it after the next submit
+bool retired=false;        // a failed pass was freed
+int supersample() { return chosen.supersample; }
 bool supersampleBroken=false;
+void takeSettings() {
+    if(wanted.count()==chosenCount)return;
+    chosenCount=wanted.count();
+    const auto next=wanted.config();
+    const bool rebuild=chosen.rebuilds(next);
+    chosen=next;
+    quality=chosen.quality;sharpness=chosen.sharpness;
+    static const char *const names[]={"off","FSR 3.1","FSR 4","DLSS"};
+    status("Display saved: upscaler %s, quality %u, sharpness %u, supersampling %d%%",
+           names[chosen.mode],quality,sharpness,chosen.supersample);
+    if(!rebuild)return; // a new quality changes the render size, which makes the pass anew by itself
+    // Another kind of picture starts clean: an earlier failure is forgotten and
+    // the staging textures and the direct output go, with a new generation.
+    ++attempt;
+    failed.store(false,std::memory_order_release);
+    supersampleBroken=false;retired=false;
+    running("");
+    prepareTargets(SceneFrame{},true);
+    // Between two upscalers the render thread replaces the pass itself (renderEvent).
+    releasePending=chosen.mode==live::None || chosen.supersample;
+}
 void restore() {
     restoreRect();
     if(jittered){
@@ -300,7 +327,9 @@ void restore() {
 }
 void prepare(Object cam) {
     restore();
+    takeSettings();
     if(failed.load(std::memory_order_relaxed) || !cam)return;
+    if(chosen.mode==live::None && !supersample())return; // the game's own picture
     static const auto activeScene=icall<void(*)(int*)>("UnityEngine.SceneManagement.SceneManager::GetActiveScene_Injected");
     static const auto sceneName=icall<Object(*)(int)>("UnityEngine.SceneManagement.Scene::GetNameInternal");
     activeScene(&frame.scene);
@@ -331,8 +360,7 @@ void prepare(Object cam) {
         if(!scale || !depth || offset(scale)!=0x48 || offset(depth)!=0x38)
             throw std::runtime_error("the active pipeline does not expose LWRP scene resolution and depth");
         verified=type;
-        quality=setting("REINCOMP_FSR_QUALITY",1,4);
-        sharpness=setting("REINCOMP_FSR_SHARPNESS",20,100);
+        quality=chosen.quality;sharpness=chosen.sharpness;
         status("LWRP camera selected, quality=%u sharpness=%u",quality,sharpness);
     }
     static const auto w=icall<int(*)(Object)>("UnityEngine.Camera::get_pixelWidth");
@@ -372,6 +400,7 @@ void prepare(Object cam) {
     }
     camera=cam;menuCamera=menu;
     frame.index=count(); frame.width=width; frame.height=height; frame.camera=reinterpret_cast<uintptr_t>(cam);
+    frame.choice=chosen.mode; frame.attempt=attempt;
     // UI shares the scene target here. Reducing it would reduce text and
     // banner resolution as well, so use the upscaler's native AA mode.
     Upscaler::renderSize(menu?0:quality,width,height,frame.renderWidth,frame.renderHeight);
@@ -608,6 +637,10 @@ FSR_EXPORT int FsrStats(int *size,char *name,int length) {
     std::snprintf(name,size_t(length),"%s",supersample()?"":runningName.c_str());
     return 1;
 }
+// A save of the Display page while the game runs (the Windows player's window
+// message, player-window.h; the Linux player's display state file). Returns 1
+// when the settings were understood.
+FSR_EXPORT int FsrConfigure(uint64_t settings) { return wanted.set(settings) ? 1 : 0; }
 FSR_EXPORT void FsrExecute(Object cmd) {
     if(cmd && menuCamera && uiCommands<2 && !failed.load(std::memory_order_relaxed)){
         try {menuCommand(cmd);} catch(const std::exception& error){disable(error.what());}
@@ -615,7 +648,14 @@ FSR_EXPORT void FsrExecute(Object cmd) {
     // A submit also closes the camera scope when a renderer skips its final blit.
     if(supersample())supersampleExecuted(cmd);
     if(camera && (!cmd || cmd==command))restore();
-    static bool retired=false;
+    if(!cmd && releasePending){
+        // Display switched the upscaler off: no later frame uses its pass.
+        releasePending=false;
+        try {
+            static const auto issue=icall<void(*)(decltype(&releasePass),int)>("UnityEngine.GL::GLIssuePluginEvent");
+            issue(releasePass,0);
+        }catch(const std::exception& error){status("Could not release the upscaler: %s",error.what());}
+    }
     if(!cmd && failed.load(std::memory_order_acquire) && !retired){
         // The last submitted buffer may contain draws using the shared image.
         // Retire it on the render thread after those draws, including fallback.
@@ -638,9 +678,10 @@ extern "C" __attribute__((visibility("default"))) const LinuxUpscaler *BindLinux
         [](void *cmd,int id,const void *target)->const void * { return FsrSetTexture(cmd,id,static_cast<const Target *>(target)); },
         [](void *cmd,const void *target)->const void * { return FsrBlitSource(cmd,static_cast<const Target *>(target)); },
         [](void *cmd,void *block) { FsrFinalViewport(cmd); return FsrDrawProperties(cmd,block); },
-        FsrExecute, FsrStats
+        FsrExecute, FsrStats,
+        [](unsigned long long settings) { return FsrConfigure(settings); }
     };
-    status("Linux upscaler loaded: %s",requestedChoice()==Choice::Dlss ? "DLSS" : "FSR 3.1");
+    status("Linux upscaler loaded");
     return &api;
 }
 }

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -39,8 +40,9 @@ func TestPreviousWindowSize(t *testing.T) {
 func TestBunkerDisplay(t *testing.T) {
 	mode := func() (int, int, int) { return 3840, 2160, 120 }
 	for _, tc := range []struct{ conf, fps, size, wantFPS, wantSize, skip string }{
-		{"", "", "", "144", "1600x900", ""},
-		{"", "165", "", "165", "1600x900", ""},
+		{"", "", "", "144", "1920x1080", ""},
+		{"", "165", "", "165", "1920x1080", ""},
+		{"resolution=default", "", "", "144", "1920x1080", ""},
 		{"fps=max\r\nresolution=native\r\ntextures=half", "", "", "120", "3840x2160", "1"},
 		{"fps=60\nresolution=540\ntextures=quarter", "", "", "60", "960x540", "2"},
 		{"fps=60\nresolution=540", "game", "2560x1440", "game", "2560x1440", ""},
@@ -48,12 +50,72 @@ func TestBunkerDisplay(t *testing.T) {
 		{"resolution=900", "", "", "144", "1600x900", ""},
 		{"fps=165\nresolution=2160", "", "", "165", "3840x2160", ""},
 		{"fps=1000\nresolution=1080", "", "", "1000", "1920x1080", ""},
-		{"fps=bad\nresolution=bad\ntextures=bad", "", "", "144", "1600x900", ""},
+		{"fps=bad\nresolution=bad\ntextures=bad", "", "", "144", "1920x1080", ""},
 	} {
 		d := desktopDisplay(tc.conf+"\nshadows=off\nbloom=off\nidle=on", tc.fps, tc.size, mode)
-		if d.fps != tc.wantFPS || d.size != tc.wantSize || d.textureSkip != tc.skip || d.effectsOff != 5 || !d.idle {
+		if d.fps != tc.wantFPS || d.size != tc.wantSize || d.textureSkip != tc.skip || d.effectsOff != 5 || !d.idle || d.vsync {
 			t.Errorf("settings %q, flags %q %q: got %+v", tc.conf, tc.fps, tc.size, d)
 		}
+	}
+	// 1080p is the default on a larger screen, the whole screen on a smaller one, and 1920x1080 when the screen is unknown.
+	if d := desktopDisplay("", "", "", func() (int, int, int) { return 1366, 768, 60 }); d.size != "1366x768" {
+		t.Errorf("default on a 1366x768 screen: %s", d.size)
+	}
+	if d := desktopDisplay("", "", "", func() (int, int, int) { return 0, 0, 0 }); d.size != "1920x1080" {
+		t.Errorf("default on an unknown screen: %s", d.size)
+	}
+	// What the running player is sent on a save (live-display.h).
+	live := desktopDisplay("fps=144\nvsync=on\nidle=on\nshadows=off\nbloom=off\ntextures=quarter", "", "", mode)
+	if word := live.liveMessage(); word != 144|5<<10|1<<13|1<<14|3<<16 {
+		t.Errorf("live message %#x", word)
+	}
+	if word := desktopDisplay("fps=1000\nhdr=on\nrenderer=gpu", "", "", mode).liveMessage(); word != 1000|1<<15|1<<16 {
+		t.Errorf("live message with HDR %#x", word)
+	}
+	if word := desktopDisplay("", "game", "", mode).liveMessage(); word != 1<<16 {
+		t.Errorf("live message at the game's own rate %#x", word)
+	}
+	// A renderer or graphics card saved while the game runs needs the game restarted; nothing else does.
+	gpu := desktopDisplay("renderer=gpu", "", "", mode)
+	for conf, want := range map[string]string{
+		"renderer=gpu": "", "renderer=gpu\nhdr=on\nupscale=dlss\nfps=30": "",
+		"renderer=software":           "The renderer changes when the game restarts.",
+		"renderer=gpu\ngpu=10de:2684": "The graphics card changes when the game restarts.",
+	} {
+		got := ""
+		if err := restartFor(gpu, desktopDisplay(conf, "", "", mode)); err != nil {
+			got = err.Error()
+		}
+		if got != want {
+			t.Errorf("%q: %q, not %q", conf, got, want)
+		}
+	}
+	// The upscaling settings for the running player (fsr31-live.h).
+	for conf, want := range map[string]uintptr{
+		"": 1<<2 | 20<<5, "upscale=fsr31\nfsr_quality=3\nfsr_sharpness=45": 1 | 3<<2 | 45<<5,
+		"upscale=fsr4\nfsr_quality=0\nfsr_sharpness=0": 2, "upscale=dlss": 3 | 1<<2 | 20<<5,
+		"supersample=150": 1<<2 | 20<<5 | 1<<12, "supersample=200": 1<<2 | 20<<5 | 2<<12,
+	} {
+		if word := desktopDisplay(conf, "", "", mode).upscaleMessage(); word != want {
+			t.Errorf("%q: upscale message %#x, not %#x", conf, word, want)
+		}
+	}
+	// A player without the upscaler plugin takes upscaling only at its next start; everything else is taken at once.
+	plain, hdr := desktopDisplay("renderer=gpu", "", "", mode), desktopDisplay("hdr=on\nrenderer=gpu", "", "", mode)
+	if restartNote(plain, plain) != nil || restartNote(hdr, plain) != nil || restartNote(plain, hdr) != nil || restartNote(plain, live) != nil ||
+		restartNote(plain, desktopDisplay("fsr_quality=4\nfsr_sharpness=90", "", "", mode)) != nil {
+		t.Error("a save that the running game takes has no note")
+	}
+	for _, conf := range []string{"upscale=dlss", "supersample=150"} {
+		if err := restartNote(plain, desktopDisplay(conf, "", "", mode)); err == nil || err.Error() != "Upscaling changes the next time the game starts." {
+			t.Errorf("%q without the plugin: %v", conf, err)
+		}
+	}
+	if restartNote(desktopDisplay("upscale=dlss", "", "", mode), desktopDisplay("upscale=dlss\nfsr_quality=3", "", "", mode)) == nil {
+		t.Error("another quality without the plugin has a note")
+	}
+	if !desktopDisplay("vsync=on", "", "", mode).vsync || desktopDisplay("vsync=off", "", "", mode).vsync {
+		t.Error("vsync is on only when the file says so")
 	}
 }
 
@@ -107,7 +169,7 @@ func TestDesktopUpscalers(t *testing.T) {
 	t.Setenv("REINCOMP_UPSCALER", "")
 	mode := func() (int, int, int) { return 1920, 1080, 60 }
 	for _, tc := range []struct{ value, want string }{
-		{"off", ""}, {"", ""}, {"fsr31", "fsr31"}, {"fsr4", "fsr4"}, {"dlss", "dlss"}, {"xess", ""},
+		{"off", "off"}, {"", "off"}, {"fsr31", "fsr31"}, {"fsr4", "fsr4"}, {"dlss", "dlss"}, {"xess", "off"},
 	} {
 		display := desktopDisplay("upscale="+tc.value+"\nfsr_quality=3", "", "", mode)
 		cmd, err := desktopCommand("player.exe", ".", ".", display, "1200x700")
@@ -115,9 +177,9 @@ func TestDesktopUpscalers(t *testing.T) {
 			t.Fatal(err)
 		}
 		env := strings.Join(cmd.Env, "\n")
+		// The plugin is loaded at every start on a graphics card: a save can turn upscaling on later.
 		loaded := strings.Contains(env, "REINCOMP_FSR31=1")
-		if loaded != (tc.want != "") || (tc.want != "" && !strings.Contains(env, "REINCOMP_UPSCALER="+tc.want+"\n")) ||
-			(tc.want != "" && !strings.Contains(env, "REINCOMP_FSR_QUALITY=3")) {
+		if !loaded || !strings.Contains(env, "REINCOMP_UPSCALER="+tc.want+"\n") || !strings.Contains(env, "REINCOMP_FSR_QUALITY=3") {
 			t.Errorf("upscale=%q gave plugin %v and environment %q", tc.value, loaded, env)
 		}
 	}
@@ -165,8 +227,8 @@ func TestDesktopSupersampling(t *testing.T) {
 		if tc.want == "" && strings.Contains(env, "\nREINCOMP_SUPERSAMPLE=1") || tc.want == "" && strings.Contains(env, "\nREINCOMP_SUPERSAMPLE=2") {
 			t.Errorf("%q: supersampling set in %q", tc.conf, env)
 		}
-		if tc.want != "" && (!strings.Contains(env, "\nREINCOMP_FSR31=1\n") || strings.Contains(env, "\nREINCOMP_UPSCALER=")) {
-			t.Errorf("%q: the plugin must load with no upscaler named: %q", tc.conf, env)
+		if tc.want != "" && (!strings.Contains(env, "\nREINCOMP_FSR31=1\n") || !strings.Contains(env, "\nREINCOMP_UPSCALER=off\n")) {
+			t.Errorf("%q: the plugin must load with the upscaler off: %q", tc.conf, env)
 		}
 	}
 }
@@ -219,6 +281,33 @@ func TestDesktopHDR(t *testing.T) {
 		}
 		if actual != tc.want || (tc.want != "" && display.upscaler != "dlss") {
 			t.Errorf("%q gave HDR %q, upscaler %q", tc.conf, actual, display.upscaler)
+		}
+	}
+}
+
+func TestRegistrySettingsMoveOnce(t *testing.T) {
+	imports := func(data string) bool {
+		cmd, err := desktopCommand("player.exe", ".", data, displaySettings{size: "1280x720", fps: "60"}, "1280x720")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slices.Contains(cmd.Env, "REINCOMP_PREFS_IMPORT=1")
+	}
+	fresh := t.TempDir()
+	if imports(fresh) {
+		t.Fatal("A new installation took the registry's settings")
+	}
+	for _, played := range []string{"player.log", "previous/player.log", "window-size"} {
+		data := t.TempDir()
+		write(t, filepath.Join(data, played), "x", 0o644)
+		if !imports(data) {
+			t.Fatalf("An installation with %s left its settings in the registry", played)
+		}
+		if err := os.Mkdir(filepath.Join(data, "prefs"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if imports(data) {
+			t.Fatalf("An installation with %s and its own settings took the registry's again", played)
 		}
 	}
 }

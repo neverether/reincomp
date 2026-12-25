@@ -8,6 +8,8 @@
 #include <d3d11.h>
 #include <dxgi1_6.h>
 #include <dcomp.h>
+#include "present-sync.h"
+#include "live-display.h"
 #include <wrl/client.h>
 #include <GL/gl.h>
 #include <GL/glext.h>
@@ -69,10 +71,22 @@ struct Screen {
     ComPtr<IDXGIAdapter1> adapter;
     HMONITOR monitor{};
     float peak{};
+    bool tearing{};  // Windows can show frames in a window without waiting for the screen
+    int refresh{};   // the screen's refresh rate, 0 if unknown
 
     bool find(HMONITOR current) {
         monitor = current;
         check(CreateDXGIFactory1(IID_PPV_ARGS(&factory)), "DXGI factory");
+        ComPtr<IDXGIFactory5> newer;
+        BOOL allowed = FALSE;
+        MONITORINFOEXW info{};
+        info.cbSize = sizeof(info);
+        DEVMODEW mode{};
+        mode.dmSize = sizeof(mode);
+        refresh = GetMonitorInfoW(current, &info) && EnumDisplaySettingsW(info.szDevice, ENUM_CURRENT_SETTINGS, &mode)
+                      ? int(mode.dmDisplayFrequency) : 0;
+        tearing = SUCCEEDED(factory.As(&newer)) &&
+            SUCCEEDED(newer->CheckFeatureSupport(DXGI_FEATURE_PRESENT_ALLOW_TEARING, &allowed, sizeof(allowed))) && allowed;
         for (UINT i=0; factory->EnumAdapters1(i, &adapter) == S_OK; ++i) {
             ComPtr<IDXGIOutput> output;
             for (UINT j=0; adapter->EnumOutputs(j, &output) == S_OK; ++j) {
@@ -99,6 +113,8 @@ struct Output : Converter {
     ComPtr<IDXGISwapChain1> swap;
     ComPtr<ID3D11Texture2D> shared, back;
     HANDLE interop{}, object{};
+    bool tearing{};  // the swap chain can show frames unsynced (Screen::tearing)
+    int refresh{};
     void releaseImages() {
         if (object && current()) dx.unshare(interop,object);
         object=nullptr;
@@ -119,6 +135,8 @@ struct Output : Converter {
         configure(requested,screen.peak);
     }
     void start(HWND window, const Screen &screen, Levels requested) {
+        tearing = screen.tearing;
+        refresh = screen.refresh;
         setLevels(screen,requested);
         check(D3D11CreateDevice(screen.adapter.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
               nullptr, 0, D3D11_SDK_VERSION, &device, nullptr, &commands), "D3D11 device");
@@ -147,9 +165,10 @@ struct Output : Converter {
             desc.Scaling = DXGI_SCALING_STRETCH;
             desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
             desc.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
+            desc.Flags = tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0;
             check(screen.factory->CreateSwapChainForComposition(device.Get(), &desc, nullptr, &swap), "FP16 swap chain");
         } else {
-            check(swap->ResizeBuffers(0, w, h, format, 0), "resize HDR buffers");
+            check(swap->ResizeBuffers(0, w, h, format, tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0), "resize HDR buffers");
         }
         ComPtr<IDXGISwapChain3> color;
         check(swap.As(&color), "HDR swap chain");
@@ -180,15 +199,19 @@ struct Output : Converter {
         snapshot(inputs[1]);
         convert();
         commands->CopyResource(back.Get(), shared.Get());
-        check(swap->Present(0, 0), "HDR present");
+        // Display's frame limit and V-Sync as they are now: a save changes them while the game runs.
+        const auto live = live_display::current();
+        const bool unsynced = present_sync::unsynced(live.fps, refresh, tearing, live.vsync);
+        check(swap->Present(live.vsync ? 1 : 0, unsynced ? DXGI_PRESENT_ALLOW_TEARING : 0), "HDR present");
         if (!attached) {
             check(visual->SetContent(swap.Get()), "HDR content");
             check(target->SetRoot(visual.Get()), "attach HDR visual");
             check(compositor->Commit(), "commit HDR visual");
             attached = true;
             presenting = true;
-            log("HDR active: scRGB FP16 %dx%d, peak %d, paper white %d, UI %d nits, color %d%%",
-                width, height, levels.peak, levels.paper, levels.ui, levels.color);
+            log("HDR active: scRGB FP16 %dx%d, peak %d, paper white %d, UI %d nits, color %d%%%s",
+                width, height, levels.peak, levels.paper, levels.ui, levels.color,
+                live.vsync ? ", V-Sync on" : unsynced ? ", frames not held to the screen's refresh" : "");
             logColors();
         }
     }
@@ -238,8 +261,12 @@ void observeSwap() {
     throw std::runtime_error("Unity SwapBuffers unavailable");
 }
 
-std::atomic<bool> stopped{};
-std::atomic<bool> bypass{};
+std::atomic<bool> stopped{};  // the game is closing
+// The output could not be made or kept. Display's HDR switch, turned on again, tries once more.
+std::atomic<bool> failed{};
+// Unity's own picture is shown. A game that started without HDR starts so and
+// makes nothing of the output until Display's HDR switch is saved on.
+std::atomic<bool> bypass{std::getenv("REINCOMP_HDR") == nullptr};
 std::atomic<HWND> window{};
 std::mutex renderLock;
 Levels requested;
@@ -320,11 +347,11 @@ void render(Stage stage) {
 }
 void tryRender(Stage stage) {
     std::lock_guard<std::mutex> guard(renderLock);
-    if (stopped) return;
+    if (stopped || failed) return;
     try {
         render(stage);
     } catch (const std::exception &e) {
-        stopped = true;
+        failed = true;
         active.reset();
         vulkan.reset();
         log("SDR: %s", e.what());
@@ -332,12 +359,12 @@ void tryRender(Stage stage) {
 }
 
 BOOL WINAPI presentFrame(HDC dc) {
-    if (!stopped && WindowFromDC(dc) == window.load() && dc == wglGetCurrentDC())
+    if (!stopped && !failed && WindowFromDC(dc) == window.load() && dc == wglGetCurrentDC())
         tryRender(Stage::Present);
     return SwapBuffers(dc);
 }
 void WINAPI beforeOverlay(int menu) {
-    if (stopped) return;
+    if (stopped || failed) return;
     HWND hwnd = WindowFromDC(wglGetCurrentDC());
     if (!hwnd) return;
     if (!window) window = hwnd;
@@ -346,7 +373,7 @@ void WINAPI beforeOverlay(int menu) {
 void WINAPI afterPostProcess(int) {
     std::lock_guard<std::mutex> guard(renderLock);
     auto out=converter();
-    if (stopped || bypass || !out || out->lightDisabled ||
+    if (stopped || failed || bypass || !out || out->lightDisabled ||
         out->context != wglGetCurrentContext()) return;
     for (int i=0; i<16 && glGetError()!=GL_NO_ERROR; ++i) {}
     try {
@@ -377,18 +404,32 @@ void toggle() {
     // the visual and can expose Unity's original image on the next frame.
     bypass = !bypass.load();
 }
+void show(bool on) {
+    // Display's HDR switch, saved while the game runs: off shows Unity's own
+    // picture as F9 does; on makes the output if the game has none yet, and
+    // tries again after a failure (Windows HDR may have been turned on since).
+    if (on) {
+        std::lock_guard<std::mutex> guard(renderLock);
+        if (failed.exchange(false)) screen = {};
+    }
+    bypass = !on;
+}
 void postProcess(Record record, void *command) {
-    if (record && command && !stopped && !bypass) record(command,afterPostProcess,0);
+    if (record && command && !stopped && !failed && !bypass) record(command,afterPostProcess,0);
 }
 void afterCamera(Issue issue, bool menuScene) {
+    // Nothing while Unity's own picture is shown: a game without HDR pays one check per camera.
+    // (The swap hook of an output that exists still hides it, presentFrame.)
+    if (bypass || stopped || failed) return;
+    // The levels of the start. A game that started without HDR has the same ones as its scene color.
     static const bool enabled = [issue] {
-        if (!issue || !requested.read(std::getenv("REINCOMP_HDR"))) {
+        if (!issue || (!requested.read(std::getenv("REINCOMP_HDR")) && !requested.read(std::getenv("REINCOMP_SCENE_COLOR")))) {
             log("SDR: invalid HDR settings or missing render event");
             return false;
         }
         return true;
     }();
-    if (enabled && !stopped) issue(beforeOverlay, menuScene);
+    if (enabled) issue(beforeOverlay, menuScene);
 }
 void shutdown() {
     std::lock_guard<std::mutex> guard(renderLock);

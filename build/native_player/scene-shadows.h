@@ -35,6 +35,23 @@ template<class Char> bool isWorld(const Char *name, int length) {
 // boundary. A zero word bypasses the adjustment, including at game defaults.
 struct ShaderState {
     std::atomic<uint64_t> cast{}, darks{}, hueSatCon{}, filter{};
+    // The scene's own shadow map size and the larger one in its place, or zero.
+    std::atomic<uint64_t> enlarged{};
+
+    void enlarge(int original, int applied) {
+        enlarged.store(applied>original && original>0 ? uint64_t(uint32_t(original))<<32 | uint32_t(applied) : 0,
+                       std::memory_order_relaxed);
+    }
+    // The game sets the margin that keeps a lit surface from shading itself
+    // in texels of the shadow map, so on a larger map it shrinks, down to a
+    // quarter, and lit surfaces flicker as they move. Give the size to count
+    // the margin with: the one the scene was made for. tile is one cascade
+    // of a map that is map texels wide.
+    float marginTile(float tile, int map) const {
+        const auto sizes=enlarged.load(std::memory_order_relaxed);
+        const int original=int(sizes>>32), applied=int(uint32_t(sizes));
+        return sizes && map==applied && tile>0 ? tile*float(original)/float(applied) : tile;
+    }
 
     void configure(int shadowData, int inverseGamma, int hsv, int colorFilter, Settings s) {
         auto pack=[](int id,int value,int neutral) -> uint64_t {

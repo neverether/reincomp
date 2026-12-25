@@ -1,5 +1,8 @@
 // The pass plugin is optional. Binding happens once while Unity registers its
-// internal calls, so the normal renderer pays no per-frame integration cost.
+// internal calls. The launcher asks for it at every start on a graphics card,
+// so that a save of the Display page can turn upscaling or supersampling on in
+// a game that started without (FsrConfigure): while both are off each hook
+// only finds that no camera is being upscaled.
 namespace fsr_engine {
 using BeforeCull = void(*)(P);
 using SetTexture = P(*)(P,int,P);

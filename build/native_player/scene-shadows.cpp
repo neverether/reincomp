@@ -74,6 +74,7 @@ struct Atlas {
         int target=std::max(original,requested);
         if (target!=current) il2cpp_field_set_value(data,resolution,&target);
         applied=target!=original?target:0;
+        shader.enlarge(original,applied);
     }
 };
 }

@@ -80,7 +80,8 @@ def stand_in_display(folder):
 
 @unittest.skipIf(FastAPI is None, "needs fastapi, jinja2 and python-multipart")
 class RendererPage(unittest.TestCase):
-    def page(self, conf=None, software=True, upscalers=True, nvidia=True, dlss=True, corners=None, cards=None, crashes=None, shaders=True):
+    def page(self, conf=None, software=True, upscalers=True, nvidia=True, dlss=True, corners=None, cards=None, crashes=None, shaders=True,
+             control=None):
         """CARDS are this computer's, by default one; [] when they cannot be listed and NVIDIA is all there is.
         CRASHES is the launcher's count of crashes while starting."""
         tmp = tempfile.TemporaryDirectory()
@@ -109,7 +110,7 @@ class RendererPage(unittest.TestCase):
                 mock.patch.object(desktop_display, "offer_software", lambda *_: software), \
                 mock.patch.object(desktop_display, "graphics_cards", lambda: [NVIDIA if nvidia else RADEON] if cards is None else cards), \
                 mock.patch.object(desktop_display, "gpu_ids", lambda: ["VEN_10DE" if nvidia else "VEN_1002"]):
-            desktop_display.install(None, "")
+            desktop_display.install(control, "")
         app = FastAPI()
         app.include_router(display.router)
         self.conf, self.log, self.crashes = folder/"pods/display.conf", folder/"player.log", folder/"start-crashes"
@@ -202,7 +203,7 @@ class RendererPage(unittest.TestCase):
                 self.assertIn(f'<option value="{choice}" selected>', response.text)
                 self.assertIn("fsr_quality=0\nfsr_sharpness=37\n", self.conf.read_text())
                 self.assertNotIn('value="fsr4"', response.text)
-                self.assertIn("restart the game", response.text)
+                self.assertNotIn("Restart the game to apply", response.text)  # the running game takes it
             for options in ({"nvidia": False}, {"dlss": False}):
                 html = self.page(**options).get("/display").text
                 self.assertIn('value="fsr31"', html)
@@ -218,7 +219,7 @@ class RendererPage(unittest.TestCase):
         self.assertIn('<option value="1002:164e">AMD Radeon(TM) Graphics</option>', html)
         self.assertIn('<option value="10de:2684" data-dlss>NVIDIA GeForce RTX 4090</option>', html)
         self.assertNotIn("last ran on", html)
-        self.assertIn("HDR, the renderer and the graphics card change the next time the game starts.", html)
+        self.assertIn("The renderer and the graphics card need the game restarted, which this page then offers to do.", html)
         response = client.post("/display", data=self.form(upscale="fsr31", gpu="1002:164e"), follow_redirects=False)
         self.assertIn("graphics card changes the next time the game starts", unquote(response.headers["location"]))
         self.assertIn("gpu=1002:164e\n", self.conf.read_text())
@@ -239,7 +240,7 @@ class RendererPage(unittest.TestCase):
         client = self.page("gpu=1002:164e\n")
         html = client.get("/display").text
         self.assertNotIn('id="gpu"', html)
-        self.assertIn("HDR and the renderer change the next time the game starts.", html)
+        self.assertIn("The renderer needs the game restarted, which this page then offers to do.", html)
         client.post("/display", data=self.form())
         self.assertNotIn("gpu=", self.conf.read_text())
 
@@ -535,6 +536,73 @@ class RendererPage(unittest.TestCase):
         client = self.page("supersample=150\n")
         client.post("/display", data=self.form(), follow_redirects=False)
         self.assertIn("supersample=150\n", self.conf.read_text())
+
+    def test_vsync_is_off_until_chosen_and_is_saved_and_read_back(self):
+        client = self.page("renderer=gpu\n")
+        html = client.get("/display").text
+        self.assertIn('<select id="vsync" name="vsync">', html)
+        self.assertIn('<option value="off" selected>Off</option>', html.split('id="vsync"', 1)[1].split("</select>", 1)[0])
+        client.post("/display", data=self.form(vsync="on"), follow_redirects=False)
+        self.assertIn("vsync=on\n", self.conf.read_text())
+        self.assertIn('<option value="on" selected>On</option>', client.get("/display").text)
+        client.post("/display", data=self.form(), follow_redirects=False)  # a form without it keeps it
+        self.assertIn("vsync=on\n", self.conf.read_text())
+        client.post("/display", data=self.form(vsync="off"), follow_redirects=False)
+        self.assertNotIn("vsync", self.conf.read_text())
+        response = client.post("/display", data=self.form(vsync="half"), follow_redirects=False)
+        self.assertIn("error=Choose a valid V-Sync setting.", unquote(response.headers["location"]))
+
+    def test_a_save_reaches_the_running_game_and_shows_what_waits_for_a_restart(self):
+        client = self.page("renderer=gpu\n", control="http://launcher")
+        for answer, shown in ((b"", None), (b"HDR changes the next time the game starts.\n",
+                                            "Saved. HDR changes the next time the game starts.")):
+            reply = mock.MagicMock()
+            reply.__enter__.return_value.read.return_value = answer
+            with mock.patch.object(desktop_display, "urlopen", return_value=reply) as sent:
+                response = client.post("/display", data=self.form(vsync="on", resolution="1080"), follow_redirects=False)
+            self.assertEqual(sent.call_args.args[0].full_url, "http://launcher/display?resize=0")
+            location = unquote(response.headers["location"]).replace("+", " ")
+            self.assertNotIn("error=", location)
+            if shown:
+                self.assertIn("message=" + shown, location)
+            else:
+                self.assertNotIn("next time", location)
+
+    def test_a_saved_renderer_offers_to_restart_the_running_game(self):
+        client = self.page("renderer=gpu\n", control="http://launcher")
+        self.assertNotIn('id="restart-game"', client.get("/display").text)
+        reply = mock.MagicMock()
+        answer = reply.__enter__.return_value
+        answer.read.return_value = b"The renderer changes when the game restarts."
+        answer.headers.get.side_effect = lambda name: "1" if name == "X-Bunker-Restart" else None
+        with mock.patch.object(desktop_display, "urlopen", return_value=reply):
+            response = client.post("/display", data=self.form(renderer="software", resolution="1080"), follow_redirects=False)
+        self.assertIn("message=Saved. The renderer changes when the game restarts.",
+                      unquote(response.headers["location"]).replace("+", " "))
+        html = client.get("/display").text
+        self.assertIn('<form action="/display/restart" method="post" class="panel" id="restart-game">', html)
+        self.assertIn("The renderer changes when the game restarts. The game closes and opens again", html)
+        with mock.patch.object(desktop_display, "urlopen", return_value=mock.MagicMock()) as sent:
+            response = client.post("/display/restart", follow_redirects=False)
+        self.assertEqual(sent.call_args.args[0].full_url, "http://launcher/restart")
+        self.assertIn("message=The game is restarting.", unquote(response.headers["location"]).replace("+", " "))
+        self.assertNotIn('id="restart-game"', client.get("/display").text)
+
+    def test_no_restart_is_offered_without_a_running_game(self):
+        client = self.page("renderer=gpu\n")
+        response = client.post("/display", data=self.form(renderer="software", resolution="1080"), follow_redirects=False)
+        self.assertIn("The renderer changes the next time the game starts.", unquote(response.headers["location"]).replace("+", " "))
+        self.assertNotIn('id="restart-game"', client.get("/display").text)
+        self.assertIn("error=The game is not running.",
+                      unquote(client.post("/display/restart", follow_redirects=False).headers["location"]).replace("+", " "))
+
+    def test_1080p_is_the_default_and_the_1600_by_900_window_is_gone(self):
+        for conf in ("renderer=gpu\n", "resolution=default\nrenderer=gpu\n"):
+            choices = self.page(conf).get("/display").text.split('id="resolution"', 1)[1].split("</select>", 1)[0]
+            self.assertNotIn("1600", choices)
+            self.assertNotIn('value="default"', choices)
+            self.assertIn('<option value="1080" selected>1080p</option>', choices)
+            self.assertIn('<option value="900">900p</option>', choices)
 
     def test_unknown_supersampling_is_refused(self):
         client = self.page("renderer=gpu\n")

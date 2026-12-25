@@ -36,7 +36,8 @@ func TestSoftwareRendererSettings(t *testing.T) {
 			t.Fatal(err)
 		}
 		env := strings.Join(cmd.Env, "\n") + "\n"
-		if strings.Contains(env, "GALLIUM_DRIVER=llvmpipe\n") != tc.software || strings.Contains(env, "REINCOMP_FSR31=1") != (tc.upscaler != "") {
+		if strings.Contains(env, "GALLIUM_DRIVER=llvmpipe\n") != tc.software || strings.Contains(env, "REINCOMP_FSR31=1") == tc.software ||
+			(!tc.software && !strings.Contains(env, "REINCOMP_UPSCALER="+map[string]string{"": "off"}[tc.upscaler]+tc.upscaler+"\n")) {
 			t.Errorf("%q: player environment %q", tc.conf, env)
 		}
 		if args := strings.Join(cmd.Args, " "); !strings.Contains(args, "-force-glcore45") {

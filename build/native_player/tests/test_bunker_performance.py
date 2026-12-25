@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import sys
 from tempfile import TemporaryDirectory
@@ -40,6 +41,17 @@ class DesktopAssets(unittest.TestCase):
             self.assertIn('DEFAULTS["native_movement"] = "on"', controller)
             labels = json.loads((root / "translations/bunker/en.json").read_bytes())
             self.assertIn("Enabled by default", labels["pods.controller.setting.native_movement_info"])
+
+    def test_launcher_pages_have_their_texts(self):
+        # A text Bunker no longer has would show as its name, as the save import question once did.
+        labels = json.loads((Path(CHECKOUT) / "translations/bunker/en.json").read_bytes())
+        missing = []
+        for page in sorted(native_release.NATIVE.glob("*.html")):
+            for name in sorted(set(re.findall(r"""\bt\(\s*['"]([a-z0-9_.]+)['"]""", page.read_text(encoding="utf-8")))):
+                # A name a page completes itself, as 'launcher.about.' + part, is the start of some text's.
+                if name not in labels and not any(label.startswith(name) for label in labels):
+                    missing.append(f"{page.name}: {name}")
+        self.assertEqual(missing, [])
 
     def test_windows_server_keeps_regional_details_and_consumable_names(self):
         server = Path(CHECKOUT) / "server"

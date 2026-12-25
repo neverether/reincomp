@@ -252,6 +252,7 @@ static void prepareBattleHeap() {
 #include "unity-object.h"
 #include "download-menu.h"
 #include "ui-vertex.h"
+#include "shadow-margin.h"
 extern "C" Memory *GAME_SUB(82b03d98)(State &,addr_t,Memory *);
 static Memory *setupEventTabContent(State &s,addr_t pc,Memory *memory) {
     // Only VerticalTab.Setup's per-row virtual call. Programmatic rebinds
@@ -377,6 +378,11 @@ extern "C" void __wrap__ZN6recomp21PublishGuestOverridesEv(){
         bunker_events::install();
         recomp::AddGuestDirectEntry(GAME_PC(853e2f88),native_gallery::requestPermission);
         recomp::AddGuestDirectEntry(ui_vertex::addVert,ui_vertex::append);
+        shadow_margin::install([]() -> const scene_shadows::ShaderState * {
+            auto find=reinterpret_cast<shadow_margin::Shadows>(
+                GetProcAddress(GetModuleHandleW(L"GameAssembly.dll"),"DesktopSceneShadows"));
+            return find?find():nullptr;
+        });
         recomp::AddGuestDirectEntry(ui_vertex::addQuad,ui_vertex::appendQuad);
         recomp::AddGuestDirectEntry(GAME_PC(83d95984),download_menu::createQueue);
         recomp::AddGuestDirectEntry(GAME_PC(84c2c130),download_menu::addNames);
@@ -845,6 +851,19 @@ extern "C" __declspec(dllexport) unsigned NativeActorConditions(){
 extern "C" __declspec(dllexport) bool NativeReducedGraphics(){
     return bunker::windows::frame_rate::ReducedGraphics();
 }
+// Display's "slower when idle" and frame limit, as the game started and as a
+// save of the Display page changes them (native-frame-log.h).
+static std::atomic<bool> &idlePacing(){
+    static std::atomic<bool> on{std::getenv("REINCOMP_BUNKER_IDLE")!=nullptr};
+    return on;
+}
+extern "C" __declspec(dllexport) void NativeSetIdlePacing(int on){idlePacing().store(on!=0,std::memory_order_relaxed);}
+extern "C" __declspec(dllexport) void NativeSetFrameRate(int fps){
+    namespace rate=bunker::windows::frame_rate;
+    if(fps<0 || fps>1000 || rate::Rate()==fps)return;
+    std::fprintf(stderr,"Frame rate: limit %d -> %d while playing\n",rate::Rate(),fps);
+    rate::Rate()=fps;
+}
 extern "C" __declspec(dllexport) int NativeRenderInterval(int target){
     namespace rate=bunker::windows::frame_rate;
     if(GetCurrentThreadId()==owner)field_load_queue::prepareTicks=0;
@@ -852,8 +871,11 @@ extern "C" __declspec(dllexport) int NativeRenderInterval(int target){
     battle_cleanup::prepareMetadata();
     if(!target)return 0; // The game's own frame rate still services menu completion.
     field_metadata::prepareNext();
-    static const bool bunkerPacing=std::getenv("REINCOMP_BUNKER_IDLE")!=nullptr;
-    rate::ApplyData(target,!bunkerPacing);
+    // The last limit and the value written for it, so that a changed limit replaces it.
+    static rate::RenderRate owned;
+    static int previous=0;
+    rate::ApplyData(target,!idlePacing().load(std::memory_order_relaxed),&owned,previous);
+    previous=target;
     int interval=0;
     if(auto statics=rate::Statics(rate::kOnDemandClassSlot))
         recomp::ReadGuestMemory(&interval,statics,sizeof(interval));

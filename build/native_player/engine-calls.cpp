@@ -362,6 +362,9 @@ static void setAssetUrl(State &s,void *fn){
 }
 }
 extern "C" __declspec(dllexport) void AfterRenderPipeline(){render_pacing::afterPipeline();}
+extern "C" __declspec(dllexport) void SetNativePresentRate(int rate){
+    render_pacing::rate.store(rate>120 && rate<=165?rate:0,std::memory_order_relaxed);
+}
 extern "C" __declspec(dllexport) void AdvanceDesktopInput(){desktop_input::advance();}
 extern "C" __declspec(dllexport) bool ConsumeDesktopSkip(){
     const bool pressed=desktop_input::skipRequested;
@@ -571,8 +574,9 @@ static Call bindEngineCall(const char *key,void *fn) {
             if(!std::strcmp(key,"UnityEngine.AssetBundle::LoadAsset_Internal"))return traceMenuAsset<true,false>;
             if(!std::strcmp(key,"UnityEngine.AssetBundle::LoadAssetAsync_Internal"))return traceMenuAsset<true,true>;
         }
-        if(render_pacing::rate || GetEnvironmentVariableW(L"REINCOMP_NATIVE_RENDER_TIMING",nullptr,0))
-            if(auto callback=render_timing::bind(key,fn))return callback;
+        // Always: the pacer needs these two engine calls whenever a save of the
+        // Display page brings the limit into its range. Keeping them costs nothing.
+        if(auto callback=render_timing::bind(key,fn))return callback;
         static const bool resetClientDays = std::filesystem::is_regular_file(client_days::marker());
         if(resetClientDays && std::string_view(key).find("UnityEngine.PlayerPrefs::")==0)
             return client_days::beforePreference;

@@ -240,7 +240,12 @@ struct BunkerView::Impl:std::enable_shared_from_this<Impl> {
     }
     if(!on){if(touching)ControllerInput(bunker::web_controller::Cancel,{});UpdateArea(nullptr);}
 #ifdef REINCOMP_BUNKER_MODULES
-    if(!on && !launcherHome.empty()){dashboardPath.clear();loaded=waiting=false;}
+    // The next opening starts at the launcher's page. Closed from that page, it stays as it is, whole
+    // and ready; closed from another, it is fetched again below, out of sight.
+    if(!on && !launcherHome.empty()){
+      const bool home=loaded&&dashboardPath.empty();
+      dashboardPath.clear();waiting=false;loaded=home;
+    }
 #endif
     visible=on;
     if(controller){
@@ -252,6 +257,11 @@ struct BunkerView::Impl:std::enable_shared_from_this<Impl> {
     if(on)Load();else if(!pageEvent){KillTimer(window,kTimer);SetFocus(window);}
     if(!pageEvent&&window)PostMessageW(window,WM_APP+0x36d,on?1:0,0);
     if(!pageEvent)std::fprintf(stderr,"Bunker view: %s\n",on?"shown":"hidden");
+#ifdef REINCOMP_BUNKER_MODULES
+    // Fetched at the opening, the page left behind showed first and then gave way to it.
+    if(!on && !loaded && !pageEvent && !closed && web && !launcherHome.empty())
+      loaded=SUCCEEDED(web->Navigate((launcherHome+L"?game").c_str()));
+#endif
   }
   void Toggle(){
     if(closed||reporting)return;

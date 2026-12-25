@@ -25,6 +25,17 @@ int main() {
     p={1920,1080,0,0,""};
     frame_picture::fill(p,[](int *size,char *name,int){ size[0]=3840;size[1]=2160;*name=0;return 1; });
     check("supersampling",p.width==3840 && p.screen_width==1920 && !*p.scaler);
+    frame_picture::markHdr(p);
+    check("supersampling in HDR",!std::strcmp(p.scaler,"Supersampled HDR"));
+    p={1920,1080,1920,1080,""};
+    frame_picture::markHdr(p);
+    check("native in HDR",!std::strcmp(p.scaler,"Native HDR"));
+    p={1280,720,1920,1080,"DLSS"};
+    frame_picture::markHdr(p);
+    check("an upscaler in HDR",!std::strcmp(p.scaler,"DLSS HDR"));
+    p={1280,720,1920,1080,""};
+    frame_picture::markHdr(p);
+    check("stretched in HDR",!std::strcmp(p.scaler,"Stretched HDR"));
     if (!failed) std::puts("PASS frame picture");
     return failed;
 }

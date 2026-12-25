@@ -18,6 +18,31 @@ def adapted_source(mobile, name, changes, prefix='', suffix=''):
     return prefix + source + suffix
 
 
+def filter_beside_rates(mobile, folder):
+    """The Filter button of the summon screen, as Bunker's Android app places it between Collection and
+    Rates: 84 by 28 with its middle 88 down and text of 16. The numbers this source has for a 16:9
+    screen (78 by 26, 85 down, 14.5) left it smaller and higher than the two beside it.
+
+    The header's source is compiled from folder and finds its includes there first: in_game_filter.h goes
+    there as it is, so that the filter_unity.h it includes is the changed one."""
+    source = (mobile/'filter_unity.h').read_text(encoding='utf-8')
+    changes = {
+        '    float y=h/2-(quests ? 31 : tablet ? 88.5f : 85)*unit;\n':
+            '    float y=h/2-(quests ? 31 : tablet ? 88.5f : 88)*unit;\n',
+        '    float width=quests ? 56 : tablet ? 84 : 78;\n': '    float width=quests ? 56 : 84;\n',
+        '    float height=quests || tablet ? 28 : 26;\n': '    float height=28;\n',
+        '    filter_caption(c,"Filter",0,width,quests ? 13 : tablet ? 15 : 14.5f,0,0);\n':
+            '    filter_caption(c,"Filter",0,width,quests ? 13 : 16,0,0);\n',
+    }
+    for old, new in changes.items():
+        if source.count(old) != 1:
+            raise ValueError('The pinned Bunker filter_unity.h changed where the Filter button is placed')
+        source = source.replace(old, new)
+    (folder/'filter_unity.h').write_text(source, encoding='utf-8', newline='\n')
+    (folder/'in_game_filter.h').write_text((mobile/'in_game_filter.h').read_text(encoding='utf-8'),
+                                           encoding='utf-8', newline='\n')
+
+
 def header_source(mobile):
     # Bunker 1.17.3 needs the matching call into the backported controller_actions.c.
     backport = 'bunker_startup_header(' not in (mobile/'controller_actions.h').read_text(encoding='utf-8')
@@ -85,3 +110,4 @@ def header_source(mobile):
 if __name__ == '__main__':
     mobile, target = map(Path, sys.argv[1:])
     target.write_text(header_source(mobile), encoding='utf-8')
+    filter_beside_rates(mobile, target.parent)

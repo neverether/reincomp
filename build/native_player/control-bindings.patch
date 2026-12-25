@@ -71,7 +71,7 @@ diff --git a/input_bindings.py b/input_bindings.py
 new file mode 100644
 --- /dev/null
 +++ b/input_bindings.py
-@@ -0,0 +1,111 @@
+@@ -0,0 +1,119 @@
 +"""Controller and keyboard layout for the local player and each remote platform.
 +
 +A slot is the default input handled by the player, independent of display names.
@@ -111,6 +111,10 @@ new file mode 100644
 +    for scope in SCREENS:
 +        items = []
 +        for action, pad, key in ACTIONS[scope]:
++            # On a computer the field's own key for what is in front of the girl is E. Enter, the
++            # key on the phones, still confirms there.
++            if platform in ("windows", "linux") and (scope, action) == ("field", "use"):
++                key = "E"
 +            items.append([action, pad, KEYS[key]+32])
 +        rows[scope] = items
 +        # The launcher, Back, movement D-pad, free-camera chord and system
@@ -166,6 +170,10 @@ new file mode 100644
 +            name, sep, value = line.partition("=")
 +            if sep and name.startswith("bind."):
 +                changes[name] = int(value)
++        # A key chosen for the field's Use while its place was Enter's.
++        use = layout(platform)["rows"]["field"][0][2]
++        if use != 45 and "bind.0.45" in changes:
++            changes.setdefault(f"bind.0.{use}", changes.pop("bind.0.45"))
 +        return validate(changes, platform)
 +    except (OSError, ValueError):
 +        return {}

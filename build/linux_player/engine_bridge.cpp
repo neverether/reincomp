@@ -50,7 +50,7 @@ Callback bindUnityMethod(const char *name, void *function, unsigned assetPort, c
     // Preserve the FP16 buffers before LWRP releases them at the end of
     // the same post-processing pass used on Windows.
     static thread_local P post{};
-    if (hdr::requested && !std::strcmp(name,"UnityEngine.Rendering.CommandBuffer::set_name")) {
+    if (hdr::available && !std::strcmp(name,"UnityEngine.Rendering.CommandBuffer::set_name")) {
         return [function](State &s) {
             auto cmd=reinterpret_cast<P>(s.gpr.x0.qword);
             auto text=reinterpret_cast<P>(s.gpr.x1.qword);
@@ -60,7 +60,7 @@ Callback bindUnityMethod(const char *name, void *function, unsigned assetPort, c
             reinterpret_cast<void(*)(P,P)>(function)(cmd,text);
         };
     }
-    if (hdr::requested && !std::strcmp(name,"UnityEngine.Rendering.ScriptableRenderContext::ExecuteCommandBuffer_Internal_Injected")) {
+    if (hdr::available && !std::strcmp(name,"UnityEngine.Rendering.ScriptableRenderContext::ExecuteCommandBuffer_Internal_Injected")) {
         return wrapLinuxDisplay(name, [function](State &s) {
             auto cmd=reinterpret_cast<P>(s.gpr.x1.qword);
             if (cmd && post==cmd) {

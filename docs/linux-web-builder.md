@@ -46,7 +46,7 @@ rate as on Windows. Unity's own `-screen-*` arguments after `--` replace them
 for that start.
 
 In a runtime with upscalers, open **Pod Programs → Display**, choose **GPU**
-and select **AMD FSR 3.1** or **NVIDIA DLSS**. Save and restart the game.
+and select **AMD FSR 3.1** or **NVIDIA DLSS**, then save.
 Use **Native AA** for full-resolution anti-aliasing (DLAA with DLSS) or
 **Quality** to render fewer pixels. An upscaler takes priority over
 supersampling. **Off** keeps the original renderer.

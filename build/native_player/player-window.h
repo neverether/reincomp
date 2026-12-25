@@ -8,6 +8,7 @@
 #include "game-pages.h"
 #include "window-size.h"
 #include "hdr-output.h"
+#include "live-display.h"
 #include "scene-shadows.h"
 #include "mouse-cursor.h"
 
@@ -60,6 +61,24 @@ static bool setMode(HWND window,Mode mode,LPARAM size=0){
 }
 
 static LRESULT CALLBACK events(HWND window,UINT message,WPARAM w,LPARAM l,UINT_PTR id,DWORD_PTR){
+    if (message==WM_APP+0x378) {
+        // The upscaler, its quality and sharpness, and supersampling (fsr31-live.h). The plugin
+        // takes them between two cameras. 0 without the plugin: they then wait for the next start.
+        using Configure=int(*)(uint64_t);
+        static const auto configure=[]{
+            const auto plugin=GetModuleHandleW(L"Fsr31.dll");
+            return plugin ? reinterpret_cast<Configure>(GetProcAddress(plugin,"FsrConfigure")) : nullptr;
+        }();
+        return configure && configure(w) ? 1 : 0;
+    }
+    if (message==WM_APP+0x377) {
+        // Frame limit, V-Sync, effects, idle pacing, textures and HDR on or off
+        // (live-display.h); the frame applies them. Matches displaySettings.liveMessage.
+        if (!live_display::change(w)) return 0;
+        // HDR saved on: its Vulkan output draws on a child of this window, made on this thread.
+        if (live_display::current().hdr) hdr::prepareSurface(window);
+        return 1;
+    }
     if (message==WM_APP+0x376) {
         // The frame rate overlay's corner (Bunker's frame_stats.h), 0 for off.
         if (w>4) return 0;
@@ -80,8 +99,7 @@ static LRESULT CALLBACK events(HWND window,UINT message,WPARAM w,LPARAM l,UINT_P
     }
     if(message==WM_APP+0x373 && w<=UINT32_MAX && GetEnvironmentVariableW(L"REINCOMP_HDR",nullptr,0))
         return hdr::updateLevels({LOWORD(w),HIWORD(l),LOWORD(l),HIWORD(w) ? HIWORD(w) : 100});
-    if(message==WM_KEYDOWN && w==VK_F9 && !(l&(LPARAM(1)<<30)) &&
-       GetEnvironmentVariableW(L"REINCOMP_HDR",nullptr,0)){
+    if(message==WM_KEYDOWN && w==VK_F9 && !(l&(LPARAM(1)<<30)) && live_display::current().hdr){
         hdr::toggle();
         return 0;
     }
@@ -160,7 +178,7 @@ static LRESULT CALLBACK events(HWND window,UINT message,WPARAM w,LPARAM l,UINT_P
     if(message==WM_ACTIVATE && fullscreen.mode==Mode::Exclusive)
         PostMessageW(window,window_size::refreshDisplay,LOWORD(w)==WA_INACTIVE,0);
     if(message==window_size::refreshDisplay){fullscreen.present(window,!w && GetForegroundWindow()==window);return 0;}
-    if(message==WM_SIZE && std::getenv("REINCOMP_HDR")) hdr::prepareSurface(window);
+    if(message==WM_SIZE && live_display::current().hdr) hdr::prepareSurface(window);
     if(message==WM_SIZE || message==WM_ACTIVATE || (message>=bunker::web_controller::Press && message<=bunker::web_controller::Back)){
         for(auto &[name,page]:game_pages::pages)if(page.view->Message(window,message,w,l))return 0;
     }
@@ -227,7 +245,7 @@ static void attach(HWND window){
             PostMessageW(window,window_size::applyDisplay,UINT(Mode::Exclusive),MAKELPARAM(height,width));
     }
     attached=window;
-    if(std::getenv("REINCOMP_HDR")) hdr::prepareSurface(window);
+    if(live_display::current().hdr) hdr::prepareSurface(window);
     SetWindowTextW(window,L"Nier Reincarnation");
     for(int small:{0,1}){
         auto icon=LoadImageW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(101),IMAGE_ICON,

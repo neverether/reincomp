@@ -27,8 +27,8 @@ struct FieldStep {
     return std::clamp(rate, 30, std::max(30, ceiling));
   }
 
-  // frame_time is the frame's unscaled delta; ceiling the chosen frame rate
-  // (at most 240). Returns true when the step changed.
+  // frame_time is the frame's unscaled delta; ceiling the chosen frame rate.
+  // Returns true when the step changed.
   bool Next(float frame_time, int ceiling) {
     if (!(frame_time > 0)) frame_time = smooth;
     if (frame_time > 0.25f) frame_time = 0.25f;  // a load hitch must not swing the average

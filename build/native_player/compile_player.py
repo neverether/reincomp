@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 from follow_path import build as follow_path, build_scroll
-from header_button import adapted_source, header_source
+from header_button import adapted_source, filter_beside_rates, header_source
 from liveness import build as liveness
 from metadata_accessors import lower
 from mod_player import stage_desktop
@@ -161,14 +161,47 @@ def compile_adapter(work, dest, cxx, flags, original, bunker, abi):
         'pthread_t thread;\n    if (pthread_create(&thread, NULL, install, NULL)) return -1;\n    pthread_detach(thread);\n    return 0;':
             '(void)install;\n    return -1;  /* the desktop players drive the step from their frame */',
     })
+    # A save of the Display page changes the effects while the game runs
+    # (render_effects_change, native-frame-log.h): the presets' own flags are
+    # kept before the first clear and put back before each later one, so an
+    # effect chosen on again comes back.
     adapted_module('render_effects',{
         '((void *(*)(void *))active->pointer)(NULL)': 'il2cpp.runtime_invoke(active, NULL, NULL, NULL)',
         'free(type);': 'il2cpp_free(type);',
-    },'extern void il2cpp_free(void *);\n')
+        'if (!effects_off) return finished = 1;': 'if (!effects_off && !desktop_kept) return finished = 1;',
+        'render_effects_clear(array + 0x20, length, effects_off);':
+            'desktop_keep(array + 0x20, length);\n    render_effects_clear(array + 0x20, length, effects_off);',
+    },'''#include <stddef.h>
+#include <stdint.h>
+extern void il2cpp_free(void *);
+static uint8_t *desktop_kept;
+static void desktop_keep(uint8_t *entries, size_t count);
+''','''
+static uint8_t *desktop_from;
+static size_t desktop_count;
+// The four effect flags of every preset (bytes 8 to 11 of its 12).
+static void desktop_keep(uint8_t *entries, size_t count) {
+    if (desktop_kept && desktop_from == entries && desktop_count == count) {
+        for (size_t i = 0; i < count; i++) memcpy(entries + i * 12 + 8, desktop_kept + i * 4, 4);
+        return;
+    }
+    uint8_t *copy = malloc(count ? count * 4 : 1);
+    if (!copy) return;
+    for (size_t i = 0; i < count; i++) memcpy(copy + i * 4, entries + i * 12 + 8, 4);
+    free(desktop_kept);
+    desktop_kept = copy, desktop_from = entries, desktop_count = count;
+}
+// Returns 0: render_effects_apply then runs again, until it is done.
+int render_effects_change(int off) {
+    effects_off = off & 7;
+    return finished = 0;
+}
+''')
     # Unity invokes Start/Update through our managed boundary. The delegate
     # held by the original button uses a registered guest callback address.
     run(dest.parent/'pods/python/python.exe', '-I', SOURCE/'header_emblem.py',
         dest/'WindowsPlayer_Data', bunker, work/'bunker_icon.h')
+    filter_beside_rates(mobile, work)
     compile_module('bunker_button', header_source(mobile))
     field = compile_field_vm(work/'field-vm')
     run(cxx, *flags, '-DREINCOMP_BUNKER_MODULES', *(['-DREINCOMP_NOTICE_DOTS'] if notice_dots else []),

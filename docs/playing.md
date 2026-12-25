@@ -170,7 +170,7 @@ Xbox and PlayStation show different names for the same controller buttons. **Bas
 - Aim with the right stick or swipe the DualSense touchpad with one finger. By default the controller ring fades after one second and hides as soon as you use the mouse.
 - Press A, Cross or the DualSense touchpad to tap at the controller ring’s position. Esc, Mouse Back, B or Circle goes back. Space, Y or Triangle skips.
 - On Windows and Linux, the controller also acts straight on the screen the game shows, and each of these has a key. Bunker → Pod Programs → Controller shows them with pictures and holds the settings.
-  - Field: Menu (PlayStation Create) or M opens and closes the game’s menu. Once the ring has been still for a second, A or Enter uses the mark over something to examine, enter or talk to, and answers Yes where the game asks.
+  - Field: Menu (PlayStation Create) or M opens and closes the game’s menu. B or Esc closes the menu from its first page. E or Enter uses the mark over something to examine, enter or talk to, and answers Yes where the game asks. A does the same once the ring has been still for a second.
   - Dialogs: with the ring still, A or Enter presses OK (or Close when that is the only button). B or Esc cancels or closes; with an item’s pop-up open, B or Esc closes only the pop-up.
   - Menus: LB and RB (L1, R1) or Q and E move to the previous or next tab of the menu bar, and Menu or M opens Menu. The left stick and the D-pad scroll the list under the ring, up and down or sideways as the list runs; the mouse wheel and Page Up and Page Down scroll the list under the pointer, a sideways one too.
   - Battle: LB and RB or Q and E choose a character, and the ring rests on the chosen one. X and Y (Square, Triangle) or 1 and 2 use that character’s weapon skills, RT (R2) or 3 the character skill, LT (L2) or 4 opens the companion skills. D-pad up or F switches Auto, D-pad right or G double speed, the right-stick click (R3) or T aims at the next enemy in the order of their panels from the top (after the last, the first again), and Menu or M opens the battle menu.
@@ -237,7 +237,7 @@ Open **Bunker → Display** on Windows or Linux. Save changes during exploration
 
 ### Experimental HDR on Windows and Linux
 
-Enable HDR for the game display in your operating system or compositor. Choose **GPU** and **HDR (experimental) → Scene HDR** in **Bunker → Display**, save and restart the game. HDR starts off. During play, **F9** switches between HDR and SDR while keeping your scene adjustments and saved settings.
+Enable HDR for the game display in your operating system or compositor. Choose **GPU** and **HDR (experimental) → Scene HDR** in **Bunker → Display** and save. HDR starts off. During play, **F9** switches between HDR and SDR while keeping your scene adjustments and saved settings.
 
 Save brightness changes while HDR is running to try them immediately. Adjust **Paper white** until ordinary surfaces have similar brightness in both modes. Raise it if HDR looks dim. **Peak brightness** controls small lights and **UI brightness** controls menus and overlays.
 

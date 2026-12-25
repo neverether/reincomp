@@ -58,6 +58,12 @@
   }
 </style>
 <h1 data-side>{{ t("pods.display.title") }}</h1>
+{% if restart_waiting %}
+<form action="/display/restart" method="post" class="panel" id="restart-game">
+  <p>{{ restart_waiting }} The game closes and opens again; a battle or story scene in progress may have to be played again.</p>
+  <button type="submit">Restart the game now</button>
+</form>
+{% endif %}
 <form action="/display" method="post">
   <h2 class="bracket-header" data-toc>{{ t("pods.display.screen", default="Screen") }}</h2>
   <div class="panel">
@@ -66,7 +72,7 @@
     <div id="hdr-settings"{% if settings.renderer != "gpu" %} hidden{% endif %}>
       {{ choice("hdr", "HDR (experimental)", [("off", "Off"), ("on", "Scene HDR")]) }}
       <div id="hdr-controls"{% if settings.hdr != "on" %} hidden{% endif %}>
-        <p>{% if linux %}Enable HDR in your display session. The game needs an HDR surface from Vulkan through X11 or XWayland.{% else %}Turn on HDR for your game display in Windows or your Proton session.{% endif %} Save and restart the game. Unsupported displays and GPUs keep SDR.</p>
+        <p>{% if linux %}Enable HDR in your display session. The game needs an HDR surface from Vulkan through X11 or XWayland.{% else %}Turn on HDR for your game display in Windows or your Proton session.{% endif %} It turns on when you save. Unsupported displays and GPUs keep SDR.</p>
         <p>Press F9 in the game to compare with SDR. Raise paper white if the scene looks dim. Peak brightness controls small lights and UI brightness controls menus.</p>
         {% for item in hdr_levels %}{{ level_slider(item, " nits") }}{% endfor %}
       </div>
@@ -79,7 +85,7 @@
         });
       })();
     </script>
-    <p>Window size, scene color and 3D shadows change as soon as you save, and so does brightness while HDR is on. {% if cards %}HDR, the renderer and the graphics card{% else %}HDR and the renderer{% endif %} change the next time the game starts.</p>
+    <p>Everything here changes in the running game as soon as you save. {% if cards %}The renderer and the graphics card need{% else %}The renderer needs{% endif %} the game restarted, which this page then offers to do.</p>
   </div>
   <h2 class="bracket-header" data-toc>{{ t("pods.display.frame_rate") }}</h2>
   <div class="panel">
@@ -89,6 +95,7 @@
         document.getElementById("unlimited-note").hidden = event.target.value !== "1000";
       });
     </script>
+    {{ choice("vsync", "V-Sync", vsyncs) }}
     {% if not linux %}{{ choice("idle", "pods.display.idle", idle) }}{% endif %}
     {% if corners %}{{ choice("frame_stats", "pods.display.frame_stats", corners) }}{% endif %}
   </div>
@@ -100,7 +107,7 @@
     <div id="software-note"{% if settings.renderer == "gpu" %} hidden{% endif %}>
       {% if settings.renderer == "for_now" %}<p id="software-reason">{% if settings.start_crashes == 2 %}The game crashed twice in a row while starting on your graphics card, so it will use Software for one start. After that, it will try your graphics card again.{% else %}The game keeps crashing when it starts on your graphics card, so it will use Software until the next update. If you have updated your graphics driver, choose GPU to try again now.{% endif %}</p>{% endif %}
       <p>Software draws the game on your processor, which is slow: about 10–25 FPS at 540p on a desktop PC, less on a laptop. FSR and DLSS are not available.</p>
-      <p id="software-when"{% if settings.renderer == "for_now" %} hidden{% endif %}>Choose it only if the game crashes or shows a black screen on your graphics card. It takes effect the next time the game starts.</p>
+      <p id="software-when"{% if settings.renderer == "for_now" %} hidden{% endif %}>Choose it only if the game crashes or shows a black screen on your graphics card. It takes effect when the game restarts.</p>
     </div>
     {% endif %}
     {% if cards %}
@@ -138,7 +145,7 @@
                     t("pods.display.option.fsr_quality_4", default="Ultra Performance")] %}
     <div id="fsr-controls"{% if settings.upscale == "off" %} hidden{% endif %}>
       {% if linux %}
-      <p id="upscale-note">FSR 3.1 uses Vulkan.{% if "dlss" in dict(upscalers) %} DLSS requires a GeForce RTX GPU and the NVIDIA driver.{% endif %} Save and restart the game to apply upscaling, quality or sharpening changes.</p>
+      <p id="upscale-note">FSR 3.1 uses Vulkan.{% if "dlss" in dict(upscalers) %} DLSS requires a GeForce RTX GPU and the NVIDIA driver.{% endif %}</p>
       {% else %}
       <p id="upscale-note">FSR 4 runs on Radeon RX 7000 and 9000 cards{% if "dlss" in dict(upscalers) %}, and DLSS on GeForce RTX cards{% endif %}. Other cards use FSR 3.1 instead.</p>
       {% endif %}
@@ -255,7 +262,7 @@
       <p>Higher resolution sharpens cast shadows and uses more GPU memory. At 100%, cast strength follows each scene’s lighting.</p>
     </div>
     {{ level_slider(shadow_levels[1], "%") }}
-    <p>Raise dark detail to reveal textures in dim areas. Save to apply these settings to 3D exploration and battles.{% if not linux %} If the game started with shadows off, restart to turn them back on.{% endif %}</p>
+    <p>Raise dark detail to reveal textures in dim areas. Save to apply these settings to 3D exploration and battles.</p>
     <div class="actions">
       <button type="button" class="secondary" id="shadow-enhance">Enhance shadows</button>
       <button type="button" class="secondary" id="shadow-reset">Reset shadows</button>

@@ -218,3 +218,65 @@ func TestPlayerRestartsAroundCalendarEdit(t *testing.T) {
 		t.Fatal("a normal game close did not end the launcher")
 	}
 }
+
+// The Display page asks for a restart after a renderer or graphics card was
+// saved: the request is answered before the game closes (the page may be in
+// the game's own window), the game is started again without a /start, and only
+// that start is told to go past the title screen.
+func TestPlayerRestartsForDisplay(t *testing.T) {
+	dir := t.TempDir()
+	oldClose, oldNotice := closePlayerWindow, restartNotice
+	closePlayerWindow = func(pid int) bool {
+		return os.WriteFile(filepath.Join(dir, strconv.Itoa(pid)), nil, 0600) == nil
+	}
+	restartNotice = 10 * time.Millisecond
+	defer func() { closePlayerWindow, restartNotice = oldClose, oldNotice }()
+	s := &playerSession{requests: make(chan playerRequest), editorGone: make(chan struct{})}
+	var resumed []bool
+	child := calendarChild(dir)
+	done := make(chan error, 1)
+	go func() {
+		done <- s.play(func() (*exec.Cmd, error) {
+			resumed = append(resumed, s.resuming)
+			return child()
+		}, nil)
+	}()
+	waitPlayer := func(previous string) string {
+		t.Helper()
+		for end := time.Now().Add(5 * time.Second); time.Now().Before(end); {
+			pid, err := os.ReadFile(filepath.Join(dir, "player"))
+			if err == nil && len(pid) != 0 && string(pid) != previous {
+				return string(pid)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatal("the game did not start again")
+		return ""
+	}
+	first := waitPlayer("")
+	r := playerRequest{restart: true, result: make(chan error, 1)}
+	s.requests <- r
+	select {
+	case err := <-r.result:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the restart was not answered")
+	}
+	second := waitPlayer(first)
+	if err := os.WriteFile(filepath.Join(dir, second), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a normal game close did not end the launcher")
+	}
+	if len(resumed) != 2 || resumed[0] || !resumed[1] {
+		t.Fatalf("starts told to pass the title screen: %v", resumed)
+	}
+}

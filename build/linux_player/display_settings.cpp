@@ -7,8 +7,8 @@
 // frame_rate.h, or "game"), texture_skip, effects_off, idle, supersample (the percent of
 // the window the scene is drawn at), 3D shadows and scene color. The window's first
 // size comes from Unity's own arguments; this applies the rest and any change
-// while the game runs, and frame_stats (the corner of Bunker's frame rate
-// overlay, 0 for off). Effects and idle pacing are not applied here: on
+// while the game runs, frame_stats (the corner of Bunker's frame rate
+// overlay, 0 for off) and vsync (1 when every frame waits for the screen). Effects and idle pacing are not applied here: on
 // Windows they come from Bunker's native modules, which this player lacks.
 #include <algorithm>
 #include <chrono>
@@ -63,6 +63,9 @@ struct Settings {
     scene_shadows::Settings shadows;
     hdr::Levels levels;
     bool valid=false;
+    bool vsync=false;  // every frame waits for the screen
+    bool hdr=false;
+    long long upscale=-1; // fsr31::live::Config packed, or -1 from a launcher that does not write it
 };
 Settings read(const char *path) {
     std::ifstream file(path);
@@ -84,6 +87,9 @@ Settings read(const char *path) {
     s.textureSkip=number("texture_skip",0,2);
     s.supersample=number("supersample",0,200);
     s.frameStats=number("frame_stats",0,4);
+    s.vsync=number("vsync",0,1)!=0;
+    s.hdr=number("hdr",0,1)!=0;
+    if (values.count("upscale")) s.upscale=number("upscale",0,(1<<14)-1);
     s.shadows.map=number("shadow_map",0,4096);
     if (values.count("shadow_strength")) s.shadows.strength=number("shadow_strength",0,150);
     s.shadows.detail=number("shadow_detail",0,100);
@@ -97,7 +103,7 @@ void applyShadows(scene_shadows::Settings shadows) {
     static const auto active=engine<void(*)(int *)>("UnityEngine.SceneManagement.SceneManager::GetActiveScene_Injected");
     static const auto name=engine<P(*)(int)>("UnityEngine.SceneManagement.Scene::GetNameInternal");
     if (!active || !name) return;
-    if (hdr::requested) {
+    if (hdr::available) {
         static const auto key=engine<uint8_t(*)(int)>("UnityEngine.Input::GetKeyDownInt");
         if (key && key(290)) hdr::bypass=!hdr::bypass.load(); // F9
         static const bool ready=[] {
@@ -123,7 +129,7 @@ void applyShadows(scene_shadows::Settings shadows) {
     if (handle!=last) {
         auto scene=name(handle);
         world=scene && scene_shadows::isWorld(il2cpp_string_chars(scene),il2cpp_string_length(scene));
-        if (hdr::requested)
+        if (hdr::available)
             hdr::menu=!scene || std::u16string_view(il2cpp_string_chars(scene),il2cpp_string_length(scene))==u"default";
         last=handle;
     }
@@ -149,8 +155,23 @@ void applyFieldStep(int fps) {
     if (!std::isfinite(elapsed) || elapsed<=0) return;
     const float previous=fixed();
     if (!original) original=previous;
-    const float step=std::clamp(elapsed,1.f/240,1.f/30);
+    const float step=std::clamp(elapsed,1.f/1000,1.f/30);
     if (previous!=step) setFixed(step);
+}
+
+// Story text and the characters that follow the player are paced by hooks
+// (game_frame_rate.h AddPaceOverrides) that look at the Display rate when they
+// run, so an edit applies while playing. They ask Unity for the frame's time.
+void followDisplayRate(int fps) {
+    namespace rate=bunker::windows::frame_rate;
+    static const auto scaled=engine<float(*)()>("UnityEngine.Time::get_deltaTime");
+    static const auto unscaled=engine<float(*)()>("UnityEngine.Time::get_unscaledDeltaTime");
+    static const bool ready=[]{
+        if (!scaled || !unscaled) return false;
+        rate::FrameTime()=[](bool game){ return game?scaled():unscaled(); };
+        return true;
+    }();
+    rate::Rate()=ready?fps:0;
 }
 }
 
@@ -198,7 +219,10 @@ static void frameStats(int corner) {
 #ifdef REINCOMP_FRAME_STATS
     static const bool ready=frame_stats_init(linuxBunkerResolve,[](const char *line){ std::fprintf(stderr,"%s\n",line); })==0;
     if (!ready) return;
-    frame_stats_picture([](FrameStatsPicture *picture){ frame_picture::fill(*picture,linuxPictureStats); });
+    frame_stats_picture([](FrameStatsPicture *picture){
+        frame_picture::fill(*picture,linuxPictureStats);
+        if (hdr::presenting.load()) frame_picture::markHdr(*picture);
+    });
     frame_stats_show(corner);
     frame_stats_frame();
 #else
@@ -207,6 +231,7 @@ static void frameStats(int corner) {
 }
 
 void setLinuxSupersample(int percent);
+void setLinuxUpscale(unsigned long long settings); // upscaler.cpp
 
 // The managed heap is initialized before the first Unity frame. Later
 // changes to Display still apply live without restarting the collector.
@@ -250,11 +275,16 @@ void applyLinuxDisplay() {
                     if (setSize && width>0 && height>0) setSize(width,height,next.mode,0);
                 }
                 hdr::updateLevels(next.levels);
+                // The start's HDR and upscaler came with the environment; a save changes them here.
+                if (!first && current.valid) {
+                    if (hdr::available && next.hdr!=current.hdr) hdr::show(next.hdr);
+                    if (next.upscale>=0 && next.upscale!=current.upscale) setLinuxUpscale(next.upscale);
+                }
                 current=next; first=false;
             }
         }
         if(current.valid) {
-            displaySync=desktop_pacing::sync(current.fps,desktop);
+            displaySync=desktop_pacing::sync(current.fps,desktop,current.vsync);
             desktop_pacing::rate=current.fps;
         }
     }
@@ -268,6 +298,7 @@ void applyLinuxDisplay() {
     static const load_gc::Api gc{il2cpp_gc_is_disabled,il2cpp_gc_is_incremental,
         il2cpp_gc_get_used_size,il2cpp_gc_get_heap_size,il2cpp_gc_collect};
     load_gc::policy.frame(current.valid?current.fps:0,bunker::windows::frame_rate::ReducedGraphics,gc);
+    followDisplayRate(current.valid?current.fps:0);
     if (current.valid) {
         applyFieldStep(current.fps);
         applyShadows(current.shadows);

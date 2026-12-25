@@ -208,9 +208,60 @@ def prepare_native_movement(app, *catalogues):
             catalogue.write_text(updated, encoding='utf-8', newline='\n')
 
 
+def page_transition(static):
+    """The next page comes in over the previous one, and a first page arrives by itself, until the
+    pinned Bunker has it."""
+    style, script = static/'css/visual.css', static/'js/appearance.js'
+    css, js = style.read_text(encoding='utf-8'), script.read_text(encoding='utf-8')
+    if 'v-arrive' in css:
+        return
+    old = ('/* Retain the previous frame until the new document is painted. An opaque\n'
+           '   swap avoids the white midpoint of a crossfade in embedded browsers. */\n'
+           '@view-transition {navigation:auto}\n'
+           '::view-transition-group(root),::view-transition-old(root),::view-transition-new(root) '
+           '{animation:none;mix-blend-mode:normal}\n')
+    at = '  window.BunkerAppearance = {apply, toggleTheme, motion, store, beforeShow};\n'
+    if css.count(old) != 1 or js.count(at) != 1:
+        raise ValueError('Bunker visual.css or appearance.js changed where pages give way to each other')
+    style.write_text(css.replace(old, (NATIVE/'page-transition.css').read_text(encoding='utf-8')),
+                     encoding='utf-8', newline='\n')
+    script.write_text(js.replace(at, (NATIVE/'page-transition.js').read_text(encoding='utf-8') + at),
+                      encoding='utf-8', newline='\n')
+
+
 def prepare_timeline(app, web_root=None):
     require_shared(app, 'archive/static/programme.js')
     require_shared(web_root or app, 'web/static/js/run-timeline.js', 'web/static/css/run-timeline.css')
+    static = (web_root or app)/'web/static'
+    page_transition(static)
+    # The Mods page's switches side by side on a wide window, until the pinned Bunker has it.
+    mods = static/'css/mods.css'
+    css = mods.read_text(encoding='utf-8')
+    if 'min-width:1180px' not in css:
+        mods.write_text(css.rstrip('\n') + '\n' + (NATIVE/'mods-wide.css').read_text(encoding='utf-8'),
+                        encoding='utf-8', newline='\n')
+    # A running bar on a texture pack's row while the server changes it, until the pinned Bunker has it.
+    script, style = static/'js/textures.js', static/'css/textures.css'
+    js, at = script.read_text(encoding='utf-8'), '  function confirmation(b,description,name,mode,active){\n'
+    if 'tx-working' not in js:
+        if js.count(at) != 1:
+            raise ValueError('Bunker textures.js changed where a pack is confirmed')
+        script.write_text(js.replace(at, (NATIVE/'pack-wait.js').read_text(encoding='utf-8') + at),
+                          encoding='utf-8', newline='\n')
+        style.write_text(style.read_text(encoding='utf-8').rstrip('\n') + '\n'
+                         + (NATIVE/'pack-wait.css').read_text(encoding='utf-8'), encoding='utf-8', newline='\n')
+    # Moving sideways through the chart with the wheel or a drag, until the pinned Bunker has it.
+    script, style = static/'js/run-timeline.js', static/'css/run-timeline.css'
+    source = script.read_text(encoding='utf-8')
+    if 'rt-dragging' in source:
+        return
+    at = '    const observer=new ResizeObserver(()=>{\n'
+    if source.count(at) != 1:
+        raise ValueError('Bunker run-timeline.js changed at its ResizeObserver')
+    script.write_text(source.replace(at, (NATIVE/'timeline-scroll.js').read_text(encoding='utf-8') + at),
+                      encoding='utf-8', newline='\n')
+    style.write_text(style.read_text(encoding='utf-8') + '.rt-dragging {cursor:grabbing;user-select:none}\n'
+                     '.rt-dragging * {cursor:grabbing}\n', encoding='utf-8', newline='\n')
 
 
 def prepare_desktop_cursor(app):

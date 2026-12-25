@@ -1,16 +1,20 @@
 // Run on Unity's graphics worker after the scene has submitted its last camera.
 // The scene and its input can start preparing the next frame in the meantime.
 namespace render_pacing {
-static const int rate=[]{
+// The rate of the start; a save of the Display page changes it
+// (SetNativePresentRate), 0 for a limit this pacer does not carry.
+static std::atomic<int> rate{[]{
     const char *setting=std::getenv("REINCOMP_NATIVE_PRESENT_RATE");
     if(!setting)return 0;
     char *end=nullptr;const long value=std::strtol(setting,&end,10);
     return end && !*end && value>120 && value<=165?int(value):0;
-}();
+}()};
 static void WINAPI releaseFrame(int frame){
     static double deadline=0;
     if(frame<0){deadline=0;return;}
-    const double period=1000./rate;
+    const int chosen=rate.load(std::memory_order_relaxed);
+    if(!chosen){deadline=0;return;}
+    const double period=1000./chosen;
     const double arrived=render_timing::nowMs();
     if(!deadline || arrived>deadline+period)deadline=arrived;
     static HANDLE timer=CreateWaitableTimerExW(nullptr,nullptr,2,TIMER_ALL_ACCESS);
@@ -30,7 +34,7 @@ static void WINAPI releaseFrame(int frame){
     deadline=(std::max)(deadline,released-0.15)+period;
 }
 static void afterPipeline(){
-    if(!rate || !render_timing::issue || !render_timing::renderedFrame)return;
+    if(!rate.load(std::memory_order_relaxed) || !render_timing::issue || !render_timing::renderedFrame)return;
     static auto actor=reinterpret_cast<unsigned(*)()>(GetProcAddress(GetModuleHandleW(L"GuestRuntime.dll"),"NativeActorConditions"));
     static int last=-1;
     const int frame=render_timing::renderedFrame();

@@ -13,5 +13,6 @@ using Record = void (*)(void *, Event, int);
 void postProcess(Record record, void *command);
 void afterCamera(Issue issue, bool menuScene);
 void toggle();
+void show(bool on);
 void shutdown();
 }

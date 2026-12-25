@@ -21,7 +21,10 @@ function programTheme(){
 try{shellRoot.dataset.theme=programTheme()||sessionStorage.getItem('launcher-theme')||''}catch{}
 if(!shellRoot.dataset.theme)shellRoot.dataset.theme=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
 const reveal=()=>shellRoot.classList.toggle('starting',false);
-setTimeout(reveal,3500);
+// Fetched out of sight behind the game, the page waits for its view to be drawn (showOverview) and
+// does not fall back to the plain one meanwhile.
+const behindGame=()=>new URLSearchParams(location.search).has('game')&&document.hidden;
+setTimeout(function late(){if(behindGame())setTimeout(late,500);else reveal()},3500);
 </script>
 </head>
 {% macro info(label, key) -%}
@@ -310,7 +313,8 @@ async function showOverview(s){
   }
   // During a session the WAL may change many times a minute. Refresh once
   // on returning to the launcher, never while using the System popover.
-  if(hostCovered||document.hidden||pending||document.querySelector('dialog[open]:not(#release,#shader-dialog)'))return;
+  // Behind the game the first view is still fetched, so that it is there when the page is shown.
+  if(((hostCovered||document.hidden)&&!(inGame&&!loaded))||pending||document.querySelector('dialog[open]:not(#release,#shader-dialog)'))return;
   if(revision===s.overview){refreshOnReturn=false;return}
   if(loaded&&!refreshOnReturn&&revision.startsWith('guest')===s.overview.startsWith('guest')&&revision.startsWith('setup.')===s.overview.startsWith('setup.'))return;
   refreshOnReturn=false;
@@ -331,7 +335,10 @@ async function showOverview(s){
     next.removeAttribute('id');
     next.hidden=true;
     next.srcdoc=html;
-    request.timer=setTimeout(fallback,5000);
+    // A view out of sight may not get to draw: its time starts when the page is shown.
+    request.timer=setTimeout(function late(){
+      if(pending===request&&behindGame())request.timer=setTimeout(late,500);else fallback();
+    },5000);
     overview.after(next);
   }catch{fallback()}
 }
@@ -362,8 +369,14 @@ function visibilityChanged(event){
   else if(!fastPoll)clearTimeout(pollTimer);
 }
 document.addEventListener('visibilitychange',visibilityChanged);
+// Shown over the game, the page comes in briefly instead of appearing at a stroke.
+function arrive(){
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+  document.body.animate([{opacity:0},{opacity:1}],{duration:90,easing:'ease-out'});
+}
 window.chrome?.webview?.addEventListener?.('message',event=>{
   const data=event.data;
+  if(inGame&&data?.type==='bunker-visibility'&&data.visible===true)arrive();
   if(data?.type!=='bunker-visibility'||typeof data.visible!=='boolean'||hostCovered===!data.visible)return;
   hostCovered=!data.visible;
   syncOverview();
@@ -678,7 +691,7 @@ el('stop').onclick=()=>{
   for(const link of programLinks)link.setAttribute('aria-disabled','true');
   closeOptions();syncOverview();act('stop');
 };
-el('import-save').onclick=()=>{closeOptions();if(confirm({{ t('launcher.save_import.message')|tojson }}))act('import-save')};
+el('import-save').onclick=()=>{closeOptions();if(confirm({{ t('launcher.ios.save_import.message')|tojson }}))act('import-save')};
 el('export-log').onclick=closeOptions;
 async function openProgram(path){
   if(settings?.serverHost?.includes('~')&&path!=='/')return;

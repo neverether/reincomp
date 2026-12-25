@@ -57,10 +57,19 @@ func init() {
 						uintptr(display.shadowStrength|display.shadowDetail<<16), 2, 400, uintptr(unsafe.Pointer(&accepted)))
 					// The frame rate overlay's corner, 0 for off.
 					send.Call(window, 0x8000+0x376, uintptr(display.frameStats), 0, 2, 400, uintptr(unsafe.Pointer(&accepted)))
+					// Frame limit, V-Sync, effects, idle pacing, textures and HDR on or off.
+					send.Call(window, 0x8000+0x377, display.liveMessage(), 0, 2, 400, uintptr(unsafe.Pointer(&accepted)))
+					// The upscaler, its quality and sharpness, and supersampling, where the plugin is loaded.
+					accepted = 0
+					send.Call(window, 0x8000+0x378, display.upscaleMessage(), 0, 2, 400, uintptr(unsafe.Pointer(&accepted)))
+					upscaling := accepted == 1
 					// The same message carries SDR scene color on displays without HDR.
 					levels, colors := display.hdrMessage()
 					send.Call(window, 0x8000+0x374, levels, colors,
 						2, 400, uintptr(unsafe.Pointer(&accepted)))
+					if !upscaling {
+						return errUpscalingWaits
+					}
 					return nil
 				}
 				if result != 0 && accepted == ^uintptr(0) {

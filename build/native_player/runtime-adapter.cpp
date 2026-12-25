@@ -306,7 +306,6 @@ extern "C" __declspec(dllexport) P il2cpp_runtime_invoke(P method,P object,P *ar
         return _wfopen(path.c_str(),L"w");
     }();
     // IL2CPP owns these MethodInfo objects for the lifetime of the domain.
-    static const bool paced=GetEnvironmentVariableW(L"REINCOMP_NATIVE_PRESENT_RATE",nullptr,0)!=0;
     static const bool walk=GetEnvironmentVariableW(L"REINCOMP_NATIVE_AUTO_WALK",nullptr,0)!=0;
     static std::atomic<P> frameMethod{},titleMethod{},pipelineMethod{},autoStart{};
     auto frameCallback=frameMethod.load(std::memory_order_relaxed);
@@ -347,7 +346,9 @@ extern "C" __declspec(dllexport) P il2cpp_runtime_invoke(P method,P object,P *ar
 #endif
         watchEveryMethod();
         titleStarted=std::chrono::steady_clock::now();
-        if(GetEnvironmentVariableW(L"REINCOMP_ROUTE_CHECKPOINT",nullptr,0)){
+        // REINCOMP_RESUME: the launcher restarted the game for a renderer or graphics card saved on
+        // the Display page. The title screen is then passed without a tap (native-frame-log.h).
+        if(GetEnvironmentVariableW(L"REINCOMP_ROUTE_CHECKPOINT",nullptr,0) || GetEnvironmentVariableW(L"REINCOMP_RESUME",nullptr,0)){
             if(routeTitleHandle)invoke("il2cpp_gchandle_free",routeTitleHandle);
             routeTitleHandle=static_cast<uint32_t>(invoke("il2cpp_gchandle_new_weakref",object,false));
         }
@@ -412,13 +413,13 @@ extern "C" __declspec(dllexport) P il2cpp_runtime_invoke(P method,P object,P *ar
         routeAutoHandle=static_cast<uint32_t>(invoke("il2cpp_gchandle_new_weakref",object,false));
     }
     if(cameraPass && (!exception || !*exception)){
-        static const bool hdrRequested=std::getenv("REINCOMP_HDR")!=nullptr;
-        if(hdrRequested){
+        {
             static const auto event=registry.find("UnityEngine.GL::GLIssuePluginEvent");
             hdr::afterCamera(event==registry.end()?nullptr:reinterpret_cast<hdr::Issue>(event->second),menuScene);
         }
         useOverlayColorSpace(true);
-        if(paced){
+        {
+            // The render-thread pacer, for limits of 121 to 165 (it does nothing at others).
             static auto finish=reinterpret_cast<void(*)()>(GetProcAddress(GetModuleHandleW(L"EngineCalls.dll"),"AfterRenderPipeline"));
             if(finish)finish();
         }

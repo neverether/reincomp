@@ -68,6 +68,16 @@ int main() {
     check(rate(f) == 144, "fast path respects the ceiling");
   }
   {
+    // Unlimited (1000) at about 700 fps: characters move one step per frame, so
+    // the step has to follow past 240, and stay within 2% of the frame time.
+    FieldStep f;
+    for (int i = 0; i < 300; ++i) f.Next(1 / 30.f, 1000);
+    check(settle(f, 1 / 700.f, 1000, 700) == 3, "30 -> 700 follows in three frames");
+    for (int i = 0; i < 2000; ++i) f.Next(i % 2 ? 1 / 680.f : 1 / 720.f, 1000);
+    check(std::abs(rate(f) - 700) <= 14, "jitter around 700 stays within 2%");
+    check(settle(f, 1 / 400.f, 1000, 400) > 30, "700 -> 400 waits for the held change");
+  }
+  {
     // A hitch (0.5 s load frame) neither speeds characters up nor swings the step.
     FieldStep f;
     settle(f, 1 / 120.f, 120, 120);

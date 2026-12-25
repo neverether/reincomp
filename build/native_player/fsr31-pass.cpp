@@ -3,6 +3,7 @@
 #endif
 #include "fsr31-pass.h"
 #include "fsr31-interop.h"
+#include "fsr31-live.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -90,8 +91,7 @@ std::filesystem::path marker() {
 #endif
     return data && *data ? std::filesystem::path(data)/L"fsr31.starting" : std::filesystem::path();
 }
-std::string stamp() {
-    const auto choice=requestedChoice();
+std::string stamp(Choice choice) {
     std::string text=choice==Choice::Dlss?"DLSS":choice==Choice::Fsr4?"FSR 4":"FSR 3";
     // This DLL's size and time stand for the installed build.
 #ifdef _WIN32
@@ -110,11 +110,12 @@ std::string stamp() {
     }
     return text;
 }
-void begin() {
+void begin(Choice choice) {
     const auto path=marker();
     if(path.empty())return;
     std::string last;
     if(std::ifstream in{path})std::getline(in,last);
+    const auto stamp=[choice]{return crash_guard::stamp(choice);};
     if(last==stamp())
         throw std::runtime_error("the upscaler ("+last+") crashed the game the last time it started, so the game plays without it."
                                  " Choose another upscaler in Pod Programs > Display, or update reincomp, to try it again");
@@ -139,9 +140,11 @@ struct Pass {
     GLuint fb{}, program{}, sampler{}, vao{};
     void init(const SceneFrame& frame,uint32_t w,uint32_t h){
         width=w;height=h;outW=frame.width;outH=frame.height;
-        crash_guard::begin();
+        // Display's choice for this frame: a save can change it while the game runs.
+        const Choice choice=frame.choice==live::Dlss?Choice::Dlss:frame.choice==live::Fsr4?Choice::Fsr4:Choice::Fsr3;
+        crash_guard::begin(choice);
         // An error is not a crash: the marker goes with it, and the error says why.
-        try{bridge.open(requestedChoice(),width,height,outW,outH,frame.reversed);}
+        try{bridge.open(choice,width,height,outW,outH,frame.reversed);}
         catch(...){crash_guard::end();throw;}
         auto& g=gl();g.framebuffers(1,&fb);
         g.attach(fb,GL_COLOR_ATTACHMENT0,bridge.texture(Interop::Depth),0);
@@ -304,6 +307,9 @@ void FSR_CALLBACK releasePass(int) {
 void FSR_CALLBACK renderEvent(int event,void *data){
     std::unique_ptr<SceneFrame> owner(static_cast<SceneFrame*>(data));
     auto& frame=*owner;
+    // Another kind of picture was chosen on the Display page: try it afresh.
+    static uint32_t attempt=0;
+    if(frame.attempt!=attempt){attempt=frame.attempt;stopped=false;}
     if(stopped){if(event!=MenuScene)fallback(frame);return;}
     try{
         // Unity and the plugin share a GL context. In particular, swapping

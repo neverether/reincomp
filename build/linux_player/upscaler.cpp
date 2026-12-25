@@ -13,7 +13,7 @@ using Callback = std::function<void(State &)>;
 
 const LinuxUpscaler *load() {
     const char *choice = std::getenv("REINCOMP_UPSCALER");
-    if (!choice || (std::strcmp(choice,"dlss") && std::strcmp(choice,"fsr31"))) return nullptr;
+    if (!choice || (std::strcmp(choice,"dlss") && std::strcmp(choice,"fsr31") && std::strcmp(choice,"off"))) return nullptr;
     // Unity may have loaded GameAssembly with RTLD_LOCAL. Pass its actual
     // handle to the plugin for IL2CPP lookups, even when launched outside cwd.
     Dl_info info{};
@@ -41,14 +41,20 @@ static const LinuxUpscaler *upscaler() {
 }
 // For the frame rate overlay (display_settings.cpp).
 int linuxPictureStats(int *size, char *name, int length) {
-    return upscaler() ? upscaler()->stats(size, name, length) : linuxSupersampleStats(size, name, length);
+    if (upscaler() && upscaler()->stats(size, name, length)) return 1;
+    return linuxSupersampleStats(size, name, length);
+}
+// A save of the Display page (display_settings.cpp). Without the plugin, upscaling waits for the next start.
+void setLinuxUpscale(unsigned long long settings) {
+    if (upscaler()) upscaler()->configure(settings);
 }
 
 Callback wrapLinuxSupersample(const char *, Callback);
 Callback wrapLinuxDisplay(const char *name, Callback call) {
     static const auto *api = upscaler();
-    if (!api) return wrapLinuxSupersample(name, std::move(call));
-    if (!call) return call;
+    // Supersampling runs inside the plugin's hooks: Display has one of the two on, or neither.
+    call = wrapLinuxSupersample(name, std::move(call));
+    if (!api || !call) return call;
     if (!std::strcmp(name,"UnityEngine.Camera::GetCullingParameters_Internal"))
         return [call=std::move(call)](State &s) {
             api->beforeCull(reinterpret_cast<P>(s.gpr.x0.qword));

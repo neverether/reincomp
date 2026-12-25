@@ -25,13 +25,14 @@ void log(const char *message, ...) {
 }
 
 std::mutex renderLock;
-std::atomic<bool> stopped{};
+std::atomic<bool> stopped{}; // the game is closing
+std::atomic<bool> failed{};  // HDR could not start; turning it on again on the Display page retries
 std::unique_ptr<VulkanOutput> output;
 GLXDrawable game{};
 bool observedSwap=false;
 
 void fail(const char *message) {
-    stopped=true;
+    failed=true;
     output.reset();
     log("SDR: %s",message);
 }
@@ -39,16 +40,16 @@ void clearErrors() { for (int i=0;i<16 && glGetError()!=GL_NO_ERROR;++i) {} }
 
 void beforeOverlay(int menuScene) {
     std::lock_guard guard(renderLock);
-    if (stopped) return;
+    if (stopped || failed) return;
     auto current=glXGetCurrentDrawable();
     if (!current || (game && current!=game)) return;
     if (!game) {
         game=current;
-        log("HDR requested for GLX window 0x%lx",game);
+        log("GLX window 0x%lx",game);
     }
     // Do not capture lighting or change the grade before the swap callback
     // is known to work. Other SDL backends can still play in SDR.
-    if (!observedSwap || bypass) return;
+    if (!observedSwap || bypass || !wanted) return;
     try {
         clearErrors();
         XWindowAttributes attr{};
@@ -58,8 +59,11 @@ void beforeOverlay(int menuScene) {
             return;
         }
         if (!output) {
+            // A game that started in SDR has its colors in REINCOMP_SCENE_COLOR; a save since then is waiting.
             Levels levels;
-            if (!levels.read(std::getenv("REINCOMP_HDR"))) return fail("invalid HDR levels");
+            if (auto saved=takeLevels()) levels=*saved;
+            else if (!levels.read(std::getenv("REINCOMP_HDR")) && !levels.read(std::getenv("REINCOMP_SCENE_COLOR")))
+                return fail("invalid HDR levels");
             output=std::make_unique<VulkanOutput>();
             output->start(game,attr.width,attr.height,levels);
         }
@@ -75,7 +79,7 @@ void beforeOverlay(int menuScene) {
 }
 void afterPostProcess(int) {
     std::lock_guard guard(renderLock);
-    if (stopped || bypass || !output || output->lightDisabled || !output->current()) return;
+    if (stopped || failed || bypass || !wanted || !output || output->lightDisabled || !output->current()) return;
     clearErrors();
     try { output->captureLighting(); }
     catch (const std::exception &e) {
@@ -85,12 +89,12 @@ void afterPostProcess(int) {
     }
 }
 void beforeSwap(GLXDrawable drawable) {
-    if (!requested || stopped) return;
+    if (!available || stopped) return;
     std::lock_guard guard(renderLock);
     if (stopped || !game || drawable!=game) return;
     observedSwap=true;
     if (!output || !output->current()) return;
-    if (bypass) return output->showSDR();
+    if (bypass || !wanted) return output->showSDR();
     try {
         clearErrors();
         output->present();
@@ -98,10 +102,17 @@ void beforeSwap(GLXDrawable drawable) {
 }
 }
 void afterCamera(Issue callback,bool menuScene) {
-    if (callback && !stopped) callback(beforeOverlay,menuScene);
+    if (callback && !stopped && !failed) callback(beforeOverlay,menuScene);
 }
 void postProcess(Record callback,void *command) {
-    if (callback && command && !stopped && !menu && !bypass) callback(command,afterPostProcess,0);
+    if (callback && command && !stopped && !failed && wanted && !menu && !bypass) callback(command,afterPostProcess,0);
+}
+// The Display page turned HDR on or off while the game runs. Unity's main thread.
+void show(bool on) {
+    std::lock_guard guard(renderLock);
+    if (on && !wanted) failed=false;
+    wanted=on;
+    log(on ? "HDR turned on" : "HDR turned off");
 }
 void shutdown() {
     std::lock_guard guard(renderLock);

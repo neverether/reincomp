@@ -374,20 +374,57 @@ static void frameStats(){
         static const auto stats=reinterpret_cast<frame_picture::Stats>(
             GetModuleHandleW(L"Fsr31.dll")?GetProcAddress(GetModuleHandleW(L"Fsr31.dll"),"FsrStats"):nullptr);
         frame_picture::fill(*picture,stats);
+        if(hdr::presenting.load())frame_picture::markHdr(*picture);
     });
     frame_stats_show(player_window::frameStatsCorner().load(std::memory_order_relaxed));
     frame_stats_frame();
 #endif
 }
+// Display's shadows, reflections and bloom: as the game started, and again
+// when a save of the Display page changes them (render_effects_change, which
+// compile_player.py adds to Bunker's module, puts the presets' own effects
+// back first).
+extern "C" int render_effects_change(int off);
 static void applyBunkerEffects(){
-    static int result=0;
-    static const bool ready=[]{
-        const char *value=std::getenv("REINCOMP_BUNKER_EFFECTS_OFF");
-        const int mask=value?std::atoi(value):0;
-        return mask>0 && mask<8 && render_effects_init(bunkerApi,bunkerLog,mask)==0;
-    }();
-    if(ready && !result && titleStarted.time_since_epoch().count())
+    static int result=0,applied=-1;
+    const int mask=live_display::current().effectsOff;
+    static const bool ready=render_effects_init(bunkerApi,bunkerLog,mask)==0;
+    if(!ready)return;
+    if(applied<0)applied=mask;
+    else if(mask!=applied){
+        applied=mask;
+        result=render_effects_change(mask);
+    }
+    if(!result && titleStarted.time_since_epoch().count())
         result=render_effects_apply();
+}
+// The other Display settings a save changes while the game runs: textures,
+// HDR on or off, and what the other two libraries need to know.
+static void applyLiveDisplay(const live_display::Settings &live){
+    static uint32_t seen=~0u;
+    const bool first=seen==~0u;
+    if(seen==live.pack())return;
+    const auto before=live_display::Settings::unpack(first?live.pack():seen);
+    seen=live.pack();
+    static const auto guest=GetModuleHandleW(L"GuestRuntime.dll");
+    static const auto setRate=reinterpret_cast<void(*)(int)>(GetProcAddress(guest,"NativeSetFrameRate"));
+    static const auto setIdle=reinterpret_cast<void(*)(int)>(GetProcAddress(guest,"NativeSetIdlePacing"));
+    static const auto setPacer=reinterpret_cast<void(*)(int)>(GetProcAddress(GetModuleHandleW(L"EngineCalls.dll"),"SetNativePresentRate"));
+    // The render-thread pacer carries limits of 121 to 165, from the start and after any save.
+    if(setPacer)setPacer(live_display::pacedRate(live.fps));
+    if(first)return; // the start's other settings came with the environment
+    if(setRate)setRate(live.fps);
+    if(setIdle)setIdle(live.idle);
+    if(live.textureSkip>=0){
+        static const auto limit=[]{auto it=registry.find("UnityEngine.QualitySettings::get_masterTextureLimit");
+            return it==registry.end()?nullptr:reinterpret_cast<int(*)()>(it->second);}();
+        static const auto setLimit=[]{auto it=registry.find("UnityEngine.QualitySettings::set_masterTextureLimit");
+            return it==registry.end()?nullptr:reinterpret_cast<void(*)(int)>(it->second);}();
+        if(limit && setLimit && limit()!=live.textureSkip)setLimit(live.textureSkip);
+    }
+    if(live.hdr!=before.hdr)hdr::show(live.hdr);
+    std::fprintf(stderr,"Display: saved settings applied while playing (limit %d, V-Sync %d, effects off %d, idle %d, textures %d, HDR %d)\n",
+                 live.fps,live.vsync,live.effectsOff,live.idle,live.textureSkip,live.hdr);
 }
 // The saved BGM, sound effect and voice volumes. AudioManager.Awake applies
 // them through Unity's AudioMixer before the mixer takes changes, so the game
@@ -437,8 +474,7 @@ static void applySavedVolume(){
 }
 // A zero target leaves the normal desktop frame limiter in control.
 static int desktopIdleTarget(int fps,int &interval,bool shortcut){
-    static const bool enabled=std::getenv("REINCOMP_BUNKER_IDLE")!=nullptr;
-    if(!enabled || fps<=30 || !interval || !titleStarted.time_since_epoch().count())return 0;
+    if(!live_display::current().idle || fps<=30 || !interval || !titleStarted.time_since_epoch().count())return 0;
     // Bunker keeps battles at full speed. Resolve the same live battle fields
     // as its mobile render_pace module, against the original class metadata.
     struct Battle {P instance;size_t context,game;};
@@ -547,11 +583,9 @@ static void observePlayerFrame(){
     static const bool inspect=GetEnvironmentVariableW(L"REINCOMP_TEST_TITLE_MOVIE",nullptr,0)!=0;
     static const bool titleDetails=GetEnvironmentVariableW(L"REINCOMP_NATIVE_INSPECT_TITLE",nullptr,0)!=0;
     static const bool checkpoint=GetEnvironmentVariableW(L"REINCOMP_NATIVE_CHECKPOINT",nullptr,0)!=0;
-    static const int requestedRate=[]{
-        const char *value=std::getenv("REINCOMP_TARGET_FPS");
-        if(!value)return 165;
-        return !std::strcmp(value,"game")?0:std::clamp(std::atoi(value),1,1000);
-    }();
+    // Display's settings as they are now: the start's, or the last save's (live-display.h).
+    const auto live=live_display::current();
+    const int requestedRate=live.fps;
     static auto start=Clock::now(),previous=start,window=start;
     static int lastFrame=-1,lastScene=-1,captures=0;
     static unsigned inspections=0;
@@ -568,10 +602,14 @@ static void observePlayerFrame(){
     pollBunkerTitle();
     pollNoticeDots();
     applyBunkerEffects();
+    applyLiveDisplay(live);
     if(titleStarted.time_since_epoch().count())frameStats();
 #endif
     applySavedVolume();
     player_window::install();
+    static uint32_t liveSeen=live.pack();
+    const bool liveChanged=liveSeen!=live.pack();
+    liveSeen=live.pack();
     if(const auto size=player_window::pendingResolution.exchange(0,std::memory_order_acq_rel)){
         if(width()!=int(size>>16) || height()!=int(size&0xffff))
             setSize(int(size>>16),int(size&0xffff),fullScreenMode(),0);
@@ -643,10 +681,10 @@ static void observePlayerFrame(){
         }
     }
     static int previousIdleTarget=0;
-    if(checkpoint && (idleTarget || idleTarget!=previousIdleTarget || lastFrame<0 || id%120==0)){
+    if(checkpoint && (idleTarget || idleTarget!=previousIdleTarget || liveChanged || lastFrame<0 || id%120==0)){
         int desired=idleTarget?idleTarget:requestedRate;
         if(!idleTarget && renderInterval==1 && desired>120 && desired<165 && actor && (actor()&13)==13 &&
-           std::getenv("REINCOMP_NATIVE_PRESENT_RATE")){
+           live_display::pacedRate(requestedRate)){
             // The render-thread pacer provides the requested rate only in
             // foreground play. Keep Unity's own cap when that pacer is idle.
             DWORD pid=0;GetWindowThreadProcessId(GetForegroundWindow(),&pid);
@@ -657,7 +695,7 @@ static void observePlayerFrame(){
             auto it=registry.find("UnityEngine.Screen::get_currentResolution_Injected");
             return it==registry.end()?nullptr:reinterpret_cast<desktop_pacing::Resolution>(it->second);
         }();
-        const int sync=idleTarget?0:desktop_pacing::sync(desired,desktop);
+        const int sync=idleTarget?0:desktop_pacing::sync(desired,desktop,live.vsync);
         if(desired && vsync()!=sync)setVsync(sync);
     }
     if(idleTarget!=previousIdleTarget && log){

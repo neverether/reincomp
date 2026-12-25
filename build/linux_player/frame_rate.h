@@ -12,6 +12,10 @@
 // Pass the previous target too, in case the game applied one of them just
 // before a live change of the Display cap.
 // The game's own rate ("game", 0) is left to the game.
+//
+// Story text and the characters that follow the player are paced as on
+// Windows: game_assembly.cpp installs AddPaceOverrides, and display_settings.cpp
+// keeps the rate they follow.
 #include "../../host/game_frame_rate.h"
 
 namespace linux_frame_rate {

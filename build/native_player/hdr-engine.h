@@ -5,8 +5,9 @@ namespace hdr_engine {
 using Record = void(*)(P);
 static thread_local P post{};
 static Call bind(const char *key, Call next) {
-    static auto record=std::getenv("REINCOMP_HDR") ?
-        reinterpret_cast<Record>(GetProcAddress(GetModuleHandleW(L"GameAssembly.dll"),"DesktopHdrPostProcess")) : nullptr;
+    // Always bound: Display's HDR switch can be saved on in a game that started
+    // without it. While HDR is off the event is not recorded (hdr::postProcess).
+    static auto record=reinterpret_cast<Record>(GetProcAddress(GetModuleHandleW(L"GameAssembly.dll"),"DesktopHdrPostProcess"));
     if(!record)return next;
     if(!std::strcmp(key,"UnityEngine.Rendering.CommandBuffer::set_name"))return [](State& s,void *fn){
         auto cmd=reinterpret_cast<P>(s.gpr.x0.qword);

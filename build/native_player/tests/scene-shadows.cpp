@@ -38,10 +38,13 @@ int main() {
 
     for (int i=0;i<140;++i) update(high,2,true,resolve);
     assert(writes==1);
+    assert(shader.marginTile(1024,2048)==512 && shader.marginTile(2048,2048)==1024); // made for 1024, two cascades or one
+    assert(shader.marginTile(512,512)==512 && shader.marginTile(0,2048)==0);       // another map, and no tile
     update(ultra,2,true,resolve);
-    assert(atlas==4096);
+    assert(atlas==4096 && shader.marginTile(4096,4096)==1024 && shader.marginTile(1024,2048)==1024);
     update(high,3,false,resolve);
     assert(atlas==1024 && render<true>(71,light)==light && render<false>(84,gamma)==gamma);
+    assert(!shader.enlarged && shader.marginTile(1024,1024)==1024 && shader.marginTile(2048,2048)==2048);
     update({0,0,30},4,true,resolve);
     assert(atlas==1024 && render<true>(71,light)[0]==0 && render<false>(84,gamma)==curve);
     limit=2048;

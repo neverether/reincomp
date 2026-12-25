@@ -36,7 +36,7 @@ func TestMain(m *testing.M) {
 func TestLinuxUpscaler(t *testing.T) {
 	t.Setenv("REINCOMP_UPSCALER", "dlss")
 	for _, tc := range []struct{ saved, want string }{
-		{"dlss", "dlss"}, {"fsr31", "fsr31"}, {"off", ""}, {"fsr4", ""}, {"dlss\nrenderer=software", ""},
+		{"dlss", "dlss"}, {"fsr31", "fsr31"}, {"off", "off"}, {"fsr4", "off"}, {"dlss\nrenderer=software", ""},
 	} {
 		display := desktopDisplay("upscale="+tc.saved+"\nfsr_quality=0\nfsr_sharpness=78\nsupersample=200", "", "", displayMode)
 		cmd := linuxCommand("/player/game", "root", "data", "", "", false, display)
@@ -48,7 +48,7 @@ func TestLinuxUpscaler(t *testing.T) {
 		if env["REINCOMP_UPSCALER"] != tc.want {
 			t.Errorf("%q selected %q", tc.saved, env["REINCOMP_UPSCALER"])
 		}
-		if tc.want != "" && (env["REINCOMP_FSR_QUALITY"] != "0" || env["REINCOMP_FSR_SHARPNESS"] != "78" || display.supersample != 0) {
+		if tc.want != "" && tc.want != "off" && (env["REINCOMP_FSR_QUALITY"] != "0" || env["REINCOMP_FSR_SHARPNESS"] != "78" || display.supersample != 0) {
 			t.Errorf("%q lost the quality or sharpening settings or enabled supersampling", tc.saved)
 		}
 	}
@@ -566,7 +566,7 @@ func TestDeckDisplay(t *testing.T) {
 		{120, "", "120", "1152x720"},
 		{0, "", "60", "1152x720"},
 		{60, "fps=120\nresolution=640", "120", "1024x640"},
-		{90, "fps=30\nresolution=default", "30", "1600x900"},
+		{90, "fps=30\nresolution=default", "30", "1280x800"},
 	} {
 		d := desktopDisplay(tc.conf, "", "", func() (int, int, int) { return 1280, 800, tc.hz })
 		if d.fps != tc.fps || d.size != tc.size {
@@ -575,7 +575,7 @@ func TestDeckDisplay(t *testing.T) {
 	}
 	t.Setenv("REINCOMP_DECK", "0")
 	d := desktopDisplay("", "", "", func() (int, int, int) { return 1280, 800, 60 })
-	if d.fps != "144" || d.size != "1600x900" {
+	if d.fps != "144" || d.size != "1280x800" {
 		t.Fatal("desktop defaults changed")
 	}
 }
@@ -608,7 +608,7 @@ func TestLinuxDisplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	state, _ := os.ReadFile(linuxDisplayFile(data))
-	if want := "width=1920\nheight=1080\nmode=borderless\nfps=143\ntexture_skip=1\neffects_off=5\nidle=1\nsupersample=0\nshadow_map=0\nshadow_strength=0\nshadow_detail=0\nframe_stats=0\nprofile=400,160,140,100,0,0,100,100\n"; string(state) != want {
+	if want := "width=1920\nheight=1080\nmode=borderless\nfps=143\ntexture_skip=1\neffects_off=5\nidle=1\nsupersample=0\nshadow_map=0\nshadow_strength=0\nshadow_detail=0\nframe_stats=0\nhdr=0\nupscale=644\nprofile=400,160,140,100,0,0,100,100\n"; string(state) != want {
 		t.Fatalf("display state = %q, want %q", state, want)
 	}
 	cmd := linuxCommand("/player/game", root, data, "view", "home", true, display)
@@ -625,13 +625,32 @@ func TestLinuxDisplay(t *testing.T) {
 	display, _ = savedDisplay(data, "", "", false)
 	writeLinuxDisplay(data, display)
 	state, _ = os.ReadFile(linuxDisplayFile(data))
-	if want := "width=0\nheight=0\nmode=exclusive\nfps=60\ntexture_skip=0\neffects_off=0\nidle=0\nsupersample=0\nshadow_map=4096\nshadow_strength=120\nshadow_detail=35\nframe_stats=0\nprofile=900,160,140,112,-27,0,100,100\n"; string(state) != want {
+	if want := "width=0\nheight=0\nmode=exclusive\nfps=60\ntexture_skip=0\neffects_off=0\nidle=0\nsupersample=0\nshadow_map=4096\nshadow_strength=120\nshadow_detail=35\nframe_stats=0\nhdr=1\nupscale=644\nprofile=900,160,140,112,-27,0,100,100\n"; string(state) != want {
 		t.Fatalf("native display state = %q", state)
 	}
 	hdrCommand := linuxCommand("/player/game", root, data, "view", "home", false, display)
 	env := strings.Join(hdrCommand.Env, "\n")
 	if !strings.Contains(env, "REINCOMP_HDR=900,160,140,112,-27,0,100,100") || !strings.Contains(env, "SDL_OPENGL_LIBRARY="+filepath.Join("/player", "GameAssembly.so")) {
 		t.Fatal("Linux HDR settings missing")
+	}
+	// The swap hook is there with HDR off too, so that a save can turn HDR on; never for Software.
+	display.hdr = false
+	if env := strings.Join(linuxCommand("/player/game", root, data, "view", "home", false, display).Env, "\n"); strings.Contains(env, "REINCOMP_HDR=") ||
+		!strings.Contains(env, "REINCOMP_HDR_HOOKS=1") || !strings.Contains(env, "SDL_OPENGL_LIBRARY="+filepath.Join("/player", "GameAssembly.so")) {
+		t.Fatalf("a start without HDR cannot take it on a save: %q", env)
+	}
+	display.software = true
+	if env := strings.Join(linuxCommand("/player/game", root, data, "view", "home", false, display).Env, "\n"); strings.Contains(env, "GameAssembly.so") || strings.Contains(env, "REINCOMP_HDR_HOOKS") {
+		t.Fatal("Software rendering got the HDR swap hook")
+	}
+	display.software, display.hdr = false, true
+	// A saved upscaler reaches the running game through the state file; FSR 4 is not on Linux.
+	for conf, want := range map[string]string{"upscale=dlss\nfsr_quality=3\nfsr_sharpness=45": "upscale=1455\n", "upscale=fsr4": "upscale=644\n", "supersample=200": "supersample=200\n"} {
+		live := desktopDisplay(conf, "", "", func() (int, int, int) { return 1920, 1080, 60 })
+		writeLinuxDisplay(data, live)
+		if state, _ := os.ReadFile(linuxDisplayFile(data)); !strings.Contains(string(state), want) || (conf == "supersample=200" && !strings.Contains(string(state), "upscale=644\n")) {
+			t.Errorf("%q: display state %q", conf, state)
+		}
 	}
 	if got := strings.Join(hdrCommand.Args[4:], " "); got != "-screen-fullscreen 1" {
 		t.Fatalf("native player arguments = %q", got)

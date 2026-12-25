@@ -1,5 +1,6 @@
 #include "windows_shared_preferences.h"
 #include "windows_app_registry.h"
+#include "windows_app_store.h"
 #include <algorithm>
 #include <stdexcept>
 #include <system_error>
@@ -66,7 +67,28 @@ SharedPreferencesBackend MakeWindowsSharedPreferencesBackend(std::u16string pack
     const auto value=name(store);const auto data=EncodeSharedPreferencesSnapshot(snapshot);Key key;auto status=RegCreateKeyExW(HKEY_CURRENT_USER,path.c_str(),0,nullptr,0,KEY_SET_VALUE|KEY_QUERY_VALUE|KEY_WOW64_64KEY,nullptr,&key.key,nullptr);if(status)return status;
     status=RegSetValueExW(key.key,value.c_str(),0,REG_BINARY,data.data(),static_cast<DWORD>(data.size()));if(status)return status;
     return RegFlushKey(key.key); // This bounded synchronous apply does real I/O.
-  };return backend;
+  };
+  // An installation's own files in place of the registry all installations
+  // share (windows_app_store.h). A store without a file yet is taken over
+  // from the registry once, where the launcher asks for it, and never after.
+  if(const auto dir=WindowsAppStoreDir();!dir.empty()){
+    auto file=[dir,name](const std::u16string&store){return dir/(name(store)+L".prefs");};
+    SharedPreferencesBackend files;
+    files.read=[file,registry=backend.read](const std::u16string&store)->std::optional<SharedPreferencesSnapshot>{
+      const auto path=file(store);DWORD status=0;
+      if(auto data=ReadAppStoreFile(path,kMaxBytes,status))return DecodeSharedPreferencesSnapshot(*data);
+      if(status)throw std::system_error(status,std::system_category(),"SharedPreferences file read");
+      if(!WindowsAppStoreImports())return {};
+      auto earlier=registry(store);
+      if(earlier){status=WriteAppStoreFile(path,EncodeSharedPreferencesSnapshot(*earlier));if(status)throw std::system_error(status,std::system_category(),"SharedPreferences file import");}
+      return earlier;
+    };
+    files.write=[file](const std::u16string&store,const SharedPreferencesSnapshot&snapshot)->uint32_t{
+      return WriteAppStoreFile(file(store),EncodeSharedPreferencesSnapshot(snapshot));
+    };
+    return files;
+  }
+  return backend;
 #else
   return {[](const std::u16string&)->std::optional<SharedPreferencesSnapshot>{throw std::runtime_error("Windows SharedPreferences backend unavailable on this host");},[](const std::u16string&,const SharedPreferencesSnapshot&)->uint32_t{throw std::runtime_error("Windows SharedPreferences backend unavailable on this host");}};
 #endif

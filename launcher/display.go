@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-// A normal launch in a fresh installation starts in a 1600x900 window.
+// A normal launch in a fresh installation starts in a 1080p window (smaller on a smaller screen).
 // Explicit command-line choices override the corresponding saved choice.
 type displaySettings struct {
 	fps, size, textureSkip                  string
@@ -31,6 +31,7 @@ type displaySettings struct {
 	shadowMap, shadowStrength, shadowDetail int
 	frameStats                              int  // the corner of Bunker's frame rate overlay (frame_stats.h), 0 for off
 	shadersOff                              bool // the game starts without preparing its shaders (shaders.go)
+	vsync                                   bool // frames wait for the screen: no tearing, and no more than its refresh rate
 	software                                bool // Mesa's llvmpipe on the CPU (renderer.go)
 	startCrashes                            int  // the crashes in a row before this start (renderer.go)
 }
@@ -68,7 +69,7 @@ func desktopDisplay(conf, fps, size string, mode func() (int, int, int)) display
 	}
 	nativeResolution := size == "" && settings["resolution"] == "native"
 	var width, height, hz int
-	if (fps == "" && settings["fps"] == "max") || (size == "" && settings["resolution"] != "" && settings["resolution"] != "default") {
+	if (fps == "" && settings["fps"] == "max") || size == "" {
 		width, height, hz = mode()
 	}
 	if fps == "" {
@@ -88,7 +89,9 @@ func desktopDisplay(conf, fps, size string, mode func() (int, int, int)) display
 		}
 	}
 	if size == "" {
-		size = "1600x900"
+		// 1080p unless another size is chosen. Display files from before 1.11 may say "default",
+		// which was a 1600x900 window.
+		size = "1920x1080"
 		if deck == "1" && settings["resolution"] == "720" {
 			size = "1280x720"
 		}
@@ -96,7 +99,12 @@ func desktopDisplay(conf, fps, size string, mode func() (int, int, int)) display
 			switch value := settings["resolution"]; value {
 			case "native":
 				size = fmt.Sprintf("%dx%d", width, height)
-			case "540", "640", "720", "900", "1080", "1440", "2160":
+			default:
+				switch value {
+				case "540", "640", "720", "900", "1080", "1440", "2160":
+				default:
+					value = "1080"
+				}
 				edge, _ := strconv.Atoi(value)
 				short := min(width, height)
 				edge = min(short, edge)
@@ -149,7 +157,8 @@ func desktopDisplay(conf, fps, size string, mode func() (int, int, int)) display
 		hdrPaper: integer("hdr_paper", 160, 80, 400), hdrUI: integer("hdr_ui", 140, 80, 400),
 		hdrColor: integer("hdr_color", 100, 0, 200), hdrHue: integer("hdr_hue", 0, -180, 180),
 		hdrWarmth: integer("hdr_warmth", 0, -100, 100), hdrContrast: integer("hdr_contrast", 100, 50, 150),
-		hdrMidtones: integer("hdr_midtones", 100, 50, 150), shadersOff: settings["shaders"] == "off"}
+		hdrMidtones: integer("hdr_midtones", 100, 50, 150), shadersOff: settings["shaders"] == "off",
+		vsync: settings["vsync"] == "on"}
 }
 
 // The launcher and its save commands can also be built on a non-Windows host.
@@ -190,11 +199,93 @@ func (display displaySettings) colorProfile() string {
 		display.hdrColor, display.hdrHue, display.hdrWarmth, display.hdrContrast, display.hdrMidtones)
 }
 
+// liveMessage packs what a save changes in the running Windows player beyond
+// its window and colors: the frame limit (0 for the game's own), effects, idle
+// pacing, V-Sync, HDR on or off and textures. Matches live_display::Settings
+// in build/native_player/live-display.h.
+func (display displaySettings) liveMessage() uintptr {
+	fps, _ := strconv.Atoi(display.fps) // "game" is 0
+	if fps < 0 || fps > 1000 {
+		fps = 0
+	}
+	skip, _ := strconv.Atoi(display.textureSkip)
+	word := uintptr(fps) | uintptr(display.effectsOff&7)<<10 | uintptr(skip+1)<<16
+	for bit, on := range map[uint]bool{13: display.idle, 14: display.vsync, 15: display.hdr && !display.software} {
+		if on {
+			word |= 1 << bit
+		}
+	}
+	return word
+}
+
+// displayNote is what a save could not change in the running game. The
+// Display page shows it after "Saved."
+type displayNote string
+
+func (note displayNote) Error() string { return string(note) }
+
+// upscaleMessage packs the upscaler, its quality and sharpness, and
+// supersampling for the running Windows player. Matches fsr31::live::Config
+// in build/native_player/fsr31-live.h.
+func (display displaySettings) upscaleMessage() uintptr {
+	mode := map[string]uintptr{"fsr31": 1, "fsr4": 2, "dlss": 3}[display.upscaler]
+	scale := map[int]uintptr{150: 1, 200: 2}[display.supersample]
+	return mode | uintptr(display.fsrQuality&7)<<2 | uintptr(display.sharpness&127)<<5 | scale<<12
+}
+
+// restartNeeded is a saved renderer or graphics card. A game process keeps the
+// graphics driver it started with, so the Display page offers to restart the
+// game (the launcher's /restart).
+type restartNeeded string
+
+func (text restartNeeded) Error() string { return string(text) }
+
+// restartFor compares what Display asked for when the game started with what
+// it asks for now.
+func restartFor(asked, saved displaySettings) error {
+	if saved.software != asked.software {
+		return restartNeeded("The renderer changes when the game restarts.")
+	}
+	if saved.gpu != asked.gpu {
+		return restartNeeded("The graphics card changes when the game restarts.")
+	}
+	return nil
+}
+
+// errUpscalingWaits is a running player without the upscaler plugin: it
+// started on the CPU, or the plugin could not be loaded.
+var errUpscalingWaits = errors.New("the running game has no upscaler plugin")
+
+// restartNote names what such a player takes only at its next start.
+func restartNote(started, saved displaySettings) error {
+	if saved.upscaler == started.upscaler && saved.supersample == started.supersample &&
+		(saved.upscaler == "" || (saved.fsrQuality == started.fsrQuality && saved.sharpness == started.sharpness)) {
+		return nil
+	}
+	return displayNote("Upscaling changes the next time the game starts.")
+}
+
 func (display displaySettings) colorEnvironment() string {
 	if display.hdr && !display.software {
 		return "REINCOMP_HDR=" + display.colorProfile()
 	}
 	return "REINCOMP_SCENE_COLOR=" + display.colorProfile()
+}
+
+// registrySettings reports an installation that was played while the game's
+// settings were still in the Windows registry and has not moved them into its
+// own prefs folder yet. The player then takes them over once. A new
+// installation starts without them, so another one's settings stay out of it.
+func registrySettings(data string) bool {
+	if _, err := os.Stat(filepath.Join(data, "prefs")); err == nil {
+		return false
+	}
+	for _, played := range []string{"player.log", filepath.Join(previousRun, "player.log"), "window-size"} {
+		if _, err := os.Stat(filepath.Join(data, played)); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 func desktopCommand(game, root, data string, display displaySettings, windowSize string) (*exec.Cmd, error) {
@@ -207,6 +298,9 @@ func desktopCommand(game, root, data string, display displaySettings, windowSize
 	cmd.Env = append(os.Environ(), "REINCOMP_NATIVE_CHECKPOINT=1", "REINCOMP_DESKTOP_BUNDLES=1",
 		"REINCOMP_INTERACTIVE_WINDOW=1", "REINCOMP_WINDOW_WIDTH="+width, "REINCOMP_WINDOW_HEIGHT="+height,
 		"REINCOMP_INSTALL_ROOT="+root, "REINCOMP_PLAYER_DATA="+data, "REINCOMP_TARGET_FPS="+display.fps)
+	if registrySettings(data) {
+		cmd.Env = append(cmd.Env, "REINCOMP_PREFS_IMPORT=1")
+	}
 	if os.Getenv("REINCOMP_BENCHMARK_HIGHEST") != "1" {
 		cmd.Env = append(cmd.Env, fmt.Sprintf("REINCOMP_SCENE_SHADOWS=%d,%d,%d",
 			display.shadowMap, display.shadowStrength, display.shadowDetail))
@@ -232,6 +326,9 @@ func desktopCommand(game, root, data string, display displaySettings, windowSize
 			cmd.Env = append(cmd.Env, "REINCOMP_NATIVE_PRESENT_RATE="+display.fps)
 		}
 	}
+	if display.vsync {
+		cmd.Env = append(cmd.Env, "REINCOMP_VSYNC=1")
+	}
 	if display.windowMode == "borderless" {
 		cmd.Env = append(cmd.Env, "REINCOMP_NATIVE_FULLSCREEN=1")
 	}
@@ -249,14 +346,20 @@ func desktopCommand(game, root, data string, display displaySettings, windowSize
 		cmd.Env = append(cmd.Env, "REINCOMP_GPU="+display.gpu) // gpu-choice.h
 	}
 	cmd.Env = append(cmd.Env, display.colorEnvironment())
-	if display.upscaler != "" {
-		// REINCOMP_FSR31 loads the upscaler plugin; REINCOMP_UPSCALER picks FSR 3.1, FSR 4 or DLSS in it.
-		cmd.Env = append(cmd.Env, "REINCOMP_FSR31=1", "REINCOMP_UPSCALER="+display.upscaler, "REINCOMP_FSR_QUALITY="+strconv.Itoa(display.fsrQuality),
+	if !display.software {
+		// REINCOMP_FSR31 loads the upscaler plugin; REINCOMP_UPSCALER picks FSR 3.1, FSR 4 or DLSS in it, or
+		// "off". It is loaded at every start on a graphics card, so that a save of the Display page can
+		// turn upscaling or supersampling on while the game runs (upscaleMessage).
+		upscaler := display.upscaler
+		if upscaler == "" {
+			upscaler = "off"
+		}
+		cmd.Env = append(cmd.Env, "REINCOMP_FSR31=1", "REINCOMP_UPSCALER="+upscaler, "REINCOMP_FSR_QUALITY="+strconv.Itoa(display.fsrQuality),
 			"REINCOMP_FSR_SHARPNESS="+strconv.Itoa(display.sharpness))
-	}
-	if display.supersample != 0 {
-		// The same plugin, with no upscaler: it sets the pipeline's render scale and the final pass's viewport.
-		cmd.Env = append(cmd.Env, "REINCOMP_FSR31=1", "REINCOMP_SUPERSAMPLE="+strconv.Itoa(display.supersample))
+		if display.supersample != 0 {
+			// The same plugin, with no upscaler: it sets the pipeline's render scale and the final pass's viewport.
+			cmd.Env = append(cmd.Env, "REINCOMP_SUPERSAMPLE="+strconv.Itoa(display.supersample))
+		}
 	}
 	return cmd, nil
 }

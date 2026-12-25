@@ -1,11 +1,11 @@
 /* Layout only. The Pod Programs shell supplies type, colour, controls and motion. */
 .mod-sources {
-  display: flex; align-items: stretch; gap: clamp(16px, 3vw, 48px);
+  display: flex; align-items: stretch; gap: clamp(14px, 1.7vw, 30px);  /* as the tabs of the pages below */
   margin: 0 0 var(--gap, 16px); border-bottom: 1px solid var(--line, currentColor);
 }
 .mod-sources > * {
   display: inline-flex; align-items: center; min-height: 44px;
-  padding: 4px 2px 8px; color: inherit; text-decoration: none;
+  padding: 9px 3px; color: inherit; text-decoration: none;
   border-bottom: 2px solid transparent; font-weight: 600;
 }
 .mod-sources [aria-current] { border-color: currentColor; }

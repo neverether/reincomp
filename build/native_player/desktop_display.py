@@ -11,6 +11,9 @@ from urllib.request import Request as ControlRequest, urlopen
 from fastapi import APIRouter, Form, Request
 
 WINDOW_MODES = {"windowed": "Windowed", "borderless": "Borderless fullscreen", "exclusive": "Exclusive fullscreen"}
+# Off: frames go out as soon as they are drawn, above the screen's refresh rate too, and may tear.
+# On: every frame waits for the screen, so the frame rate stops at its refresh rate.
+VSYNC = {"off": "Off", "on": "On"}
 SHADOW_MAPS = {"0": "Game default", "2048": "High (2048)", "4096": "Ultra (4096)"}
 SHADOW_LEVELS = (("shadow_strength", "Cast strength", 100, 0, 150),
                  ("shadow_detail", "Dark detail", 0, 0, 100))
@@ -186,7 +189,7 @@ def install(control, token):
     import android_display as display
     import bunker_text
 
-    display.DEFAULTS.update(fps="144", idle="off", heat="off")
+    display.DEFAULTS.update(fps="144", resolution="1080", idle="off", heat="off")
     if (os.getenv("REINCOMP_DECK") or os.getenv("SteamDeck")) == "1":
         display.DEFAULTS.update(fps="max", resolution="720")
     # The most the players take (they stop at 1000). Bunker 2.10.2 has no word for it.
@@ -195,7 +198,7 @@ def install(control, token):
         ("max", "pods.display.option.fps_max"),
         ("1000", unlimited if bunker_text.t(unlimited) != unlimited else "Unlimited")]
     display.RESOLUTIONS = [
-        ("default", "1600 × 900"), *[(str(edge), f"{edge}p") for edge in (540, 640, 720, 900, 1080, 1440, 2160)],
+        *[(str(edge), f"{edge}p") for edge in (540, 640, 720, 900, 1080, 1440, 2160)],
         ("native", "pods.display.option.res_native")]
     def present(*names):
         return all(Path(__file__).with_name(name).is_file() for name in names)
@@ -271,6 +274,10 @@ def install(control, token):
         result["supersample"] = supersample if supersample in SUPERSAMPLE else "off"
         result["frame_stats"] = stored["frame_stats"] if stored.get("frame_stats") in dict(corners) else "off"
         result["shaders"] = "off" if stored.get("shaders") == "off" else "on"
+        result["vsync"] = "on" if stored.get("vsync") == "on" else "off"
+        # A file from before 1.11 may hold "default", the 1600 × 900 window that is no longer offered.
+        if result.get("resolution") not in dict(display.RESOLUTIONS):
+            result["resolution"] = display.DEFAULTS["resolution"]
         result["hdr"] = "on" if stored.get("hdr") == "on" else "off"
         size = stored.get("shadow_map")
         result["shadow_map"] = size if size in SHADOW_MAPS else "0"
@@ -294,11 +301,29 @@ def install(control, token):
             "active": "display", "settings": now, "fps": display.FPS, "upscalers": display.UPSCALE,
             "cards": [(value, name, runs_dlss(value)) for value, name in choices], "ran_on": ran[1] if ran else "",
             "runs_dlss": runs_dlss,
-            "window_modes": WINDOW_MODES.items(), "resolutions": display.RESOLUTIONS, "textures": display.TEXTURES, "idle": display.IDLE,
-            "effects": display.EFFECT, "message": message, "error": error, "linux": linux, "renderers": offered,
+            "window_modes": WINDOW_MODES.items(), "vsyncs": VSYNC.items(), "resolutions": display.RESOLUTIONS, "textures": display.TEXTURES, "idle": display.IDLE,
+            "effects": display.EFFECT, "message": message, "error": error, "restart_waiting": restart["waiting"], "linux": linux, "renderers": offered,
             "supersampling": SUPERSAMPLE.items() if supersampling else (), "corners": corners, "shaders": prepares_shaders,
             "hdr_levels": HDR_LEVELS, "hdr_colors": HDR_COLORS,
             "shadow_maps": SHADOW_MAPS.items(), "shadow_levels": SHADOW_LEVELS})
+
+    # A saved renderer or graphics card that the running game cannot take: the page offers to restart it.
+    restart = {"waiting": ""}
+
+    @router.post("/display/restart")
+    def restart_game():
+        restart["waiting"] = ""
+        if not control:
+            return display.redirect(error="The game is not running.")
+        request = ControlRequest(f"{control}/restart", data=b"", headers={"X-Bunker-Token": token})
+        try:
+            with urlopen(request, timeout=10):
+                pass
+        except HTTPError as exc:
+            return display.redirect(error=exc.read(512).decode(errors="replace").strip())
+        except OSError:
+            return display.redirect(error="The launcher did not respond. Close the game and start it again.")
+        return display.redirect(message="The game is restarting.")
 
     @router.post("/display")
     def save(fps: str = Form(...), resolution: str = Form(...), textures: str = Form("full"),
@@ -314,7 +339,8 @@ def install(control, token):
              hdr_contrast: int | None = Form(None, ge=50, le=150),
              hdr_midtones: int | None = Form(None, ge=50, le=150),
              window_mode: str = Form(None), renderer: str = Form(None), supersample: str = Form(None),
-             frame_stats: str = Form(None), gpu: str = Form(None), shaders: str = Form(None)):
+             frame_stats: str = Form(None), gpu: str = Form(None), shaders: str = Form(None),
+             vsync: str = Form(None)):
         previous = settings()
         if gpu is None:
             gpu = previous["gpu"]
@@ -334,6 +360,10 @@ def install(control, token):
             shaders = previous["shaders"]
         if shaders not in ("on", "off"):
             return display.redirect(error="Choose when to prepare shaders.")
+        if vsync is None:
+            vsync = previous["vsync"]
+        if vsync not in VSYNC:
+            return display.redirect(error="Choose a valid V-Sync setting.")
         if fsr_quality is None:
             fsr_quality = previous["fsr_quality"]
         if fsr_sharpness is None:
@@ -372,6 +402,8 @@ def install(control, token):
                     target.write(f"frame_stats={frame_stats}\n")
                 if shaders == "off":
                     target.write("shaders=off\n")
+                if vsync == "on":
+                    target.write("vsync=on\n")
                 target.write(f"shadow_map={shadow_map}\n")
                 for key, level in (("shadow_strength", shadow_strength), ("shadow_detail", shadow_detail)):
                     target.write(f"{key}={level if level is not None else previous[key]}\n")
@@ -389,24 +421,28 @@ def install(control, token):
             if stage is not None:
                 stage.unlink(missing_ok=True)
                 stage.with_name(stage.name+".tmp").unlink(missing_ok=True)
+        note = ""
         if control:
             resize = int(previous["resolution"] != resolution)
             request = ControlRequest(f"{control}/display?resize={resize}", data=b"", headers={"X-Bunker-Token": token})
             try:
-                with urlopen(request, timeout=10):
-                    pass
+                # The running game takes the save at once. The launcher answers with what waits for the next start.
+                with urlopen(request, timeout=10) as answer:
+                    note = answer.read(512).decode(errors="replace").strip()
+                    restart["waiting"] = note if answer.headers.get("X-Bunker-Restart") else ""
             except HTTPError as exc:
                 return display.redirect(error=exc.read(512).decode(errors="replace").strip())
             except OSError:
                 return display.redirect(error="Display settings saved for the next launch. The player did not respond.")
+        if restart["waiting"]:
+            return display.redirect(message="Saved. " + note)
         if renderer != previous["renderer"]:
             # The renderer is chosen as the player starts; a running game keeps its own.
             return display.redirect(message="Saved. The renderer changes the next time the game starts.")
         if gpu != previous["gpu"]:
             return display.redirect(message="Saved. The graphics card changes the next time the game starts.")
-        if linux and (upscale != previous["upscale"] or (upscale != "off" and
-                      (fsr_quality != previous["fsr_quality"] or fsr_sharpness != previous["fsr_sharpness"]))):
-            return display.redirect(message="Saved. Restart the game to apply the upscaling settings.")
+        if note:
+            return display.redirect(message="Saved. " + note)
         return display.redirect(message=bunker_text.t("pods.runtime.saved", next=bunker_text.t("pods.runtime.deploy")))
 
     display.router = router

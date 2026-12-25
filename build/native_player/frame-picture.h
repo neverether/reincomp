@@ -25,4 +25,13 @@ template<class Picture> void fill(Picture &picture,Stats stats) {
     picture.height=size[1];
     std::snprintf(picture.scaler,sizeof picture.scaler,"%s",shortName(name).c_str());
 }
+
+// While the HDR output is showing, the overlay's line says so after how the picture is made: "Native HDR",
+// "DLSS HDR". Without an upscaler's name the overlay picks that word itself, so the same choice is made here.
+template<class Picture> void markHdr(Picture &picture) {
+    const int off=picture.screen_width>picture.width ? picture.screen_width-picture.width : picture.width-picture.screen_width;
+    const bool same=picture.screen_width<=0 || picture.screen_height<=0 || off<=2;
+    const std::string how=*picture.scaler ? picture.scaler : same ? "Native" : picture.width>picture.screen_width ? "Supersampled" : "Stretched";
+    std::snprintf(picture.scaler,sizeof picture.scaler,"%s HDR",how.c_str());
+}
 }

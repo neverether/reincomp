@@ -20,6 +20,10 @@ struct SceneFrame {
     float nearClip, farClip, verticalFov, jitterX, jitterY, sharpness;
     Matrix clipFromWorld, worldFromClip;
     bool reversed;
+    // Display's choice for this frame (fsr31-live.h): which upscaler, and the
+    // count of choices so far, so a new one is tried afresh after a failure.
+    int choice{};
+    uint32_t attempt{};
 };
 enum RenderEvent { Composite, MenuScene };
 bool menuReady(uint32_t index);

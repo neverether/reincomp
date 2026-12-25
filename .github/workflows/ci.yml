@@ -107,6 +107,30 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./field-step.exe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $compiler -std=c++17 -O2 -static build/native_player/tests/story-text-pace.cpp -o story-text-pace.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./story-text-pace.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $compiler -std=c++17 -O2 -static build/native_player/tests/follower-pace.cpp -o follower-pace.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./follower-pace.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $compiler -std=c++17 -O2 -static build/native_player/tests/present-sync.cpp -o present-sync.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./present-sync.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $compiler -std=c++17 -O2 -static build/native_player/tests/live-display.cpp -o live-display.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./live-display.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $compiler -std=c++17 -O2 -static build/native_player/tests/fsr31-live.cpp -o fsr31-live.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./fsr31-live.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $compiler -std=c++17 -O2 -static -DADDRESS_SIZE_BITS=64 -Ithird_party/remill-include -Ihost build/native_player/tests/registry-file.cpp host/windows_shared_preferences.cpp host/windows_android_id.cpp -ladvapi32 -o registry-file.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./registry-file.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & $compiler -std=c++17 -O2 -static -DADDRESS_SIZE_BITS=64 -Ithird_party/remill-include build/native_player/tests/gc-suspension.cpp host/filesystem.cpp host/growdown_memory.cpp runtime/runtime.cpp -latomic -lbcrypt -o gc-suspension.exe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./gc-suspension.exe

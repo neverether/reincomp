@@ -18,11 +18,14 @@ inline bool deck() {
 
 // Let the display clock pace a matching target. Leave the engine's software
 // cap in charge for unmatched rates, missing mode information and idle play.
-inline int syncCount(bool onDeck,int fps,int hz) {
-    return onDeck && fps>30 && fps<=120 && fps==hz ? 1 : 0;
+// With Display's V-Sync on, every frame waits for the screen.
+inline int syncCount(bool onDeck,int fps,int hz,bool vsync=false) {
+    return vsync || (onDeck && fps>30 && fps<=120 && fps==hz) ? 1 : 0;
 }
 using Resolution=void(*)(int *);
-inline int sync(int fps, Resolution current) {
+// vsync is Display's V-Sync as it is now: both players apply a save while the game runs.
+inline int sync(int fps, Resolution current, bool vsync=false) {
+    if(vsync)return 1;
     if(!deck() || !current || fps<=30 || fps>120)return 0;
     // Unity 2019.4 Resolution contains width, height and integer refreshRate.
     int mode[3]{};

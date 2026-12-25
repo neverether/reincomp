@@ -558,8 +558,13 @@ func linuxCommand(game, root, data, view, home string, window bool, display disp
 		"REINCOMP_LAUNCHER_URL="+home, "REINCOMP_VIEW_STATE="+view, "REINCOMP_DISPLAY_FILE="+linuxDisplayFile(data), display.colorEnvironment())
 	// The camera hooks are selected once, when Unity registers its calls.
 	// Override any inherited choice, especially after switching to Software.
+	// On a graphics card the plugin is loaded with the upscaler off too: a
+	// save of the Display page can then turn it on while the game runs.
 	choice := display.upscaler
-	if display.software || (choice != "fsr31" && choice != "dlss") {
+	if choice != "fsr31" && choice != "dlss" {
+		choice = "off"
+	}
+	if display.software {
 		choice = ""
 	}
 	cmd.Env = append(cmd.Env, "REINCOMP_UPSCALER="+choice)
@@ -570,10 +575,12 @@ func linuxCommand(game, root, data, view, home string, window bool, display disp
 	if window {
 		cmd.Env = append(cmd.Env, "REINCOMP_VIEW_SOCKET="+linuxViewSocket(data))
 	}
-	if display.hdr && !display.software && os.Getenv("SDL_OPENGL_LIBRARY") == "" {
+	if !display.software && os.Getenv("SDL_OPENGL_LIBRARY") == "" {
 		// GameAssembly exports SDL's GLX swap entry point. Its libGL
 		// dependency supplies the normal graphics driver for this process.
-		cmd.Env = append(cmd.Env, "SDL_OPENGL_LIBRARY="+filepath.Join(cmd.Dir, "GameAssembly.so"))
+		// With HDR off the swap passes straight through, and a save of the
+		// Display page can turn HDR on while the game runs.
+		cmd.Env = append(cmd.Env, "SDL_OPENGL_LIBRARY="+filepath.Join(cmd.Dir, "GameAssembly.so"), "REINCOMP_HDR_HOOKS=1")
 	}
 	cmd.Env = append(cmd.Env, linuxGraphics(display)...)
 	return cmd
@@ -659,6 +666,18 @@ func writeLinuxDisplay(data string, display displaySettings) error {
 	state += fmt.Sprintf("shadow_map=%d\nshadow_strength=%d\nshadow_detail=%d\n",
 		display.shadowMap, display.shadowStrength, display.shadowDetail)
 	state += fmt.Sprintf("frame_stats=%d\n", display.frameStats)
+	if display.vsync {
+		state += "vsync=1\n"
+	}
+	// HDR on or off and the upscaler, its quality and sharpness (fsr31-live.h; supersampling has its own line).
+	hdr, live := 0, display
+	if display.hdr && !display.software {
+		hdr = 1
+	}
+	if live.supersample = 0; live.upscaler == "fsr4" {
+		live.upscaler = ""
+	}
+	state += fmt.Sprintf("hdr=%d\nupscale=%d\n", hdr, live.upscaleMessage())
 	state += "profile=" + display.colorProfile() + "\n"
 	path := linuxDisplayFile(data)
 	if err := os.WriteFile(path+".part", []byte(state), 0644); err != nil {

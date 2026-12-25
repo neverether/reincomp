@@ -1,5 +1,6 @@
 #include "windows_android_id.h"
 #include "windows_app_registry.h"
+#include "windows_app_store.h"
 #include <algorithm>
 #include <stdexcept>
 #include <system_error>
@@ -16,7 +17,7 @@ std::function<std::optional<std::u16string>()> MakeWindowsAndroidIdReader(std::u
 #ifdef _WIN32
   static_assert(sizeof(wchar_t)==sizeof(char16_t));
   auto path=WindowsAppRegistryPath(package)+L"\\SecureSettings";
-  return [path=std::move(path)]()->std::optional<std::u16string>{
+  auto registry=[path=std::move(path)]()->std::optional<std::u16string>{
     struct Key {HKEY value=nullptr;~Key(){if(value)RegCloseKey(value);}} key;
     auto status=RegOpenKeyExW(HKEY_CURRENT_USER,path.c_str(),0,KEY_QUERY_VALUE|KEY_WOW64_64KEY,&key.value);
     if(status==ERROR_FILE_NOT_FOUND)return {};
@@ -37,6 +38,29 @@ std::function<std::optional<std::u16string>()> MakeWindowsAndroidIdReader(std::u
     if(data[length-1]||std::find(data.begin(),data.begin()+length-1,L'\0')!=data.begin()+length-1)
       throw std::runtime_error("Settings.Secure android_id registry value is not one terminated String");
     return std::u16string(data.begin(),data.begin()+length-1);
+  };
+  // An installation's own file in place of the registry all installations
+  // share (windows_app_store.h): the ID as UTF-16, taken over from the
+  // registry once where the launcher asks for it.
+  const auto dir=WindowsAppStoreDir();
+  if(dir.empty())return registry;
+  return [file=dir/L"android_id",registry=std::move(registry)]()->std::optional<std::u16string>{
+    DWORD status=0;
+    if(auto data=ReadAppStoreFile(file,65536,status)){
+      if(data->empty()||data->size()%sizeof(char16_t))throw std::runtime_error("Settings.Secure android_id file has an unsupported size");
+      std::u16string id(data->size()/sizeof(char16_t),u'\0');std::copy(data->begin(),data->end(),reinterpret_cast<uint8_t*>(id.data()));
+      if(id.find(u'\0')!=std::u16string::npos)throw std::runtime_error("Settings.Secure android_id file is not one String");
+      return id;
+    }
+    if(status)throw std::system_error(status,std::system_category(),"Settings.Secure android_id file read");
+    if(!WindowsAppStoreImports())return {};
+    auto earlier=registry();
+    if(earlier&&!earlier->empty()){
+      const auto bytes=reinterpret_cast<const uint8_t*>(earlier->data());
+      status=WriteAppStoreFile(file,std::vector<uint8_t>(bytes,bytes+earlier->size()*sizeof(char16_t)));
+      if(status)throw std::system_error(status,std::system_category(),"Settings.Secure android_id file import");
+    }
+    return earlier;
   };
 #else
   return []()->std::optional<std::u16string>{throw std::runtime_error("Windows Android ID registry backing is unavailable on this host");};

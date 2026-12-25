@@ -21,12 +21,20 @@ type playerSession struct {
 	closed       chan struct{}
 	editorGone   chan struct{}
 	applyDisplay func(pid int, resize bool) error
-	started      func(pid int)
-	windowClosed <-chan struct{}
+	// resuming is set for the start that follows a restart asked for by the
+	// Display page: the game then goes past its title screen by itself.
+	resuming bool
+	// restartFailed puts the renderer and graphics card of the game before a
+	// restart back, after the restarted game ended with an error at once. It
+	// reports whether the game should be started once more.
+	restartFailed func() bool
+	started       func(pid int)
+	windowClosed  <-chan struct{}
 }
 
 type playerRequest struct {
 	stop    bool
+	restart bool // close the game and start it again, for a renderer or graphics card saved on the Display page
 	display bool
 	resize  bool
 	result  chan error
@@ -36,6 +44,13 @@ var closePlayerWindow = func(pid int) bool { return false }
 
 // How long a game asked to close may take before the launcher ends it.
 var playerCloseWait = 10 * time.Second
+
+// A restart is answered before the game closes: on Windows the page that asked
+// is inside the game's window. This long is left for the page to show its answer.
+var restartNotice = 1200 * time.Millisecond
+
+// A restarted game that ends with an error within this time did not start.
+var restartCrashWindow = 40 * time.Second
 var applyPlayerDisplay = func(pid int, display displaySettings, resize bool) error {
 	return errors.New("the native player is unavailable")
 }
@@ -52,11 +67,11 @@ func openPlayerSession(token string) (*playerSession, error) {
 			http.Error(w, "Forbidden", http.StatusForbidden)
 			return
 		}
-		if r.Method != http.MethodPost || (r.URL.Path != "/stop" && r.URL.Path != "/start" && r.URL.Path != "/display") {
+		if r.Method != http.MethodPost || (r.URL.Path != "/stop" && r.URL.Path != "/start" && r.URL.Path != "/display" && r.URL.Path != "/restart") {
 			http.NotFound(w, r)
 			return
 		}
-		req := playerRequest{stop: r.URL.Path == "/stop", display: r.URL.Path == "/display", resize: r.URL.Query().Get("resize") != "0", result: make(chan error, 1)}
+		req := playerRequest{stop: r.URL.Path == "/stop", restart: r.URL.Path == "/restart", display: r.URL.Path == "/display", resize: r.URL.Query().Get("resize") != "0", result: make(chan error, 1)}
 		// A disconnected browser does not own the game process. The local editor
 		// finishes the accepted stop/edit/start sequence on its own connection.
 		ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
@@ -72,6 +87,19 @@ func openPlayerSession(token string) (*playerSession, error) {
 		}
 		select {
 		case err := <-req.result:
+			var again restartNeeded
+			if errors.As(err, &again) {
+				// Saved; the page offers to restart the game for it.
+				w.Header().Set("X-Bunker-Restart", "1")
+				w.Write([]byte(again))
+				return
+			}
+			var note displayNote
+			if errors.As(err, &note) {
+				// Saved and applied, except what the game takes only as it starts.
+				w.Write([]byte(note))
+				return
+			}
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusConflict)
 				return
@@ -103,10 +131,17 @@ func (s *playerSession) play(makePlayer func() (*exec.Cmd, error), menu *resourc
 		menu.mu.Unlock()
 	}
 	var restart *playerRequest
+	afterRestart := false
+session:
 	for {
 		cmd, err := makePlayer()
 		if err == nil {
 			err = cmd.Start()
+		}
+		s.resuming = false
+		var restartedAt time.Time
+		if afterRestart {
+			restartedAt, afterRestart = time.Now(), false
 		}
 		if restart != nil {
 			restart.result <- err
@@ -129,6 +164,12 @@ func (s *playerSession) play(makePlayer func() (*exec.Cmd, error), menu *resourc
 				case <-stopServices:
 					return menu.stopped(errReturnToLauncher, err)
 				default:
+					if err != nil && !restartedAt.IsZero() && time.Since(restartedAt) < restartCrashWindow &&
+						s.restartFailed != nil && s.restartFailed() {
+						log.Print("The restarted game ended at once; starting it again with the renderer and graphics card it had.")
+						s.resuming = true
+						continue session
+					}
 					return err
 				}
 			case <-s.windowClosed:
@@ -143,6 +184,24 @@ func (s *playerSession) play(makePlayer func() (*exec.Cmd, error), menu *resourc
 				if req.display {
 					req.result <- s.applyDisplay(cmd.Process.Pid, req.resize)
 					continue
+				}
+				if req.restart {
+					req.result <- nil
+					time.Sleep(restartNotice)
+					if closePlayerWindow(cmd.Process.Pid) {
+						select {
+						case <-exited:
+						case <-time.After(playerCloseWait):
+							log.Print("The game did not close in time; ending its process.")
+							cmd.Process.Kill()
+							<-exited
+						}
+					} else {
+						cmd.Process.Kill()
+						<-exited
+					}
+					s.resuming, afterRestart = true, true
+					continue session
 				}
 				if !req.stop {
 					req.result <- nil
