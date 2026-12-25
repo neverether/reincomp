@@ -41,6 +41,14 @@ def module(name, path):
     return obj
 
 
+def game_patch(bunker):
+    """Bunker's checked game patches. The script imports its neighbours in android/tools."""
+    tools = bunker/'android/tools'
+    if str(tools) not in sys.path:
+        sys.path.append(str(tools))
+    return module('bunker_game_patch',tools/'game_patch.py')
+
+
 def verify_bunker(bunker, pin=None):
     """Check the exact source revision even when several checkouts share VERSION."""
     pin = pin or json.loads((ROOT/'bunker.lock.json').read_bytes())['bunker']
@@ -512,7 +520,7 @@ def prepare(a, folder, work, server, deps, pods, bunker, cxx):
     with zipfile.ZipFile(notices) as z:
         if not json.loads(z.read('notices.json'))['notices']:
             raise ValueError('Empty notice pack')
-    patch = module('bunker_game_patch',bunker/'android/tools/game_patch.py')
+    patch = game_patch(bunker)
     with zipfile.ZipFile(a.apk) as z:
         metadata = z.read('assets/bin/Data/Managed/Metadata/global-metadata.dat')
         image = z.read('lib/arm64-v8a/libil2cpp.so')

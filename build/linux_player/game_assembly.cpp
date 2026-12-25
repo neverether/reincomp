@@ -73,8 +73,8 @@ static std::atomic<uint64_t> mainThread{};
 static struct { operator uint64_t() const { return mainThread.load(std::memory_order_relaxed); } } owner;
 static uint64_t GetCurrentThreadId() { return uint64_t(gettid()); }
 #include "../native_player/ui-vertex.h"
-#include "../native_player/shadow-margin.h"
 }
+#include "../native_player/shadow-margin.h"
 std::function<void(State &)> bindUnityMethod(const char *, void *, unsigned assetPort,const std::filesystem::path &);
 void installLinuxOctoDownloads(const unsigned &portOffset);
 void installLinuxGamePages(BunkerViewLink &view,const unsigned &portOffset);

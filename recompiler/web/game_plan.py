@@ -45,7 +45,7 @@ def prepare(apk, bunker, cxx, out):
     release = json.loads((ROOT / 'bunker.lock.json').read_text())['bunker']['release']
     if 'v' + (bunker / 'VERSION').read_text().strip() != release:
         raise ValueError(f'Expected Bunker {release}')
-    patch = native_release.module('bunker_game_patch', bunker / 'android/tools/game_patch.py')
+    patch = native_release.game_patch(bunker)
     out.mkdir(parents=True, exist_ok=True)
     with ZipFile(apk) as archive, tempfile.TemporaryDirectory() as work:
         metadata_path = 'assets/bin/Data/Managed/Metadata/global-metadata.dat'

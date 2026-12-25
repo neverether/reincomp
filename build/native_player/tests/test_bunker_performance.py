@@ -19,6 +19,9 @@ CHECKOUT = os.environ.get("BUNKER_CHECKOUT")
 
 @unittest.skipUnless(CHECKOUT, "set BUNKER_CHECKOUT to a prepared checkout")
 class DesktopAssets(unittest.TestCase):
+    def test_game_patches_load_with_their_neighbours(self):
+        self.assertTrue(callable(native_release.game_patch(Path(CHECKOUT)).patch_library))
+
     def test_mobile_movement_stages_twice(self):
         from prepare_mobile_mods import stage_mobile_movement
 
