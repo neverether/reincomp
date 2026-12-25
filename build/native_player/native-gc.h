@@ -4,7 +4,6 @@
 #include "gc-suspension.h"
 #include "gc-mark.h"
 #include "lock-counting.h"
-#include <chrono>
 extern "C" Memory *GAME_SUB(825aad50)(State &,addr_t,Memory *);
 extern "C" Memory *GAME_SUB(825aae3c)(State &,addr_t,Memory *);
 extern "C" Memory *GAME_SUB(825b25d0)(State &,addr_t,Memory *);
@@ -27,7 +26,7 @@ struct Thread {
     size_t bytes{};
     bool suspended{},published{},scanned{};
     bool guestOwned{};
-    addr_t record{},previousSp{},guestHigh{};
+    addr_t record{},previousSp{},guestLow{},guestHigh{};
     uint8_t previousBlocked{};
 };
 static Thread pool[limit];
@@ -39,6 +38,13 @@ static bool scannedEpoch;
 static unsigned epochs,scans,heldStops; // heldStops: taken back because the thread held a lock
 static const bool measurePauses=std::getenv("REINCOMP_PROFILE_FRAME_CPU")!=nullptr;
 static LARGE_INTEGER pauseStart;
+// Set while the original collector waits for the Android-created workers to answer it.
+static std::atomic<DWORD> awaiting{};
+static ULONGLONG awaitingSince;
+struct AwaitWorkers {
+    AwaitWorkers(){awaitingSince=GetTickCount64();awaiting=GetCurrentThreadId();}
+    ~AwaitWorkers(){awaiting=0;}
+};
 struct SenderRoots {
     DWORD tid{};
     unsigned count{};
@@ -115,6 +121,46 @@ static void snapshotSelf(Thread &t){
     RtlCaptureContext(&t.context);
     copyStack(t,true);
 }
+// Stops one of Unity's threads, copies its Windows stack and tells the collector
+// where its guest stack is.
+static void park(Thread &t){
+    // Workers must finish host calls before they can park. Never freeze
+    // an external thread halfway through a file operation or allocation.
+    const char *error=suspendOutsideLocks(t.handle,t.tib,t.context,t.suspended,heldStops,[](auto &&suspend){
+        auto files=playerFiles->LockForThreadSuspension();
+        recomp::WithGuestMemoryRead([&]{
+            auto signalLock=signals->LockForThreadSuspension();
+            _lock_file(stderr);
+            suspend();
+            _unlock_file(stderr);
+        });
+    });
+    if(error)fail(error);
+    // The worker stays parked. Grow the snapshot outside the shared locks.
+    copyStack(t,false);
+    if(!t.published){t.previousBlocked=load<uint8_t>(t.record+0x21);t.previousSp=load<addr_t>(t.record+0x18);}
+    // While inside game code the guest stack and all translated register spills can hold roots.
+    // Outside an invocation it has returned in full. The Windows snapshot is scanned in either case.
+    store(t.record+0x18,(t.depth.load()||t.previousBlocked)?t.guestLow:t.guestHigh-16);
+    store<uint8_t>(t.record+0x21,1);t.published=true;
+}
+// The collector sleeps while it waits for workers (game_bootstrap.cpp). One that
+// does not answer may need something only a stopped thread can give, such as a lock
+// inside Unity or a wake-up that was on its way. Let those threads go on for a moment
+// and stop them again: no root has been read yet, and they cannot leave the
+// collector's list, whose lock this thread holds.
+static void sleeping(){
+    if(awaiting.load(std::memory_order_relaxed)!=GetCurrentThreadId()||GetTickCount64()-awaitingSince<250)return;
+    unsigned count=0;
+    for(auto &t:pool)if(t.published&&t.suspended){
+        if(ResumeThread(t.handle)==DWORD(-1))fail("cannot release a stopped thread");
+        t.suspended=false;++count;
+    }
+    Sleep(2);
+    for(auto &t:pool)if(t.published)park(t);
+    std::fprintf(stderr,"Native GC epoch=%u: a worker did not answer, so %u stopped threads ran on for a moment\n",epochs,count);std::fflush(stderr);
+    awaitingSince=GetTickCount64();
+}
 static Memory *stop(State &s,addr_t pc,Memory *m){
     if(stopped)fail("nested world stop");
     if(measurePauses)QueryPerformanceCounter(&pauseStart);
@@ -162,38 +208,11 @@ static Memory *stop(State &s,addr_t pc,Memory *m){
         const auto high=attr.stack_base+attr.stack_size;
         const auto scanHigh=(load<uint8_t>(r+0x20)&4)?load<addr_t>(GAME_PC(879a6ac0)):load<addr_t>(r+0x28);
         if(high!=scanHigh)fail("guest scanner high differs from registered stack");
-        // Workers must finish host calls before they can park. Never freeze
-        // an external thread halfway through a file operation or allocation,
-        // nor while it holds one of our own locks: this thread soon needs them.
-        for(const auto begin=std::chrono::steady_clock::now();;){
-            const char *error=nullptr;
-            {
-                auto files=playerFiles->LockForThreadSuspension();
-                recomp::WithGuestMemoryRead([&]{
-                    auto signalLock=signals->LockForThreadSuspension();
-                    _lock_file(stderr);
-                    error=suspendExternal(t.handle,t.context,t.suspended);
-                    _unlock_file(stderr);
-                });
-            }
-            if(error)fail(error);
-            if(held_locks::of(t.tib)<=0)break;
-            ++heldStops;
-            // A lock kept this long belongs to a thread that waits with it. Go on as before.
-            if(std::chrono::steady_clock::now()-begin>std::chrono::milliseconds(50))break;
-            if(ResumeThread(t.handle)==DWORD(-1))fail("cannot resume a thread that holds a lock");
-            t.suspended=false;
-            SwitchToThread();
-        }
-        // The worker stays parked. Grow the snapshot outside the shared locks.
-        copyStack(t,false);
-        t.record=r;t.previousBlocked=load<uint8_t>(r+0x21);t.previousSp=load<addr_t>(r+0x18);t.guestHigh=high;
-        // While inside game code the guest stack and all translated register spills can hold roots.
-        // Outside an invocation it has returned in full. The Windows snapshot is scanned in either case.
-        const auto guestLow=(t.depth.load()||t.previousBlocked)?attr.stack_base:high-16;
-        store(r+0x18,guestLow);store<uint8_t>(r+0x21,1);t.published=true;
+        t.record=r;t.guestLow=attr.stack_base;t.guestHigh=high;
+        park(t);
     }
-    auto result=GAME_SUB(825aad50)(s,pc,m);
+    Memory *result;
+    {AwaitWorkers wait;result=GAME_SUB(825aad50)(s,pc,m);}
     // Android-created workers have now parked with the original collector's
     // signal handler. Keep its guest stack record and add their Windows roots.
     for(auto &t:pool){
@@ -234,7 +253,8 @@ static Memory *section(State &s,addr_t pc,Memory *m){
     visit();return result;
 }
 static Memory *start(State &s,addr_t pc,Memory *m){
-    auto result=GAME_SUB(825aae3c)(s,pc,m);
+    Memory *result;
+    {AwaitWorkers wait;result=GAME_SUB(825aae3c)(s,pc,m);}
     if(!stopped)fail("restart without recorded stop");
     NativeNetworkLeaveWaits(false);
     unsigned parked=0,scanned=0;size_t bytes=0;
@@ -265,6 +285,7 @@ static Memory *start(State &s,addr_t pc,Memory *m){
     return result;
 }
 }
+extern "C" void NativeCollectorSleeps(){native_gc::sleeping();}
 // The original external-stop entry holds the collector lock before its final
 // tail branch. Liveness traverses the explicit roots submitted by the engine.
 extern "C" __declspec(dllexport) Memory *NativeStopWorldForLiveness(State &s,addr_t pc,Memory *m){

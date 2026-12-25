@@ -12,7 +12,6 @@
 #include <limits>
 #include <memory>
 #include <mutex>
-#include <shared_mutex>
 #include <stdexcept>
 
 #include "runtime.h"
@@ -151,22 +150,28 @@ Memory *finish_guest_call(ExecutionContext &context, GuestCallFrame &frame,
   }
 }
 // Exclusive operations and provider callbacks share this lock. Plain guest
-// stores update reservation epochs atomically. The Windows slim lock spins
-// briefly before parking, which suits these short sections.
+// stores update reservation epochs atomically. The sections are short, so on
+// Windows a thread that finds the lock taken keeps trying by itself. Nobody has
+// to wake it: the collector stops Unity's threads wherever they are, and one
+// stopped before it had woken the others left them asleep and the game frozen.
 class TrackingLock {
  public:
 #ifdef _WIN32
-  void lock() noexcept { AcquireSRWLockExclusive(&lock_); }
-  void unlock() noexcept { ReleaseSRWLockExclusive(&lock_); }
-  void lock_shared() noexcept { AcquireSRWLockShared(&lock_); }
-  void unlock_shared() noexcept { ReleaseSRWLockShared(&lock_); }
+  void lock() noexcept { if (taken_.exchange(true, std::memory_order_acquire)) wait(); }
+  void unlock() noexcept { taken_.store(false, std::memory_order_release); }
  private:
-  SRWLOCK lock_ = SRWLOCK_INIT;
+  __attribute__((noinline)) void wait() noexcept {
+    for (unsigned tries = 0;; tries = (tries + 1) % 512) {
+      if (tries < 100) for (unsigned i = 0; i < 1u << std::min(tries, 5u); ++i) YieldProcessor();
+      else if (tries < 200) SwitchToThread();
+      else Sleep(tries < 511 ? 0 : 1); // the owner may be waiting for a processor
+      if (!taken_.load(std::memory_order_relaxed) && !taken_.exchange(true, std::memory_order_acquire)) return;
+    }
+  }
+  std::atomic<bool> taken_{false};
 #else
   void lock() { lock_.lock(); }
   void unlock() noexcept { lock_.unlock(); }
-  void lock_shared() { lock(); }
-  void unlock_shared() noexcept { unlock(); }
  private:
   std::mutex lock_;
 #endif
@@ -971,8 +976,8 @@ extern "C" {
 uint64_t __remill_aarch64_load_exclusive(State &state, addr_t address, uint64_t size, uint64_t) {
   auto &context = exclusive_context(state, address, size);
   // Loads publish into their own execution context. The shared page counters
-  // are atomic, and the read lock excludes provider writes and store-exclusive.
-  std::shared_lock<TrackingLock> lock(memory_tracking().lock);
+  // are atomic, and the lock excludes provider writes and store-exclusive.
+  std::lock_guard<TrackingLock> lock(memory_tracking().lock);
   clear_reservation_unlocked(context.reservation);
   const auto epoch = publish_granule_unlocked(address);
   uint64_t value = 0;
@@ -1013,7 +1018,7 @@ void __remill_aarch64_load_exclusive_pair(State &state, addr_t address, uint64_t
   if (element_size != 4 && element_size != 8) fail("unsupported exclusive pair element width", address);
   if (!first || !second) fail("invalid exclusive pair output", address);
   auto &context = exclusive_context(state, address, element_size * 2, true);
-  std::shared_lock<TrackingLock> lock(memory_tracking().lock);
+  std::lock_guard<TrackingLock> lock(memory_tracking().lock);
   clear_reservation_unlocked(context.reservation);
   const auto epoch = publish_granule_unlocked(address);
   uint128_t value = 0;

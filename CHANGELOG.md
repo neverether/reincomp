@@ -21,6 +21,10 @@ This release comes with [Bunker 2.12.0](https://github.com/veritr1x/bunker/relea
 - Larger shadow maps no longer make lit surfaces flicker.
 - The frame rate overlay says HDR while HDR is on.
 
+### Loading
+
+- The Windows game no longer freezes now and then while it loads.
+
 ### Controls and menus
 
 - Press **E** to examine, enter or talk. Enter still works.

@@ -124,6 +124,7 @@ extern "C" Memory *GAME_SUB(7042cab4)(State &,addr_t,Memory *);  // Unity core t
 
 #ifdef REINCOMP_EMBEDDED_PLAYER
 extern "C" bool NativePlayerSenderRoots(State *const *,size_t);
+extern "C" void NativeCollectorSleeps(); // build/native_player/native-gc.h
 #endif
 namespace {
 using namespace unity_image;
@@ -1350,6 +1351,9 @@ int main(int argc,char **argv){
     runtime.AddImport(usleep_marker,[&,usleep_marker](State &s){
       const auto microseconds=s.gpr.x0.dword;const auto caller=s.gpr.x30.qword;
       try{
+#ifdef REINCOMP_EMBEDDED_PLAYER
+        NativeCollectorSleeps();
+#endif
         sleep_bridges.Dispatch(s,usleep_marker,nullptr);
         if(!GameQuietTrace())std::fprintf(stderr,"Game bootstrap: original usleep microseconds=%u LR=%#llx result=%d errno=%d\n",microseconds,(unsigned long long)caller,int32_t(s.gpr.x0.dword),files.Error());
       }catch(const std::exception &e){std::fprintf(stderr,"Game bootstrap: original usleep LR=%#llx failed:%s\n",(unsigned long long)caller,e.what());std::abort();}
