@@ -10,6 +10,10 @@ above the dated sections it holds.
 - **Esc** goes back from Summons, the Menu and other pages that ignored it, and **B** does on a controller.
 - **F11** shows and hides the frame rate overlay while you play.
 
+### RecompLauncher
+
+- Started from RecompLauncher, Bunker no longer checks for or offers a release: RecompLauncher installs them, and Options says so.
+
 ## 1.11.0 (2026-12-25)
 
 This release comes with [Bunker 2.12.0](https://github.com/veritr1x/bunker/releases/tag/v2.12.0), which adds titles and albums to the Archive’s music.

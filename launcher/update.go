@@ -55,6 +55,13 @@ func newerVersion(next, current string) bool {
 	return false
 }
 
+// RecompLauncher installs every release itself and sets RECOMPLAUNCHER=1 for
+// the games it starts. A game that updated itself there would replace files
+// under it, so this launcher neither checks for a release nor offers one.
+var managedInstall = os.Getenv("RECOMPLAUNCHER") == "1"
+
+const managedNotice = "RecompLauncher keeps this installation up to date."
+
 func latestWindowsRelease(ctx context.Context) (windowsRelease, error) {
 	return checkWindowsRelease(ctx, version, &http.Client{Timeout: 5 * time.Second})
 }
@@ -63,7 +70,7 @@ func latestWindowsRelease(ctx context.Context) (windowsRelease, error) {
 // AutoInstall only controls what the launcher does with a compatible build.
 // Offline players can still start, and disabling checks makes no request.
 func startupOffer(prefs launcherPreferences, check func(context.Context) (windowsRelease, error)) windowsRelease {
-	if !prefs.Updates {
+	if managedInstall || !prefs.Updates {
 		return windowsRelease{}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -421,6 +428,10 @@ func updatePlayer(ctx context.Context, root, exe string, release windowsRelease,
 // without the window, and without the restart. EXE is the Windows player,
 // which says how it ended in a window when it was started without a terminal.
 func updateNow(root, exe string) error {
+	if managedInstall {
+		showNotice(managedNotice)
+		return nil
+	}
 	release, err := latestRelease(context.Background())
 	if err != nil {
 		return fmt.Errorf("The newest release could not be checked: %w", err)

@@ -91,7 +91,7 @@ setTimeout(function late(){if(behindGame())setTimeout(late,500);else reveal()},3
 {{ option('import-master','launcher.menu.import_master') }}{{ option('export-save','launcher.menu.export_save') }}{{ option('import-save','launcher.menu.import_save') }}
 {{ heading('launcher.menu.support') }}{{ option('show-log','launcher.menu.log') }}<a id="export-log" class="option" href="logs.zip" download>{{ t('launcher.menu.export_log') }} (.zip)</a>
 {{ option('auto-deploy','launcher.menu.auto_deploy_on') }}{{ option('display-theme','launcher.display.title') }}{{ option('updates','launcher.menu.updates_on') }}{{ option('check-updates','launcher.menu.check_updates') }}
-<button class="option" id="auto-install" hidden></button>
+<button class="option" id="auto-install" hidden></button><button class="option" id="managed-updates" disabled hidden>RecompLauncher keeps this up to date</button>
 <a class="option" href="/display" data-program aria-disabled="true">{{ t('launcher.menu.app_settings') }}</a>
 <button class="option" data-dialog="help-dialog">{{ t('launcher.menu.help') }}</button><button class="option" data-dialog="about-dialog">{{ t('launcher.menu.about') }}</button>
 </div>
@@ -473,7 +473,7 @@ function renderState(s){
   el('auto-deploy').disabled=s.busy||s.deployed;
   activeSession=s.services||s.deployed;
   el('install-update').disabled=s.busy||(s.services&&!s.running);
-  el('auto-install').hidden=!s.portableUpdate;
+  el('auto-install').hidden=!s.portableUpdate||!!settings?.managed;
   el('deploy').disabled=s.busy||(!inGame&&(!s.ready||s.deployed||checkingStartup));
   const paired=settings?.serverHost?.includes('~');
   for(const link of programLinks){
@@ -749,6 +749,9 @@ async function prefs(changes){
   el('display-theme').textContent=words['menu.display'].replace('__MODE__',words['display.'+settings.theme]);
   for(const b of document.querySelectorAll('[data-theme-choice]'))b.setAttribute('aria-pressed',String(b.dataset.themeChoice===settings.theme));
   el('updates').textContent=words[settings.updates?'menu.updates_on':'menu.updates_off'];
+  // RecompLauncher installs every release itself: no check, no offer, one line in their place.
+  el('updates').hidden=el('check-updates').hidden=!!settings.managed;
+  el('managed-updates').hidden=!settings.managed;
 }
 if(design)design.onclick=async()=>{
   design.disabled=true;
@@ -809,7 +812,7 @@ el('later').onclick=()=>{pendingAuto=false;postponed=true;presentOffer();update(
 release.addEventListener('cancel',()=>{pendingAuto=false;postponed=true});
 release.onclick=e=>{if(e.target===release)el('later').click()};
 el('skip').onclick=async()=>{pendingAuto=false;try{await prefs({skipped:latest});presentOffer();update()}catch(e){notice(words['menu.check_updates'],e.message)}};
-const initialPreferences=syncTheme().then(()=>{if(settings.updates)checkUpdate(false,true)}).catch(e=>{reveal();detail(e.message)});
+const initialPreferences=syncTheme().then(()=>{if(settings.updates&&!settings.managed)checkUpdate(false,true)}).catch(e=>{reveal();detail(e.message)});
 update();
 </script>
 </body></html>

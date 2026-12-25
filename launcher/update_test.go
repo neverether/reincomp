@@ -57,6 +57,15 @@ func TestAutoDeployChecksBeforeLaunch(t *testing.T) {
 			}
 		})
 	}
+	// Under RecompLauncher no request is made, whatever the preferences say.
+	managedInstall = true
+	defer func() { managedInstall = false }()
+	if got := startupOffer(launcherPreferences{Updates: true, AutoInstall: true}, func(context.Context) (windowsRelease, error) {
+		t.Fatal("checked for a release under RecompLauncher")
+		return newRelease, nil
+	}); got.Version != "" {
+		t.Fatalf("offer under RecompLauncher = %+v", got)
+	}
 }
 
 func TestUpdateWaitsForLunarTearExit(t *testing.T) {

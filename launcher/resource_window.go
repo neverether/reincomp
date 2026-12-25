@@ -389,6 +389,7 @@ func startLauncherWithOffer(root, server, assets, master, dump string, ready, in
 	if l.linux {
 		portableUpdate = canUpdateLinux(root)
 	}
+	portableUpdate = portableUpdate && !managedInstall
 	var available windowsRelease
 	updateError := filepath.Join(l.data, "update-error.txt")
 	if msg, e := os.ReadFile(updateError); e == nil {
@@ -571,7 +572,10 @@ func startLauncherWithOffer(root, server, assets, master, dump string, ready, in
 			}
 			appearance = p
 			out.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(out).Encode(p)
+			json.NewEncoder(out).Encode(struct {
+				launcherPreferences
+				Managed bool `json:"managed,omitempty"`
+			}{p, managedInstall})
 		case "check-server":
 			// The Server dialog's Check: does a Bunker server answer at this host and asset port? Nothing is saved.
 			if r.Method != http.MethodPost || r.Header.Get("Origin") != "http://"+addr {
@@ -610,7 +614,10 @@ func startLauncherWithOffer(root, server, assets, master, dump string, ready, in
 			startup = windowsRelease{}
 			w.mu.Unlock()
 			var err error
-			if release.Version == "" {
+			if managedInstall {
+				// No request leaves this computer: the page asks only if it is an older one.
+				release = windowsRelease{Version: version}
+			} else if release.Version == "" {
 				release, err = latestRelease(r.Context())
 			}
 			if err != nil {

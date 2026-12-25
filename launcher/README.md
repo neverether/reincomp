@@ -106,6 +106,9 @@ server stopped. Under **Options → Import save backup**, select your Bunker
 backup ZIP or the emulator's `game.db`. Select **Deploy** to resume with the
 imported save. The previous save is kept in `.bunker-player/data/server.before-import`.
 
+Started from RecompLauncher, the launcher makes no update check and shows no offer.
+RecompLauncher installs each release, and Options says so in place of the update items.
+
 In the portable Windows player, **Options → Check for updates** checks the latest
 published reincomp release. **About** shows the player and bundled Bunker versions.
 **Update and restart** appears when the matching Windows package is published.
