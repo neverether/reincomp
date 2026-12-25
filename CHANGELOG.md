@@ -7,40 +7,29 @@ above the dated sections it holds.
 
 ## 1.10.0 (2026-12-25)
 
-The Windows player now draws nearly twice as many frames. Your graphics driver gets the game’s effects ready before the game starts, so fights and new scenes freeze far less. A game that fell back to slow software rendering finds its own way back to your graphics card. This release comes with [Bunker 2.11.0](https://github.com/veritr1x/bunker/releases/tag/v2.11.0), whose Archive plays the game’s live-drawn stories and shows its 3D sets with the game’s own sky, light and effects.
+This release comes with [Bunker 2.11.0](https://github.com/veritr1x/bunker/releases/tag/v2.11.0): stories and a better 3D viewer in the Archive, more choice in **Bunker’s All in One**, and fixes for stamina, Arena rewards and Blackhorn weapons ([#50](https://github.com/veritr1x/reincomp/issues/50)).
 
 ### Faster and smoother
 
-- **Nearly twice the frame rate on Windows.** On our test PC, with the new **Unlimited** setting, the Quest menu now runs at about 430 frames a second instead of 235, a walk through a story quest at about 780 instead of 415, and a Subjugation fight at about 180 instead of 100. If you play with a limit such as 60 or 120 FPS, each frame takes your processor about half as long, so a slower PC can hold that limit more often. The Japanese edition only gets a part of this for now.
-- **Fewer freezes in fights and new scenes.** The game used to stop for a moment whenever your graphics driver met a new effect. Your driver now gets these effects, called shaders, ready before the game starts. The first time, that takes half a minute or more, depending on your computer. It happens again after a driver update. Other starts only take a moment to check that everything is still there. You can press **Skip** at any time, and the next start picks up from there. To turn this off, set **Pod Programs › Display › Graphics › Prepare shaders** to **Off** ([#48](https://github.com/veritr1x/reincomp/issues/48)).
-- **Freezes when you connect a device.** On Windows, the game stopped for a moment when you connected or removed headphones, a USB hub or any other device, because it looked through all controllers again each time. Now it only does that when a PlayStation controller comes or goes.
-- **No longer stuck on software rendering.** If the game was killed while it was starting, the launcher mistook that for a graphics crash. From then on the game ran on the processor instead of the graphics card, which is very slow. Now only real crashes count, and it takes two in a row. The game also returns to your graphics card on its own, after one start or, if it keeps crashing, after the next update. While software rendering is on, the launcher tells you. To switch back yourself, open **Pod Programs › Display** and set **Renderer** to **GPU** ([#49](https://github.com/veritr1x/reincomp/issues/49)).
-- **Starts that never finished.** On Windows, about one start in 60 stopped before the title screen and stayed there. That no longer happens.
+- The Windows game draws nearly twice as many frames. The Japanese edition only gets part of this for now.
+- Fights and new scenes freeze far less, because shaders are now prepared before the game starts. This takes half a minute or more the first time, and you can skip it ([#48](https://github.com/veritr1x/reincomp/issues/48)).
+- Connecting headphones or a USB hub no longer freezes the game for a moment on Windows.
+- The game no longer gets stuck on slow software rendering ([#49](https://github.com/veritr1x/reincomp/issues/49)).
+- The game no longer gets stuck before the title screen. On Windows, this happened in about one start in 60.
 
 ### Display settings
 
-- **Unlimited frame rate.** The game draws as many frames as your PC can, past your screen’s refresh rate. It uses more power and makes more heat.
-- **Graphics card.** On a computer with more than one card, you can now choose which one runs the game, starting with the next launch. The page also shows the card the game last ran on.
-- **NVIDIA DLSS** is offered only when the game runs on an NVIDIA card. Before, you could also choose it on a PC whose NVIDIA card was not in use or had been removed. The game then ran without an upscaler, although the page promised FSR 3.1.
-- **Power saving in the game’s settings** keeps the frame rate you chose and only turns graphics effects off. Before, it drew 10 frames a second on Linux, and on Windows at the 30 FPS setting. At 30 FPS, the **Low** graphics setting did the same.
-- **Frame rate overlay.** Its small labels, such as **FPS** and the resolution, stay readable. After a while they had turned into pieces of other letters.
-- **More tabs.** **Screen** holds the window, resolution, HDR and frame rate, and **Graphics** holds the renderer, graphics card, upscaling and effects. **Scene color** and **3D shadows** keep their own.
+- You can choose an **Unlimited** frame rate and which graphics card runs the game.
+- **Screen** and **Graphics** now have their own tabs.
+- NVIDIA DLSS is only offered when the game runs on an NVIDIA card.
+- Power saving keeps the frame rate you chose instead of dropping to 10 FPS.
+- The small labels in the frame rate overlay stay readable.
 
-### The launcher and the Bunker window
+### Launcher
 
-- **The launcher’s new design** now stays on screen from **Deploy** until the game appears. Before, the original design came back for a moment. On Linux, the launcher’s window blocked the new design, so you only saw the original one. It now opens there too.
-- **Time left.** The launcher now shows about how long it still needs to check, import or download your game files. An update shows its progress only once.
-- **Ghost controller input in the Bunker on Linux.** Lists in the Bunker no longer scroll on their own when a controller reports a stick off centre as it opens. Versions 1.3.0 to 1.9.1 fixed this in the game, but were packed with an older Bunker window that lacked the fix. The window also now writes `.reincomp/bunker-pad.log` (`.reincomp-jp/` for JP), which 1.7.0 announced ([#33](https://github.com/veritr1x/reincomp/issues/33)).
-
-### New in Bunker 2.11.0
-
-- **Stories and movies in the Archive.** Play 45 Records, 21 Dark Memories and 12 Recollections of Dusk from start to finish, with voices, music and sounds. Every cutscene plays under its own title, in your game’s language, with the game’s subtitles where there are any.
-- **The Archive’s 3D viewer** shows every set with the game’s own sky, light, moving water and particles. Hair and cloth swing with each motion, and hands close around their weapon. Put several costumes into one scene, swap the sky, sharpen the picture with **High detail**, or let the model fill the whole screen.
-- **Summons.** Choose which characters, weapon types, costumes or weapons **Bunker’s All in One** gives you. Chapter summon boxes keep track of what you have drawn. Many other summons now match Japan’s rate tables and recordings.
-- **Rewards and the Arena.** Stamina, BP, Arena rewards and lost items no longer get stuck after you turn the calendar off. Every Arena battle brings three new opponents again, and you can ascend the five Blackhorn weapons from the Subjugation missions ([#50](https://github.com/veritr1x/reincomp/issues/50)).
-- **Pod Programs** is easier to read, and its bars and buttons are tidier on every screen size. **Story Jump** follows both routes of The Sun and the Moon. Editing your save right after an update no longer fails.
-
-The [Bunker 2.11.0 release notes](https://github.com/veritr1x/bunker/releases/tag/v2.11.0) list every change.
+- The new design stays on screen from **Deploy** until the game appears, on Linux too.
+- It shows how much time is left while it checks, imports or downloads files.
+- On Linux, lists in the Bunker no longer scroll on their own when a controller is connected ([#33](https://github.com/veritr1x/reincomp/issues/33)).
 
 ## 1.9.1 (2026-12-23)
 
