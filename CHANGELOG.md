@@ -3,34 +3,38 @@
 What changed, newest first, by date and area. A release's heading comes
 above the dated sections it holds.
 
-## Unreleased
+## 1.11.0 (2026-12-25)
 
-- Story text keeps the game's own pace at higher frame rates, where letters and the boxes that go on by themselves ran several times too fast.
-- Characters in 3D areas no longer move too fast above 240 fps.
-- Display settings apply to the running game when you save, HDR and the upscaler included. Only the renderer and graphics card need a restart.
-- After a renderer or graphics card is saved, Display offers to restart the game, which then passes its title screen by itself on Windows.
-- In the field E uses the mark over something to examine, enter or talk to, and Controller lists it as the key for Use. Enter still does.
-- Opening Bunker over the game no longer shows the page you left before its first page, and the page comes in with a short fade.
-- Pod Programs and Archive pages come in over the previous one with a short fade instead of swapping at a stroke.
-- The Mods page uses the width of a wide window: its switches stand side by side.
-- Texture packs: a bar runs on a pack's row while it is switched, moved or removed, instead of nothing until the page answers.
-- Summons: the Filter button has the size and place it has in Bunker on Android, in line with Rates and Collection.
-- The Schedule's chart moves sideways with a sideways wheel, Shift and the wheel, or a drag with the mouse.
-- Esc and B close the game's menu from its first page.
-- The question before a save is imported shows its text again.
-- On Windows each installation keeps its game settings in its own data folder, not in the registry, so one no longer changes another's. An installation played before takes its settings over once.
-- Display has a V-Sync setting. With it off and HDR on, a frame rate above the screen's refresh is no longer held to it.
-- A new installation starts in a 1080p window, and the 1600 × 900 choice is gone.
+This release comes with [Bunker 2.12.0](https://github.com/veritr1x/bunker/releases/tag/v2.12.0), which adds titles and albums to the Archive’s music.
+
+### Higher frame rates
+
+- Story text no longer runs too fast.
+- Mama and the Carrier no longer fall behind when you run.
+- Characters no longer move too fast above 240 fps.
+
+### Display settings
+
+- Most settings now apply as soon as you save, without a restart. For a new renderer or graphics card, **Display** offers to restart the game.
+- You can turn off **V-Sync**.
+- A new installation starts in a 1080p window. The 1600 × 900 choice is gone.
 - Larger shadow maps no longer make lit surfaces flicker.
-- Mama and the Carrier keep up with you at high frame rates, where they fell behind or were put back beside you.
-- The frame rate overlay says HDR while the HDR picture is showing.
-- You can use a split download of the game (`.apkm`, `.xapk`, `.apks` or both APK parts) in the web builder, the offline builder, RecompLauncher and command-line builds, for Global and Japanese.
-- `"Nier Reincarnation.exe" -update` and `./Play.sh --update` install the newest release from a terminal, without the launcher window ([#52](https://github.com/veritr1x/reincomp/pull/52)).
-- The server for other devices can start with the computer: add `-autostart` to `-server` on Windows, or `--autostart` to `--server` on Linux ([#51](https://github.com/veritr1x/reincomp/pull/51)).
-- Ctrl+C or a shutdown closes the server for other devices and Pod Programs cleanly.
-- On Linux, the game can be started from the same folder while its server for other devices runs, and plays on it.
-- An update, an import and a second server are refused while the installation serves other devices.
-- On Windows, `-server ADDRESS` written without `=` is refused instead of serving on every network.
+- The frame rate overlay says HDR while HDR is on.
+
+### Controls and menus
+
+- Press **E** to examine, enter or talk. Enter still works.
+- **Esc** and **B** close the game’s menu.
+- Pages change with a short fade, and opening Bunker over the game no longer shows an old page first.
+- **Mods** uses the full width of a wide window.
+- The question before a save import shows its text again.
+
+### Installing and updating
+
+- Every builder now takes the game as one `.apkm`, `.xapk` or `.apks` file, Global and Japanese.
+- On Windows, each installation now keeps its own game settings. Your current ones are carried over.
+- You can update from a terminal with `-update` on Windows or `--update` on Linux ([#52](https://github.com/veritr1x/reincomp/pull/52)).
+- The server for other devices can start with the computer ([#51](https://github.com/veritr1x/reincomp/pull/51)). On Linux, you can now play on that computer while it runs.
 
 ## 1.10.0 (2026-12-25)
 
