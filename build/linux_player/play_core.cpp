@@ -80,6 +80,8 @@ void *resolve(const char *name) {
 void *linuxBunkerResolve(const char *name) { return resolve(name); }
 // The native controller's game side (pad_native.cpp).
 const pad_native::Game *linuxPadNative();
+bool linuxPadBackArrow(int field);
+void linuxPadPressBackArrow();
 void linuxPadNativeSettings(const char *text);
 void linuxPadBackground(bool on);
 void linuxAutomationFrame();
@@ -101,6 +103,14 @@ void settings(const char *text,float *out) {
 }
 }
 
+// How the Backs sent with HostBack went: twice their number, plus 1 when the last closed the pop-up or pressed
+// the page's back arrow (linuxPadFrame): either way the game does not also hear a Back of its own.
+static std::atomic<unsigned> arrowBack{};
+static unsigned hostBacks() {
+    const unsigned backs=bunker_pad_host_backs(),arrow=arrowBack.load(std::memory_order_relaxed);
+    return (arrow>>1)==(backs>>1) ? arrow : backs;
+}
+
 play_controller::Core linuxPadCore() {
     play_controller::Core core;
     core.request=bunker_pad_request;
@@ -108,7 +118,7 @@ play_controller::Core linuxPadCore() {
     core.scroll=bunker_pad_scroll;
     core.settings=settings;
     core.walk=bunker_pad_walk;
-    core.backs=bunker_pad_host_backs;
+    core.backs=hostBacks;
     core.native=linuxPadNative();
     core.background=linuxPadBackground;
     return core;
@@ -199,6 +209,19 @@ void linuxPadFrame(bool covered) {
     static const bool prepared=(bunker_pad_prepare(resolve),true);
     (void)prepared;
     desktop_pacing::controller([&]{bunker_pad_frame(nullptr,covered);},stderr);
+    // Escape reached the game side (a host Back) and closed no pop-up: on a page it presses the back arrow,
+    // as B does. Summons, the Menu and other first pages ignore the game's own Back key.
+    static unsigned seenBacks=0;
+    if (const unsigned backs=bunker_pad_host_backs(); backs!=seenBacks) {
+        seenBacks=backs;
+        PadState state{};
+        bunker_pad_state(&state);
+        const int field=state.screen==PAD_SCREEN_BATTLE ? 2 : state.screen==PAD_SCREEN_MENUS ? 0 : 1;
+        if (!(backs&1) && !covered && linuxPadBackArrow(field)) {
+            arrowBack.store(backs|1,std::memory_order_relaxed);
+            linuxPadPressBackArrow();
+        }
+    }
     voiceFrame();
     linuxAutomationFrame();
     linuxTitleFrame(resolve,say);

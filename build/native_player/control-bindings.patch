@@ -617,7 +617,7 @@ diff --git a/web/static/js/controls.js b/web/static/js/controls.js
 +        ["move","stick dpad","← ↑ ↓ →",w.move],["pointer","aim",mobile?"—":"Mouse",labels.aim],
 +        ["closeDialog","b","Esc",labels.b],["openBunker","launcher",platform==="ios"?"⌘ B":"Ctrl + B",labels.launcher],
 +        ["freeCamera","l3 r3","F6",keyName(8)+" + "+keyName(9)],
-+        ...(platform==="windows"?[["fullscreen","","F11 / Alt + Enter","—"]]:[])
++        ...(platform==="windows"?[["fullscreen","","Alt + Enter","—"]]:[])
 +      ]:data.rows[section];
 +      for(const entry of rows){
 +        const [id,p,k]=entry;

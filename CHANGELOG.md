@@ -3,6 +3,13 @@
 What changed, newest first, by date and area. A release's heading comes
 above the dated sections it holds.
 
+## Unreleased
+
+### Controls and menus
+
+- **Esc** goes back from Summons, the Menu and other pages that ignored it, and **B** does on a controller.
+- **F11** shows and hides the frame rate overlay while you play.
+
 ## 1.11.0 (2026-12-25)
 
 This release comes with [Bunker 2.12.0](https://github.com/veritr1x/bunker/releases/tag/v2.12.0), which adds titles and albums to the Archive’s music.

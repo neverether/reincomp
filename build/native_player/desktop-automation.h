@@ -517,13 +517,10 @@ static std::string run(const std::string &verb,std::istringstream &rest){
         return (ok?"ok ":"fail not pressed: ")+what;
     }
     if(verb=="back"){
-        scan();
-        for(auto &item:items)if(item.kind!=Slide && nameOf(item.object)=="back_button"){
-            const bool ok=press(item,"OnTap");
-            ++changes;
-            return ok?"ok back":"fail the back arrow did not take the press";
-        }
-        return "fail no back arrow on screen";
+        Item arrow{};
+        if(!findBackArrow(arrow))return "fail no back arrow on screen";
+        pressBackArrow(arrow);
+        return "ok back";
     }
     if(verb=="touch"){
         float x=0,y=0;

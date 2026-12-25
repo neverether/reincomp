@@ -147,8 +147,13 @@ extern "C" __declspec(dllexport) int DesktopPadScreen(float *at){
 }
 // Scrolls the list under x,y (shares of the screen from the bottom left) by shares of what it shows, right and down positive.
 extern "C" __declspec(dllexport) void DesktopPadScroll(float x,float y,float right,float down){bunker_pad_scroll(x,y,right,down);}
-// How the Backs sent with HostBack went (bunker_pad_host_backs): twice their number, plus 1 when the last closed the pop-up.
-extern "C" __declspec(dllexport) unsigned DesktopPadHostBacks(){return bunker_pad_host_backs();}
+// How the Backs sent with HostBack went (bunker_pad_host_backs): twice their number, plus 1 when the last closed the pop-up
+// or pressed the page's back arrow (desktopPadFrame): either way the game does not also hear a Back of its own.
+static std::atomic<unsigned> arrowBack{};
+extern "C" __declspec(dllexport) unsigned DesktopPadHostBacks(){
+    const unsigned backs=bunker_pad_host_backs(),arrow=arrowBack.load(std::memory_order_relaxed);
+    return (arrow>>1)==(backs>>1)?arrow:backs;
+}
 // background_gamepad=on and the pad not switched off: the game keeps running behind other windows.
 static std::atomic<int> padInBackground{-1};
 // controller.conf's text, as Pod Programs wrote it; out: the six settings in the file's order.
@@ -209,6 +214,20 @@ static void desktopPadFrame(){
                 BunkerView::ControllerTarget(window,bounds.right/2,bounds.bottom/2,&dashboard) || dashboard;
     }
     bunker_pad_frame(nullptr,covered);
+    // Escape reached the game side (a host Back) and closed no pop-up: on a page it presses the back arrow,
+    // as B does. Summons, the Menu and other first pages ignore the game's own Back key.
+    static unsigned seenBacks=0;
+    if(const unsigned backs=bunker_pad_host_backs(); backs!=seenBacks){
+        seenBacks=backs;
+        PadState state{};
+        bunker_pad_state(&state);
+        const int field=state.screen==PAD_SCREEN_BATTLE?2:state.screen==PAD_SCREEN_MENUS?0:1;
+        desktop_focus::Item arrow{};
+        if(!(backs&1) && !covered && padBackArrow(field,arrow)){
+            arrowBack.store(backs|1,std::memory_order_relaxed);
+            desktop_focus::pressBackArrow(arrow);
+        }
+    }
 }
 extern "C" __declspec(dllexport) bool BunkerShowRoulette(P object,P method){
     static const bool ready=roulette_ads_init(bunkerApi,bunkerLog,nullptr)==0;

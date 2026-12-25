@@ -53,6 +53,16 @@ static std::atomic<int> &frameStatsCorner() {
     return corner;
 }
 
+// F11 shows and hides the overlay until the game closes or Display is saved: in the corner Display chose,
+// or the last one shown, or the top left.
+static void toggleFrameStats(){
+    static int last=0;
+    auto &corner=frameStatsCorner();
+    const int now=corner.load(std::memory_order_relaxed);
+    if(now)last=now;
+    corner.store(now?0:last?last:1,std::memory_order_relaxed);
+}
+
 static bool setMode(HWND window,Mode mode,LPARAM size=0){
     if(mode!=Mode::Windowed && fullscreen.mode==Mode::Windowed){
         if(const auto *data=_wgetenv(L"REINCOMP_PLAYER_DATA"))window_size::save(window,data);
@@ -99,6 +109,10 @@ static LRESULT CALLBACK events(HWND window,UINT message,WPARAM w,LPARAM l,UINT_P
     }
     if(message==WM_APP+0x373 && w<=UINT32_MAX && GetEnvironmentVariableW(L"REINCOMP_HDR",nullptr,0))
         return hdr::updateLevels({LOWORD(w),HIWORD(l),LOWORD(l),HIWORD(w) ? HIWORD(w) : 100});
+    if(message==WM_KEYDOWN && w==VK_F11 && !(l&(LPARAM(1)<<30))){
+        toggleFrameStats();
+        return 0;
+    }
     if(message==WM_KEYDOWN && w==VK_F9 && !(l&(LPARAM(1)<<30)) && live_display::current().hdr){
         hdr::toggle();
         return 0;

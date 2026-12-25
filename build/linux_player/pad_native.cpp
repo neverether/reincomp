@@ -13,6 +13,14 @@ const pad_native::Game *linuxPadNative() {
 }
 void linuxPadNativeSettings(const char *text) { pad_native_game::configure(text ? text : ""); }
 void linuxPadBackground(bool on) { pad_native_game::runInBackground(on); }
+// Escape's Back on a page (play_core.cpp's linuxPadFrame): whether its back arrow is there to press, then
+// the press, once the caller has noted that the Back is taken. field: as for DesktopPadFocus.
+static pad_native_game::desktop_focus::Item backArrow;
+bool linuxPadBackArrow(int field) {
+    pad_native_game::start(linuxBunkerResolve);
+    return pad_native_game::padBackArrow(field,backArrow);
+}
+void linuxPadPressBackArrow() { pad_native_game::desktop_focus::pressBackArrow(backArrow); }
 
 // Test only (REINCOMP_AUTOMATION): the automation hook, as the Windows player's frame hook runs it.
 // Its touches and keys go to the input as mouse and key steps (automation_pointer.h).

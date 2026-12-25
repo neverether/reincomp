@@ -305,7 +305,14 @@ void applyLinuxDisplay() {
     if (current.valid) {
         applyFieldStep(current.fps);
         applyShadows(current.shadows);
-        frameStats(current.frameStats);
+        // F11 shows and hides the overlay until the game closes or Display is saved: in the corner Display
+        // chose, or the last one shown, or the top left.
+        static int saved=-1,shown=0,last=0;
+        if (current.frameStats!=saved) saved=shown=current.frameStats;
+        if (shown) last=shown;
+        static const auto keyDown=engine<uint8_t(*)(int)>("UnityEngine.Input::GetKeyDownInt");
+        if (keyDown && keyDown(292)) shown=shown ? 0 : last ? last : 1;  // F11
+        frameStats(shown);
     }
     static desktop_pacing::Limit limit;
     desktop_pacing::hold(limit,heldLimit,[](double ms) { std::this_thread::sleep_for(std::chrono::duration<double,std::milli>(ms)); });

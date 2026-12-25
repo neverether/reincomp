@@ -28,7 +28,7 @@ reincomp.exe -import-save backup.zip   adds players from a backup, keeping exist
 reincomp.exe -nosound                  plays without sound
 
 Ctrl+B in the game opens and closes the Bunker (Pod Programs), when the pods folder is here.
-F11 or Alt+Enter switches to full screen.
+Alt+Enter switches to full screen. F11 shows and hides the frame rate overlay.
 
 Saves, logs and the imported files are kept in the data folder here.
 '''

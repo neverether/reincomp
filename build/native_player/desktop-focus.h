@@ -355,6 +355,32 @@ static bool press(const Item &item,const char *how){
     if(auto f=trace()){std::fprintf(f,"%s %s -> %d\n",how,nameOf(object).c_str(),int(ok));std::fflush(f);}
     return ok;
 }
+// The page's back arrow, pressed as a finger's tap is. It is a DarkButton that answers through its gesture
+// detector, and a detector takes an up only after its own down: the up alone left Summons and the Menu open.
+static void pressBackArrow(const Item &item){
+    if(item.kind==Gesture || item.kind==Backdrop)press(item,"down");
+    press(item,"OnTap");
+    focus.set(nullptr,true);holding=false;retryDirection=0;
+    ++changes;
+}
+// The back arrow a finger could press now, looked for by itself: a whole look (scan) tests every control.
+static bool findBackArrow(Item &out){
+    int w=0,h=0;
+    screenSize(w,h);
+    HitTest test;
+    if(!w || !h || !test.init())return false;
+    std::vector<Candidate> list;
+    uint64_t print=0;
+    gatherInto(&list,print);
+    for(auto &candidate:list){
+        float position[2];
+        if((candidate.kind!=Tap && candidate.kind!=Gesture) || nameOf(candidate.object)!="back_button")continue;
+        if(!live(candidate,w,h) || !test.hits(candidate.object,position,w,h) || fadedIcon(test.lastHit,candidate.object))continue;
+        out={candidate.object,candidate.kind,position[0],position[1]};
+        return true;
+    }
+    return false;
+}
 static void slide(P slider,int step){
     float v=0,lo=0,hi=1;
     value(get(slider,"get_value"),v);value(get(slider,"get_minValue"),lo);value(get(slider,"get_maxValue"),hi);
@@ -562,9 +588,7 @@ PAD_EXPORT int DesktopPadFocus(int direction,int confirm,int field,const float *
     // ignore the Android back key that Bunker sends. Dialogs cover the arrow and keep Bunker's back.
     if(back)for(auto &item:items)
         if(item.kind!=Slide && nameOf(item.object)=="back_button"){
-            press(item,"OnTap");
-            focus.set(nullptr,true);holding=false;retryDirection=0;
-            ++changes;
+            pressBackArrow(item);
             return 4;
         }
     P focused=focus.target();
@@ -631,4 +655,13 @@ PAD_EXPORT int DesktopPadFocus(int direction,int confirm,int field,const float *
     if(index<0)return (used?2:0)|busy;
     out[0]=focusAt[0]/w;out[1]=focusAt[1]/h;
     return 1|used|busy;
+}
+// A Back from the keyboard (Escape) on a page: its header's back arrow, as B presses it. Summons, the Menu
+// and other first pages ignore the game's own Back key. field: as for DesktopPadFocus. True when the arrow
+// is there for it (the caller presses it with pressBackArrow once it has noted that the Back is taken: the
+// press runs the game's code); a dialog covers the arrow, and the Back is then the game's.
+[[maybe_unused]] static bool padBackArrow(int field,desktop_focus::Item &arrow){
+    using namespace desktop_focus;
+    if(field && !(field==2?battlePaused():fieldPaused()))return false;
+    return findBackArrow(arrow);
 }
