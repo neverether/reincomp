@@ -21,6 +21,17 @@ jobs:
           python-version: "3.12"
       - name: Test Windows updater browser handoff
         run: python launcher/test_update_player.py
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25.8"
+          cache: false
+      # The Linux job cannot run what is only built for Windows.
+      - name: Test the launcher on Windows
+        run: |
+          cd launcher
+          go test .
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          go test -tags=reincomp_jp .
       - name: Test Windows resource hardlinks
         run: python recompiler/tests/windows-octo-cache.py
       - name: Test the player package emblem check
