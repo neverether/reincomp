@@ -422,10 +422,13 @@ func startLauncherWithOffer(root, server, assets, master, dump string, ready, in
 		if live := filepath.Join(current, "assets", "release", masterName); regularFile(live) {
 			useMaster = live
 		}
-		lock, err := lockResourceFiles(managed)
+		err := notHosting(root)
 		if err == nil {
-			defer lock.Close()
-			err = recoverResourceRevision(managed)
+			var lock io.Closer
+			if lock, err = lockResourceFiles(managed); err == nil {
+				defer lock.Close()
+				err = recoverResourceRevision(managed)
+			}
 		}
 		if err == nil && mode == "picked" {
 			verify := exec.CommandContext(ctx, helper, "verify-resources", path)

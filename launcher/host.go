@@ -8,6 +8,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -17,9 +18,11 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -88,6 +91,11 @@ var waitHosting = func(text string) <-chan struct{} {
 	return nil
 }
 
+// releaseInstallation lets this installation be started again while it serves
+// other devices, to play on that server. On Linux Play.sh allows one start at a
+// time; Windows lets its folder go before hostServer.
+var releaseInstallation = func() {}
+
 // hostServer serves ASSETS and this installation's save to other devices at
 // VALUE (hostAddress) until closed. Pod Programs opened in a browser answer
 // at this computer's addresses, its own name and NAMES.
@@ -104,6 +112,10 @@ func hostServer(root, assets, value string, names []string) error {
 	if err := installBundledNotices(root, assets); err != nil {
 		return err
 	}
+	// Ctrl+C or a service manager's stop closes both programs, a second one only the launcher.
+	ctx, stopped := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stopped()
+	context.AfterFunc(ctx, stopped)
 	secret := make([]byte, 24)
 	if _, err := rand.Read(secret); err != nil {
 		return err
@@ -175,15 +187,21 @@ func hostServer(root, assets, value string, names []string) error {
 		return err
 	}
 	defer os.Remove(note)
+	releaseInstallation()
 
 	select {
 	case <-waitHosting(hostingText(listen, assetPort)):
 		return nil
+	case <-ctx.Done():
 	case <-serverExited:
-		return fmt.Errorf("The server stopped. See %s.", log.Name())
+		err = fmt.Errorf("The server stopped. See %s.", log.Name())
 	case <-podsExited:
-		return fmt.Errorf("Pod Programs stopped. See %s.", podsLog.Name())
+		err = fmt.Errorf("Pod Programs stopped. See %s.", podsLog.Name())
 	}
+	if ctx.Err() != nil {
+		return nil // Ctrl+C in a terminal stops them too
+	}
+	return err
 }
 
 // startHeld starts CMD with its standard input held open. The returned

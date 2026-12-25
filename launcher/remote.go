@@ -171,3 +171,16 @@ func hostedHere(data string) (host string, assetPort int, ok bool) {
 	connection.Close()
 	return note.Address, note.AssetPort, true
 }
+
+// notHosting is an error while this installation serves other devices: its game
+// files and programs are in use then.
+func notHosting(root string) error {
+	if _, _, ok := hostedHere(at(root).data); !ok {
+		return nil
+	}
+	stop := "Close that server first."
+	if linuxPlayer && regularFile(linuxServiceFile()) {
+		stop = "Stop that server first with systemctl --user stop " + linuxService + ", and start it again after."
+	}
+	return errors.New("This installation is serving other devices. " + stop)
+}

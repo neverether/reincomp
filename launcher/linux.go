@@ -28,12 +28,13 @@ type linuxOptions struct {
 	ports                             *string // nil unless --server-ports was given
 	server                            *string // nil unless --server was given
 	serverNames                       []string
+	autostart                         string // "on" or "off" when --autostart was given
 	unity                             []string
 }
 
 const linuxUsage = `usage: Play.sh [--update] [--dump ARCHIVE | --assets FOLDER] [--prepare-only] [--launcher | --no-launcher]
                [--server-ports [PORT|default]] [--server [ADDRESS][:PORT]] [--server-name NAME]
-               [-- UNITY ARGUMENTS]
+               [--autostart [off]] [-- UNITY ARGUMENTS]
 
   --dump ARCHIVE     import a resource dump (.7z or .zip)
   --assets FOLDER    use an existing imported resource directory
@@ -46,7 +47,9 @@ const linuxUsage = `usage: Play.sh [--update] [--dump ARCHIVE | --assets FOLDER]
   --server           serve the save to other devices on every network (or ADDRESS)
                      at asset port 8080 (or PORT), without the game, until Ctrl+C
   --server-name      with --server: another name this computer is reached by, for
-                     Pod Programs opened in a browser (repeatable)`
+                     Pod Programs opened in a browser (repeatable)
+  --autostart        with --server: start it now and with the computer, as a
+                     systemd user service; "--autostart off" ends that`
 
 var errUsage = errors.New(linuxUsage)
 
@@ -100,6 +103,12 @@ func parseLinuxArgs(args []string) (linuxOptions, error) {
 				value = args[i]
 			}
 			o.serverNames = append(o.serverNames, value)
+		case "--autostart":
+			o.autostart = "on"
+			if i+1 < len(args) && args[i+1] == "off" {
+				i++
+				o.autostart = "off"
+			}
 		case "-h", "--help":
 			return o, errUsage
 		case "--":
@@ -119,6 +128,9 @@ func parseLinuxArgs(args []string) (linuxOptions, error) {
 	}
 	if o.launcher && o.noLauncher {
 		return o, errors.New("--launcher and --no-launcher cannot be used together")
+	}
+	if o.autostart == "on" && o.server == nil {
+		return o, errors.New("--autostart starts the server for other devices: use it with --server")
 	}
 	return o, nil
 }
@@ -222,6 +234,9 @@ func runLinux(root string, options linuxOptions) error {
 		}
 		return nil
 	}
+	if options.autostart == "off" {
+		return removeLinuxService()
+	}
 	if err := os.MkdirAll(l.data, 0755); err != nil {
 		return err
 	}
@@ -253,10 +268,18 @@ func runLinux(root string, options linuxOptions) error {
 		return err
 	}
 	kind, path := linuxResourceSource(root, options)
+	if options.server != nil || options.dump != "" || options.assets != "" {
+		if err := notHosting(root); err != nil {
+			return err
+		}
+	}
 	if options.server != nil {
 		assets, err := linuxLibrary(root, kind, path)
 		if err != nil {
 			return err
+		}
+		if options.autostart == "on" {
+			return installLinuxService(root, options)
 		}
 		return hostServer(root, assets, *options.server, options.serverNames)
 	}
@@ -390,6 +413,9 @@ func linuxLibraryView(root, external string) (string, error) {
 		return "", fmt.Errorf("Missing an Android asset catalog in %s. Choose the folder containing assets/revisions.", external)
 	}
 	view := filepath.Join(l.data, "library")
+	if _, _, ok := hostedHere(l.data); ok && revisionReady(view) {
+		return view, nil // the server for other devices is reading it
+	}
 	inner := filepath.Join(view, "assets")
 	release := filepath.Join(inner, "release")
 	if err := os.MkdirAll(release, 0755); err != nil {
