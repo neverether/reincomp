@@ -219,7 +219,7 @@ def install(control, token):
     crash_file = game_log.with_name("start-crashes")
 
     def runs_dlss(gpu):
-        """Whether DLSS works with this choice of card. For "" (Automatic) the game's latest start shows which one
+        """Whether DLSS works with this choice of card. For "auto" the game's latest start shows which one
         it draws on; before that the game itself turns DLSS off on another vendor's GPU."""
         for card in cards:
             if card.id == gpu or len(cards) == 1:
@@ -254,7 +254,7 @@ def install(control, token):
             if separator:
                 stored[key.strip()] = value.strip()
         gpu = stored.get("gpu")
-        result["gpu"] = gpu if len(cards) > 1 and gpu in [card.id for card in cards] else ""
+        result["gpu"] = gpu if len(cards) > 1 and gpu in [card.id for card in cards] else "auto"
         # The launcher went back to Automatic after a crash; the page's next save drops the reason.
         result["gpu_reason"] = stored.get("gpu_reason", "")
         if result["upscale"] == "dlss" and not runs_dlss(result["gpu"]):
@@ -285,7 +285,7 @@ def install(control, token):
 
     @router.get("/display")
     def view(request: Request, message: str = "", error: str = ""):
-        choices = [("", "Automatic"), *((card.id, card.name) for card in cards)] if len(cards) > 1 else []
+        choices = [("auto", "Automatic"), *((card.id, card.name) for card in cards)] if len(cards) > 1 else []
         ran, now = game_gpu(game_log), settings()
         offered = [*renderers.items()]
         if now["renderer"] == FOR_NOW:
@@ -318,7 +318,7 @@ def install(control, token):
         previous = settings()
         if gpu is None:
             gpu = previous["gpu"]
-        if gpu and (len(cards) < 2 or gpu not in [card.id for card in cards]):
+        if gpu != "auto" and (len(cards) < 2 or gpu not in [card.id for card in cards]):
             return display.redirect(error="Choose a valid graphics card.")
         if upscale == "dlss" and not runs_dlss(gpu):
             return display.redirect(error="DLSS needs an NVIDIA card.")
@@ -364,7 +364,7 @@ def install(control, token):
             with stage.open("a") as target:
                 target.write(f"fsr_quality={fsr_quality}\nfsr_sharpness={fsr_sharpness}\n")
                 target.write(f"window_mode={window_mode}\nrenderer={renderer if renderer in renderers else 'gpu'}\n")
-                if gpu:
+                if gpu != "auto":
                     target.write(f"gpu={gpu}\n")
                 if supersample != "off":
                     target.write(f"supersample={supersample}\n")

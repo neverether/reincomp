@@ -214,7 +214,7 @@ class RendererPage(unittest.TestCase):
     def test_choose_a_graphics_card(self):
         client = self.page("fps=60\n", cards=[RADEON, NVIDIA])
         html = client.get("/display").text
-        self.assertIn('<option value="" data-dlss selected>Automatic</option>', html)
+        self.assertIn('<option value="auto" data-dlss selected>Automatic</option>', html)
         self.assertIn('<option value="1002:164e">AMD Radeon(TM) Graphics</option>', html)
         self.assertIn('<option value="10de:2684" data-dlss>NVIDIA GeForce RTX 4090</option>', html)
         self.assertNotIn("last ran on", html)
@@ -232,7 +232,7 @@ class RendererPage(unittest.TestCase):
         response = client.post("/display", data=self.form(upscale="off", gpu="1002:ffff"), follow_redirects=False)
         self.assertIn("error=Choose a valid graphics card.", unquote(response.headers["location"]))
         self.assertEqual(self.conf.read_text(), saved)
-        client.post("/display", data=self.form(upscale="off", gpu=""))
+        client.post("/display", data=self.form(upscale="off", gpu="auto"))
         self.assertNotIn("gpu=", self.conf.read_text())
 
     def test_one_card_leaves_nothing_to_choose(self):
@@ -260,8 +260,8 @@ class RendererPage(unittest.TestCase):
         self.assertIn(off, html)
         self.assertIn(note, html)
         self.assertIn('<option value="off" selected>', html)
-        self.assertIn('<option value="" selected>Automatic</option>', html)
-        for gpu in ("", "1002:164e"):
+        self.assertIn('<option value="auto" selected>Automatic</option>', html)
+        for gpu in ("auto", "1002:164e"):
             response = client.post("/display", data=self.form(gpu=gpu), follow_redirects=False)
             self.assertIn("error=DLSS needs an NVIDIA card.", unquote(response.headers["location"]))
             self.assertEqual(self.conf.read_text(), "upscale=dlss\n")
