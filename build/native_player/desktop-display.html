@@ -1,11 +1,12 @@
 {% extends "base.html" %}
 {% block title %}{{ t("pods.display.title") }}{% endblock %}
-{% macro choice(name, label, options) %}
+{% macro choice(name, label, options, unavailable=(), note=()) %}
 <div class="setting">
   <label for="{{ name }}">{{ t(label) }}</label>
   <select id="{{ name }}" name="{{ name }}">
-    {% for value, title in options %}<option value="{{ value }}"{% if settings[name] == value %} selected{% endif %}>{{ t(title) }}</option>{% endfor %}
+    {% for value, title in options %}<option value="{{ value }}"{% if settings[name] == value %} selected{% endif %}{% if value in unavailable %} hidden disabled{% endif %}>{{ t(title) }}</option>{% endfor %}
   </select>
+  {% if note %}<span class="note" id="{{ note[0] }}"{% if not note[2] %} hidden{% endif %}>{{ note[1] }}</span>{% endif %}
 </div>
 {% endmacro %}
 {% macro level_slider(item, unit) %}
@@ -58,21 +59,80 @@
 </style>
 <h1 data-side>{{ t("pods.display.title") }}</h1>
 <form action="/display" method="post">
-  <h2 class="bracket-header" data-toc>{{ t("pods.display.resolution") }}</h2>
+  <h2 class="bracket-header" data-toc>{{ t("pods.display.screen", default="Screen") }}</h2>
   <div class="panel">
     {{ choice("window_mode", "Window mode", window_modes) }}
     {{ choice("resolution", "pods.display.resolution", resolutions) }}
+    <div id="hdr-settings"{% if settings.renderer != "gpu" %} hidden{% endif %}>
+      {{ choice("hdr", "HDR (experimental)", [("off", "Off"), ("on", "Scene HDR")]) }}
+      <div id="hdr-controls"{% if settings.hdr != "on" %} hidden{% endif %}>
+        <p>{% if linux %}Enable HDR in your display session. The game needs an HDR surface from Vulkan through X11 or XWayland.{% else %}Turn on HDR for your game display in Windows or your Proton session.{% endif %} Save and restart the game. Unsupported displays and GPUs keep SDR.</p>
+        <p>Press F9 in the game to compare with SDR. Raise paper white if the scene looks dim. Peak brightness controls small lights and UI brightness controls menus.</p>
+        {% for item in hdr_levels %}{{ level_slider(item, " nits") }}{% endfor %}
+      </div>
+    </div>
+    <script>
+      (() => {
+        const mode = document.getElementById("hdr");
+        mode.addEventListener("change", () => {
+          document.getElementById("hdr-controls").hidden = mode.value !== "on";
+        });
+      })();
+    </script>
+    <p>Window size, scene color and 3D shadows change as soon as you save, and so does brightness while HDR is on. {% if cards %}HDR, the renderer and the graphics card{% else %}HDR and the renderer{% endif %} change the next time the game starts.</p>
+  </div>
+  <h2 class="bracket-header" data-toc>{{ t("pods.display.frame_rate") }}</h2>
+  <div class="panel">
+    {{ choice("fps", "pods.display.frame_rate", fps, note=("unlimited-note", "Unlimited draws as many frames as your computer can. That uses more power and makes more heat. Your screen still shows no more than its refresh rate.", settings.fps == "1000")) }}
+    <script>
+      document.getElementById("fps").addEventListener("change", (event) => {
+        document.getElementById("unlimited-note").hidden = event.target.value !== "1000";
+      });
+    </script>
+    {% if not linux %}{{ choice("idle", "pods.display.idle", idle) }}{% endif %}
+    {% if corners %}{{ choice("frame_stats", "pods.display.frame_stats", corners) }}{% endif %}
+  </div>
+  {% if renderers|length > 1 or cards or shaders %}
+  <h2 class="bracket-header" data-toc>{{ t("pods.visual.display.power", default="Rendering") }}</h2>
+  <div class="panel">
     {% if renderers|length > 1 %}
     {{ choice("renderer", "Renderer", renderers) }}
-    <div id="software-note"{% if settings.renderer != "software" %} hidden{% endif %}>
-      {% if settings.renderer_reason == "start-crash" %}<p id="software-reason">Software was chosen because the game closed while it was starting on the GPU. Choose GPU again after updating your graphics driver.</p>{% endif %}
-      <p>Software rendering runs on the CPU: expect about 10–25 FPS at 540p on a desktop CPU, less on a laptop; higher resolutions cost much more. FSR and DLSS are unavailable.</p>
-      <p>It is for a graphics driver that crashes the game or shows a black screen. The renderer changes the next time the game starts.</p>
+    <div id="software-note"{% if settings.renderer == "gpu" %} hidden{% endif %}>
+      {% if settings.renderer == "for_now" %}<p id="software-reason">{% if settings.start_crashes == 2 %}The game crashed twice in a row while starting on your graphics card, so it will use Software for one start. After that, it will try your graphics card again.{% else %}The game keeps crashing when it starts on your graphics card, so it will use Software until the next update. If you have updated your graphics driver, choose GPU to try again now.{% endif %}</p>{% endif %}
+      <p>Software draws the game on your processor, which is slow: about 10–25 FPS at 540p on a desktop PC, less on a laptop. FSR and DLSS are not available.</p>
+      <p id="software-when"{% if settings.renderer == "for_now" %} hidden{% endif %}>Choose it only if the game crashes or shows a black screen on your graphics card. It takes effect the next time the game starts.</p>
     </div>
     {% endif %}
-    {% if upscalers|length > 1 %}
-    <div id="upscaler"{% if settings.renderer == "software" %} hidden{% endif %}>
-    {{ choice("upscale", "pods.display.upscaling", upscalers) }}
+    {% if cards %}
+    <div id="gpu-choice"{% if settings.renderer != "gpu" %} hidden{% endif %}>
+      <div class="setting">
+        <label for="gpu">Graphics card</label>
+        <select id="gpu" name="gpu">
+          {% for value, title, dlss in cards %}<option value="{{ value }}"{% if dlss %} data-dlss{% endif %}{% if settings.gpu == value %} selected{% endif %}>{{ title }}</option>{% endfor %}
+        </select>
+        {% if ran_on %}<span class="note" id="gpu-ran">Last ran on {{ ran_on }}.</span>{% endif %}
+      </div>
+      {% if settings.gpu_reason == "start-crash" %}<p id="gpu-reason">The game crashed twice in a row on the card you chose, so this was set back to Automatic.</p>{% endif %}
+    </div>
+    {% endif %}
+    {% if shaders %}
+    <div id="shader-choice"{% if settings.renderer != "gpu" %} hidden{% endif %}>
+      {{ choice("shaders", "Prepare shaders", [("on", "Before the game starts"), ("off", "Off")], note=("shaders-note", "Without this, the game may stop for a moment when a battle needs a new shader.", settings.shaders == "off")) }}
+    </div>
+    <script>
+      document.getElementById("shaders").addEventListener("change", (event) => {
+        document.getElementById("shaders-note").hidden = event.target.value !== "off";
+      });
+    </script>
+    {% endif %}
+  </div>
+  {% endif %}
+  {% if upscalers|length > 1 %}
+    {% set no_dlss = "dlss" in dict(upscalers) and not runs_dlss(settings.gpu) %}
+  <h2 class="bracket-header" data-toc id="upscaler-title"{% if settings.renderer != "gpu" %} hidden{% endif %}>{{ t("pods.display.upscaling") }}</h2>
+  <div class="panel" id="upscaler"{% if settings.renderer != "gpu" %} hidden{% endif %}>
+    {% set needs = "DLSS needs an NVIDIA card" ~ (" with NVIDIA's own driver." if linux else ".") ~ (" The game last ran on " ~ ran_on ~ "." if ran_on and not cards else "") %}
+    {{ choice("upscale", "pods.display.upscaling", upscalers, ("dlss",) if no_dlss else (), ("dlss-note", needs, no_dlss) if "dlss" in dict(upscalers) else ()) }}
     {% set modes = [t("pods.display.option.fsr_quality_0", default="Native AA"), t("pods.display.option.fsr_quality_1", default="Quality"),
                     t("pods.display.option.fsr_quality_2", default="Balanced"), t("pods.display.option.fsr_quality_3", default="Performance"),
                     t("pods.display.option.fsr_quality_4", default="Ultra Performance")] %}
@@ -80,7 +140,7 @@
       {% if linux %}
       <p id="upscale-note">FSR 3.1 uses Vulkan.{% if "dlss" in dict(upscalers) %} DLSS requires a GeForce RTX GPU and the NVIDIA driver.{% endif %} Save and restart the game to apply upscaling, quality or sharpening changes.</p>
       {% else %}
-      <p id="upscale-note">FSR 4 runs on Radeon RX 6000 cards and newer, and DLSS on GeForce RTX cards. On other GPUs they use FSR 3.1.</p>
+      <p id="upscale-note">FSR 4 runs on Radeon RX 7000 and 9000 cards{% if "dlss" in dict(upscalers) %}, and DLSS on GeForce RTX cards{% endif %}. Other cards use FSR 3.1 instead.</p>
       {% endif %}
       <div class="setting"><label for="fsr-quality">Quality</label>
         <input type="range" name="fsr_quality" id="fsr-quality" min="0" max="4" step="1" value="{{ settings.fsr_quality }}">
@@ -89,7 +149,6 @@
         <input type="range" name="fsr_sharpness" id="fsr-sharpness" min="0" max="100" value="{{ settings.fsr_sharpness }}">
         <output for="fsr-sharpness">{{ settings.fsr_sharpness }}%</output></div>
     </div>
-    </div>
     <script>
       (() => {
         const mode = document.getElementById("upscale");
@@ -97,6 +156,16 @@
           document.getElementById("fsr-controls").hidden = mode.value === "off";
         };
         mode.addEventListener("change", show);
+        {% if cards and "dlss" in dict(upscalers) %}
+        const card = document.getElementById("gpu"), dlss = mode.querySelector('option[value="dlss"]');
+        card.addEventListener("change", () => {
+          const works = "dlss" in card.selectedOptions[0].dataset;
+          dlss.hidden = dlss.disabled = !works;
+          document.getElementById("dlss-note").hidden = works;
+          if (!works && mode.value === "dlss") mode.value = "off";
+          show();
+        });
+        {% endif %}
         const labels = {{ modes|tojson }};
         for (const id of ["fsr-quality", "fsr-sharpness"]) {
           const slider = document.getElementById(id);
@@ -110,42 +179,43 @@
         }
       })();
     </script>
-    {% endif %}
-    <div id="hdr-settings"{% if settings.renderer == "software" %} hidden{% endif %}>
-      {{ choice("hdr", "HDR (experimental)", [("off", "Off"), ("on", "Scene HDR")]) }}
-      <div id="hdr-controls"{% if settings.hdr != "on" %} hidden{% endif %}>
-        <p>{% if linux %}Enable HDR in your display session. The game needs an HDR surface from Vulkan through X11 or XWayland.{% else %}Turn on HDR for your game display in Windows or your Proton session.{% endif %} Save and restart the game. Unsupported displays and GPUs keep SDR.</p>
-        <p>Press F9 in the game to compare with SDR. Raise paper white if the scene looks dim. Peak brightness controls small lights and UI brightness controls menus.</p>
-        {% for item in hdr_levels %}{{ level_slider(item, " nits") }}{% endfor %}
-      </div>
+  </div>
+  {% endif %}
+  {% if renderers|length > 1 %}
+  <script>
+    (() => {
+      const renderer = document.getElementById("renderer");
+      renderer.addEventListener("change", () => {
+        const software = renderer.value !== "gpu", reason = document.getElementById("software-reason");
+        document.getElementById("software-note").hidden = !software;
+        document.getElementById("software-when").hidden = renderer.value !== "software";
+        if (reason) reason.hidden = renderer.value !== "for_now";
+        for (const id of ["hdr-settings", "gpu-choice", "shader-choice", "upscaler-title", "upscaler"]) {
+          const part = document.getElementById(id);
+          if (part) part.hidden = software;
+        }
+      });
+    })();
+  </script>
+  {% endif %}
+  {% if supersampling %}
+  <div class="panel dp-sampling">
+    <div class="setting">
+      <label for="supersample">{{ t("pods.display.supersampling", default="Supersampling") }}
+        <details class="info"><summary aria-label="{{ t("common.more_information") }}">i</summary><div>{{ t("pods.display.supersampling_info", default="Not recommended. Supersampling renders the 3D scene above the window resolution and scales it back down to smooth edges. At 1.5× the GPU draws 2.25× as many pixels per frame. At 2× it draws 4× as many, which can lower the frame rate. An upscaler or software rendering overrides this setting.") }}</div></details>
+        <small class="dp-caution">{{ t("pods.display.supersampling_warning", default="Not recommended") }}</small>
+      </label>
+      <select id="supersample" name="supersample">
+        {% for value, title in supersampling %}<option value="{{ value }}"{% if settings.supersample == value %} selected{% endif %}>{{ t("pods.display.option.supersample_" ~ value, default=title) }}</option>{% endfor %}
+      </select>
     </div>
-    <script>
-      (() => {
-        const mode = document.getElementById("hdr");
-        const renderer = document.getElementById("renderer");
-        const show = () => {
-          document.getElementById("hdr-settings").hidden = renderer?.value === "software";
-          document.getElementById("hdr-controls").hidden = mode.value !== "on";
-        };
-        mode.addEventListener("change", show);
-        renderer?.addEventListener("change", show);
-      })();
-    </script>
-    {% if renderers|length > 1 %}
-    <script>
-      (() => {
-        const renderer = document.getElementById("renderer");
-        const show = () => {
-          const software = renderer.value === "software";
-          document.getElementById("software-note").hidden = !software;
-          const upscaler = document.getElementById("upscaler");
-          if (upscaler) upscaler.hidden = software;
-        };
-        renderer.addEventListener("change", show);
-      })();
-    </script>
-    {% endif %}
-    <p>Save to apply window size, scene color and 3D shadow adjustments. Brightness changes apply while HDR is running. Restart the game to switch HDR or renderer.</p>
+  </div>
+  {% endif %}
+  <h2 class="bracket-header" data-toc>{{ t("pods.display.effects") }}</h2>
+  <div class="panel">
+    {{ choice("textures", "pods.display.textures", textures) }}
+    {% if linux %}<p>Idle frame rate, reflections and bloom switches are unavailable on Linux.</p>
+    {% else %}{% for name in ("reflections", "bloom") %}{{ choice(name, "pods.display." + name, effects) }}{% endfor %}{% endif %}
   </div>
   <h2 class="bracket-header" data-toc id="hdr-color-title">Scene color</h2>
   <div class="panel" id="hdr-colors" role="group" aria-labelledby="hdr-color-title">
@@ -175,18 +245,6 @@
         updateReset();
       })();
     </script>
-  </div>
-  <h2 class="bracket-header" data-toc>{{ t("pods.display.frame_rate") }}</h2>
-  <div class="panel">
-    {{ choice("fps", "pods.display.frame_rate", fps) }}
-    {% if not linux %}{{ choice("idle", "pods.display.idle", idle) }}{% endif %}
-    {% if corners %}{{ choice("frame_stats", "pods.display.frame_stats", corners) }}{% endif %}
-  </div>
-  <h2 class="bracket-header" data-toc>{{ t("pods.display.effects") }}</h2>
-  <div class="panel">
-    {{ choice("textures", "pods.display.textures", textures) }}
-    {% if linux %}<p>Idle frame rate, reflections and bloom switches are unavailable on Linux.</p>
-    {% else %}{% for name in ("reflections", "bloom") %}{{ choice(name, "pods.display." + name, effects) }}{% endfor %}{% endif %}
   </div>
   <h2 class="bracket-header" data-toc>3D shadows</h2>
   <div class="panel" id="shadow-controls">
@@ -231,19 +289,6 @@
       document.getElementById("shadow-reset").onclick = () => preset(0, 100, 0);
     })();
   </script>
-  {% if supersampling %}
-  <div class="panel dp-sampling">
-    <div class="setting">
-      <label for="supersample">{{ t("pods.display.supersampling", default="Supersampling") }}
-        <details class="info"><summary aria-label="{{ t("common.more_information") }}">i</summary><div>{{ t("pods.display.supersampling_info", default="Not recommended. Supersampling renders the 3D scene above the window resolution and scales it back down to smooth edges. At 1.5× the GPU draws 2.25× as many pixels per frame. At 2× it draws 4× as many, which can lower the frame rate. An upscaler or software rendering overrides this setting.") }}</div></details>
-        <small class="dp-caution">{{ t("pods.display.supersampling_warning", default="Not recommended") }}</small>
-      </label>
-      <select id="supersample" name="supersample">
-        {% for value, title in supersampling %}<option value="{{ value }}"{% if settings.supersample == value %} selected{% endif %}>{{ t("pods.display.option.supersample_" ~ value, default=title) }}</option>{% endfor %}
-      </select>
-    </div>
-  </div>
-  {% endif %}
   <div class="actions"><button type="submit">{{ t("common.save") }}</button></div>
 </form>
 {% endblock %}

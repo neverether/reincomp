@@ -59,7 +59,7 @@ int main() {
     game(4,30); linux_frame_rate::apply(120);
     CHECK(get<int32_t>(onDemand)==1); CHECK(get<int32_t>(config+4)==120);
     namespace rate=bunker::windows::frame_rate;
-    for (int fps : {40,60,90,120,144,165,240}) {
+    for (int fps : {40,60,90,120,144,165,240,1000}) {
         // Applying Low from the menu can change the interval without changing
         // the 30 Hz static that the host already replaced. Also cover startup.
         for (int initial : {30,fps}) {
@@ -67,25 +67,23 @@ int main() {
             CHECK(get<int32_t>(onDemand)==1); CHECK(get<int32_t>(config+4)==fps);
             CHECK(get<int32_t>(config)==10); CHECK(rate::GraphicsLevel()==4);
         }
-        // A matching divisor alone doesn't identify Low.
+        // Power saving asks for the same 10 a second, at any level.
         for (int other : {0,1,2,3,5,6}) {
             game(fps/10,fps); preset(other); linux_frame_rate::apply(fps);
-            CHECK(get<int32_t>(onDemand)==fps/10);
+            CHECK(get<int32_t>(onDemand)==1);
             CHECK(rate::ReducedGraphics()==(other==3));
         }
     }
-    game(12,120); linux_frame_rate::apply(120); CHECK(get<int32_t>(onDemand)==12);
     game(12,45); preset(4); linux_frame_rate::apply(120); CHECK(get<int32_t>(onDemand)==12);
     game(5,120); preset(4); linux_frame_rate::apply(120); CHECK(get<int32_t>(onDemand)==5);
-    game(3,30); preset(4); linux_frame_rate::apply(0); linux_frame_rate::apply(30);
-    CHECK(get<int32_t>(onDemand)==3); CHECK(get<int32_t>(config+4)==30);
-    linux_frame_rate::apply(120,30); CHECK(get<int32_t>(onDemand)==1);
+    // The game's own rate is left alone. At 30, Low and power saving draw every update too.
+    game(3,30); preset(4); linux_frame_rate::apply(0); CHECK(get<int32_t>(onDemand)==3);
+    linux_frame_rate::apply(30); CHECK(get<int32_t>(onDemand)==1); CHECK(get<int32_t>(config+4)==30);
+    put<int32_t>(onDemand,3); linux_frame_rate::apply(120,30); CHECK(get<int32_t>(onDemand)==1);
     game(1,30); preset(4); linux_frame_rate::apply(90);
     put<int32_t>(onDemand,9); // Low was applied before a live cap change.
     linux_frame_rate::apply(120,90);
     CHECK(get<int32_t>(onDemand)==1); CHECK(get<int32_t>(config+4)==120);
-    game(9,120); preset(5); linux_frame_rate::apply(120,90);
-    CHECK(get<int32_t>(onDemand)==9);
     // Best must not pay for following the graphics singleton each frame.
     game(1,240); preset(1); presetReads=0;
     for (int i=0;i<240;++i) {
@@ -96,7 +94,7 @@ int main() {
     // Windows delegates ordinary intervals to Bunker's idle controller.
     game(12,120); preset(4); rate::ApplyData(120,false); CHECK(get<int32_t>(onDemand)==1);
     game(4,120); preset(4); rate::ApplyData(120,false); CHECK(get<int32_t>(onDemand)==4);
-    game(12,120); preset(5); rate::ApplyData(120,false); CHECK(get<int32_t>(onDemand)==12);
+    game(12,120); preset(5); rate::ApplyData(120,false); CHECK(get<int32_t>(onDemand)==1);
     using namespace desktop_pacing;
     for(int rate: {60,90,120}) {
         CHECK(syncCount(true,rate,rate)==1);

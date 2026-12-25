@@ -47,7 +47,8 @@ and commit before `publish` can upload any files.
   changed, and the EXE's SHA-256 and size.
 
 The kit must pass `recompiler/web/check_player.py` (blank emblem placeholder,
-windowed launcher) before the EXE is linked.
+windowed launcher, no path of the building computer's home folder) before the
+EXE is linked.
 
 `build VERSION` uses the [native compiler](../BUILDING.md#without-a-browser)
 by default. Set `native` in `machine.json` to the folder containing `tools.json`.
@@ -94,6 +95,14 @@ python release/desktop.py tested 0.6.1 linux
 
 The Linux runtime is still built by hand: put its tar in `<work>/<version>/linux/`
 and its pin in `<work>/<version>/linux-release.json`.
+
+`release/all.py` runs all of these stages, the Linux runtime included. Its
+`linux-window` stage builds the Bunker window and WebKit from the release's own
+commit, runs their tests in Docker and keeps the tested bundle in
+`<run>/window/window.tar`, which both regions pack. Do not reuse a window from an
+earlier release: 1.3.0 to 1.9.1 did, and shipped without the controller fix in
+their notes ([#33](https://github.com/veritr1x/reincomp/issues/33)). The packager
+now refuses a window built from other code.
 
 `pack` runs on the release machine, on the built commit with no changes. It
 refuses files that were not tested and writes `<work>/<version>/publish`:

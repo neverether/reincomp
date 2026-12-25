@@ -27,6 +27,8 @@ jobs:
         run: python recompiler/tests/player-emblem.py
       - name: Test the release tool
         run: python release/test_desktop.py
+      - name: Check that a stale Linux Bunker window is refused
+        run: python build/linux_player/tests/test_bunker_window.py
       - name: Check JP and Global desktop profiles
         run: python release/test_jp.py
       - name: Test RecompLauncher regional setup
@@ -140,6 +142,28 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./hdr-vulkan.exe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $compiler -std=c++17 -O2 -static build/native_player/tests/gpu-choice.cpp -lopengl32 -lgdi32 -o gpu-choice.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./gpu-choice.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $compiler -std=c++17 -O2 -static build/native_player/tests/unity-semaphores.cpp -lsynchronization -o unity-semaphores.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./unity-semaphores.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $compiler -std=c++17 -O2 -static build/native_player/tests/bone-chains.cpp -o bone-chains.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./bone-chains.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $compiler -std=c++17 -O2 -static build/native_player/tests/lookups.cpp -o lookups.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./lookups.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $compiler -std=c++17 -O2 -static -DADDRESS_SIZE_BITS=64 -Ithird_party/remill-include build/native_player/tests/gc-mark.cpp -o gc-mark.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./gc-mark.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python build/native_player/tests/test_shader_build.py --compiler $compiler
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python build/build.py --compile-only --out out --cxx $compiler
 
   launcher:
@@ -236,9 +260,14 @@ jobs:
           ./scene-shadows
           g++ -std=c++17 -O2 build/native_player/tests/hdr-vulkan.cpp -lGL -lX11 -ldl -o hdr-vulkan
           LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a ./hdr-vulkan
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a python3 build/native_player/tests/test_shader_build.py --compiler g++
+      - name: Test the collecting of the game's shaders
+        run: |
+          python3 -m pip install -q -r build/linux_player/converter-requirements.txt
+          python3 build/native_player/tests/test_shader_library.py
       - run: python3 recompiler/native/tests/test_native.py
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: node recompiler/native/tests/compile-library.mjs && node recompiler/native/tests/link-and-cache.mjs
+      - run: node recompiler/native/tests/compile-library.mjs && node recompiler/native/tests/link-and-cache.mjs && node recompiler/native/tests/tune.mjs
       - run: g++ -std=c++17 -O2 recompiler/native/tests/trace-map.cpp -o trace-map && ./trace-map

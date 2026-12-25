@@ -12,7 +12,7 @@
 //   performance presets draw every target/that frames through
 //   OnDemandRendering.renderFrameInterval, so at 60 only every 2nd update was
 //   drawn. The static is rewritten to the chosen rate once Config exists.
-//   Low also has a cached 10 Hz target shared with the power-saving mode.
+//   Low and power saving share a cached 10 Hz target. They draw every update too.
 // - ActorController.FixedProcess (2D5F7A0, from ActorController.FixedUpdate)
 //   moves characters on Unity's 1/30 s physics tick, so at higher rates they
 //   moved on only some frames. display_patch.c sets the tick to each frame's
@@ -102,7 +102,7 @@ struct RenderRate {
 };
 inline void ApplyData(int32_t fps, bool repair_default_interval = true, RenderRate *owned = nullptr,
                       int32_t previous_target = 0) {
-  if (fps <= 30) return;
+  if (fps <= 0) return;
   const auto statics = Statics(kConfigClassSlot);
   int32_t render_rate = 0;
   if (statics) recomp::ReadGuestMemory(&render_rate, statics + 4, 4);
@@ -114,20 +114,18 @@ inline void ApplyData(int32_t fps, bool repair_default_interval = true, RenderRa
     int32_t interval = 0;
     recomp::ReadGuestMemory(&interval, demand, sizeof(interval));
     // Config..cctor copies the 10 Hz rate into both Low (4) and power
-    // saving (5). Check the active level before repairing that divisor.
-    // Leave the power-saving static, the preset table and idle pacing alone.
+    // saving (5). Leave that static, the preset table and idle pacing alone.
     const bool normal = repair_default_interval && interval > 1 &&
                         (interval == fps / 30 || (changing && interval == fps / render_rate));
-    const bool low = interval > 1 && (render_rate == 30 || render_rate == fps || changing) &&
-                     (interval == fps / 10 || (previous_target >= 30 && interval == previous_target / 10)) &&
-                     GraphicsLevel() == kLow;
-    if (normal || low) {
+    const bool slow = interval > 1 && (render_rate == 30 || render_rate == fps || changing) &&
+                      (interval == fps / 10 || (previous_target >= 30 && interval == previous_target / 10));
+    if (normal || slow) {
       const int32_t every_frame = 1;
       recomp::WriteGuestMemory(demand, &every_frame, sizeof(every_frame));
       std::fprintf(stderr, "Frame rate: render interval %d -> 1\n", interval);
     }
   }
-  if (!statics) return;
+  if (!statics || fps <= 30) return;
   if (render_rate == 30 || changing) {
     recomp::WriteGuestMemory(statics + 4, &fps, 4);
     if (owned) *owned = {statics, fps};
@@ -217,15 +215,17 @@ inline Memory *BattleStateUpdate(State &s, addr_t pc, Memory *memory) {
   return GAME_SUB(82a6527c)(s, pc, memory);
 }
 
-// Before PublishGuestOverrides. Only above 30 (the game's own rate needs none).
+// Before PublishGuestOverrides. The game's own rate (0) needs none.
 inline void AddOverrides(int32_t fps) {
   Rate() = fps;
-  if (fps <= 30) return;
+  if (fps <= 0) return;
   // Graphics presets pass their own positive render target here. Unity
   // divides Application.targetFrameRate by it to select a frame interval.
+  // At 30 this is for Low and power saving, which ask for 10.
   recomp::AddGuestProbe(GAME_PC(829dc4a4), [fps](State &s) {
     if (int32_t(s.gpr.x0.dword) > 0) s.gpr.x0.qword = uint32_t(fps);
   });
+  if (fps <= 30) return;
   // Android computes a second sleep interval here. Its only caller checks
   // d0 <= 0 before waiting (libunity 22BF7C..22BF84). Host frame starts
   // already have deadlines. Keep the real target visible to game scripts.

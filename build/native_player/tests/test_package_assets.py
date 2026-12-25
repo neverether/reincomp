@@ -36,6 +36,19 @@ class PackageAssetsTest(unittest.TestCase):
                     self.assertEqual(values, sorted(set(values)))
                     self.assertEqual((values[0], values[-1]), (0, 100))
 
+    def test_windows_player_works_on_jobs_with_two_threads(self):
+        for linux, expected in [(False, b'buildDate=1\njob-worker-count=2\n'), (True, b'buildDate=1')]:
+            with self.subTest(linux=linux), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                apk = root/'game.apk'
+                with ZipFile(apk, 'w') as z:
+                    z.writestr('assets/bin/Data/boot.config', b'buildDate=1')
+                    z.writestr('assets/bin/Data/Managed/Metadata/global-metadata.dat', b'original')
+                package_assets.stage(apk, root, b'patched', linux=linux)
+                data = root/('Reincarnation_Data' if linux else 'game/WindowsPlayer_Data')
+                self.assertEqual((data/'boot.config').read_bytes(), expected)
+                self.assertEqual((root/'data/apk-assets/bin/Data/boot.config').read_bytes(), b'buildDate=1')
+
     def test_missing_split_piece_is_rejected(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

@@ -47,6 +47,7 @@ func TestBunkerDisplay(t *testing.T) {
 		{"resolution=720", "", "", "144", "1280x720", ""},
 		{"resolution=900", "", "", "144", "1600x900", ""},
 		{"fps=165\nresolution=2160", "", "", "165", "3840x2160", ""},
+		{"fps=1000\nresolution=1080", "", "", "1000", "1920x1080", ""},
 		{"fps=bad\nresolution=bad\ntextures=bad", "", "", "144", "1600x900", ""},
 	} {
 		d := desktopDisplay(tc.conf+"\nshadows=off\nbloom=off\nidle=on", tc.fps, tc.size, mode)
@@ -118,6 +119,22 @@ func TestDesktopUpscalers(t *testing.T) {
 		if loaded != (tc.want != "") || (tc.want != "" && !strings.Contains(env, "REINCOMP_UPSCALER="+tc.want+"\n")) ||
 			(tc.want != "" && !strings.Contains(env, "REINCOMP_FSR_QUALITY=3")) {
 			t.Errorf("upscale=%q gave plugin %v and environment %q", tc.value, loaded, env)
+		}
+	}
+}
+
+func TestDesktopGraphicsCard(t *testing.T) {
+	t.Setenv("REINCOMP_GPU", "")
+	mode := func() (int, int, int) { return 1920, 1080, 60 }
+	for conf, want := range map[string]string{
+		"": "", "gpu=10de:2684": "10de:2684", "gpu=": "", "gpu=radeon": "", "gpu=1002:164e\nrenderer=software": "",
+	} {
+		cmd, err := desktopCommand("player.exe", ".", ".", desktopDisplay(conf, "", "", mode), "1200x700")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if env := "\n" + strings.Join(cmd.Environ(), "\n") + "\n"; !strings.Contains(env, "\nREINCOMP_GPU="+want+"\n") {
+			t.Errorf("%q: not REINCOMP_GPU=%s in %q", conf, want, env)
 		}
 	}
 }

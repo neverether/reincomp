@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -94,6 +95,22 @@ touch '`+root+`/pods-stopped'
 	}
 	if !strings.Contains(shown, "at 192.168.1.5 only") {
 		t.Fatalf("shown: %q", shown)
+	}
+	// A service manager's stop closes both, and is no error.
+	os.Remove(filepath.Join(root, "server-stopped"))
+	os.Remove(filepath.Join(root, "pods-stopped"))
+	waitHosting = func(string) <-chan struct{} {
+		self, _ := os.FindProcess(os.Getpid())
+		self.Signal(syscall.SIGTERM)
+		return nil
+	}
+	if err := runLinux(root, linuxOptions{server: &port}); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"server-stopped", "pods-stopped"} {
+		if _, err := os.Stat(filepath.Join(root, name)); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
 	}
 	// A port outside 8080 to 65535 is refused.
 	port = "80"

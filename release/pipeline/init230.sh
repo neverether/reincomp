@@ -5,9 +5,6 @@ export GOTOOLCHAIN=local GOMAXPROCS=5 GOWORK=off PYTHONDONTWRITEBYTECODE=1
 mkdir -p "$TOP"; cd "$TOP"
 for key in LICENSE.remill.txt global-native-shards inputs linux-tools native-shards native-tools python-prefix shards-global shards-jp unity upscale wheels;do test -e /build/$key; test -e "$TOP/$key" || ln -s /build/$key "$TOP/$key";done
 test -e protoc || ln -s /build/r212/protoc "$TOP/protoc"
-if [[ ! -d window30 ]];then mkdir -p window30; tar xf /r/local212/window30.tar -C window30;fi
-test -x window30/webkit/bin/bunker-window && test -x window30/bunker-window
-test -e window || ln -s window30 window
 if [[ ! -d "$D" ]];then git clone -q --no-local /r/@RUN@/reincomp "$D";fi
 cd "$D"
 test "$(git rev-parse HEAD)" = "@COMMIT@"

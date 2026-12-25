@@ -171,4 +171,17 @@ account port 6865. Saved changes apply the next time Lunar Tear starts.
   `-server=ADDRESS:PORT` (`--server ADDRESS:PORT`) opens it on one of this
   computer's addresses or another port; either part can be left out. Starting the game on the same computer without the `-server`
   flag will connect to the running server. [Bunker's server guide](https://github.com/veritr1x/bunker/blob/main/docs/REMOTE.md) covers
-  the phones and tablets.
+  the phones and tablets. While it runs, this installation's game files and
+  version stay as they are: stop the server before an import or an update.
+- **Serve from startup (Linux)** — Run `./Play.sh --server --autostart` once, with
+  the same address, port and `--server-name` options as above. The server starts
+  now and with the computer, runs without a terminal and starts again if it
+  fails. The first time, add `--dump "/path/to/archive"` to import the game files.
+  This makes a systemd service for your user, without root. If it says that it
+  only starts when you log in, run the `loginctl` command it shows. To change the options,
+  or after moving the folder, stop the server and run it again.
+  `./Play.sh --server --autostart off` stops the server and removes the service.
+  `systemctl --user stop reincomp-global-server` stops it until the next start of
+  the computer or `systemctl --user start reincomp-global-server`
+  (`reincomp-jp-server` for the Japanese edition). Its logs are in `.reincomp/host`
+  (`.reincomp-jp/host`).

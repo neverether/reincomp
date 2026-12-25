@@ -424,6 +424,8 @@ static gboolean decide(WebKitWebView *web, WebKitPolicyDecision *decision, WebKi
             if (source && v->origin && g_str_has_prefix(source, v->origin)) notify(v, "MessageReceived", uri);
             return TRUE;
         }
+        // The launcher's page puts its new design in a frame, without an address.
+        if (!strcmp(uri, "about:srcdoc")) return FALSE;
         if (!v->origin || !g_str_has_prefix(uri, v->origin)) {
             webkit_policy_decision_ignore(decision);
             if (user && v->external && web_address(uri)) open_external(uri);

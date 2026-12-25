@@ -2,11 +2,15 @@
 // Driver for the native player's Windows threads, tied to the verified IL2CPP image.
 #include "guest-scope.h"
 #include "gc-suspension.h"
+#include "gc-mark.h"
+#include "lock-counting.h"
+#include <chrono>
 extern "C" Memory *GAME_SUB(825aad50)(State &,addr_t,Memory *);
 extern "C" Memory *GAME_SUB(825aae3c)(State &,addr_t,Memory *);
 extern "C" Memory *GAME_SUB(825b25d0)(State &,addr_t,Memory *);
 extern "C" Memory *GAME_SUB(825b25cc)(State &,addr_t,Memory *);
 extern "C" Memory *GAME_SUB(825b04a8)(State &,addr_t,Memory *);
+extern "C" void NativeNetworkLeaveWaits(bool leave); // host/game_bootstrap.cpp
 namespace native_gc {
 constexpr unsigned limit=64;
 constexpr size_t capacity=4u<<20;
@@ -32,7 +36,7 @@ struct CurrentThreadTag; static constexpr recomp::ThreadLocalRef<Thread *,Curren
 static bool stopped;
 static bool livenessTraversal;
 static bool scannedEpoch;
-static unsigned epochs,scans;
+static unsigned epochs,scans,heldStops; // heldStops: taken back because the thread held a lock
 static const bool measurePauses=std::getenv("REINCOMP_PROFILE_FRAME_CPU")!=nullptr;
 static LARGE_INTEGER pauseStart;
 struct SenderRoots {
@@ -115,6 +119,8 @@ static Memory *stop(State &s,addr_t pc,Memory *m){
     if(stopped)fail("nested world stop");
     if(measurePauses)QueryPerformanceCounter(&pauseStart);
     stopped=true;scannedEpoch=false;++epochs;
+    // The network threads wait in slices of 20 ms and would hold up every pause.
+    NativeNetworkLeaveWaits(true);
     sender.count=0;sender.tid=GetCurrentThreadId();
     auto frames=recomp::CurrentExecutionFrames(s);
     if(frames.size()>1){
@@ -157,18 +163,28 @@ static Memory *stop(State &s,addr_t pc,Memory *m){
         const auto scanHigh=(load<uint8_t>(r+0x20)&4)?load<addr_t>(GAME_PC(879a6ac0)):load<addr_t>(r+0x28);
         if(high!=scanHigh)fail("guest scanner high differs from registered stack");
         // Workers must finish host calls before they can park. Never freeze
-        // an external thread halfway through a file operation or allocation.
-        const char *error=nullptr;
-        {
-            auto files=playerFiles->LockForThreadSuspension();
-            recomp::WithGuestMemoryRead([&]{
-                auto signalLock=signals->LockForThreadSuspension();
-                _lock_file(stderr);
-                error=suspendExternal(t.handle,t.context,t.suspended);
-                _unlock_file(stderr);
-            });
+        // an external thread halfway through a file operation or allocation,
+        // nor while it holds one of our own locks: this thread soon needs them.
+        for(const auto begin=std::chrono::steady_clock::now();;){
+            const char *error=nullptr;
+            {
+                auto files=playerFiles->LockForThreadSuspension();
+                recomp::WithGuestMemoryRead([&]{
+                    auto signalLock=signals->LockForThreadSuspension();
+                    _lock_file(stderr);
+                    error=suspendExternal(t.handle,t.context,t.suspended);
+                    _unlock_file(stderr);
+                });
+            }
+            if(error)fail(error);
+            if(held_locks::of(t.tib)<=0)break;
+            ++heldStops;
+            // A lock kept this long belongs to a thread that waits with it. Go on as before.
+            if(std::chrono::steady_clock::now()-begin>std::chrono::milliseconds(50))break;
+            if(ResumeThread(t.handle)==DWORD(-1))fail("cannot resume a thread that holds a lock");
+            t.suspended=false;
+            SwitchToThread();
         }
-        if(error)fail(error);
         // The worker stays parked. Grow the snapshot outside the shared locks.
         copyStack(t,false);
         t.record=r;t.previousBlocked=load<uint8_t>(r+0x21);t.previousSp=load<addr_t>(r+0x18);t.guestHigh=high;
@@ -220,6 +236,7 @@ static Memory *section(State &s,addr_t pc,Memory *m){
 static Memory *start(State &s,addr_t pc,Memory *m){
     auto result=GAME_SUB(825aae3c)(s,pc,m);
     if(!stopped)fail("restart without recorded stop");
+    NativeNetworkLeaveWaits(false);
     unsigned parked=0,scanned=0;size_t bytes=0;
     for(auto &t:pool){
         if(t.bytes){bytes+=t.bytes;if(t.scanned)++scanned;}
@@ -244,7 +261,7 @@ static Memory *start(State &s,addr_t pc,Memory *m){
         if(epochs<100||epochs%40==0)std::fprintf(stderr,"Nested collector scanned %u saved register sets, %zu guest and %zu Windows stack bytes\n",sender.count,sender.guestBytes,sender.native.bytes);
     }
     sender.count=0;sender.tid=0;stopped=false;livenessTraversal=false;
-    if(epochs<16||epochs%40==0)std::fprintf(stderr,"Native GC epoch=%u parked=%u scanned=%u native_stack_bytes=%zu total_root_ranges=%u\n",epochs,parked,scanned,bytes,2*scans);
+    if(epochs<16||epochs%40==0)std::fprintf(stderr,"Native GC epoch=%u parked=%u scanned=%u native_stack_bytes=%zu total_root_ranges=%u held_stops=%u\n",epochs,parked,scanned,bytes,2*scans,heldStops);
     return result;
 }
 }

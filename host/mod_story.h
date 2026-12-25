@@ -36,8 +36,13 @@ struct Player {
     // Handhelds pass their private Pod Programs directory when playing locally.
     Path touchRoot,touchSave;
     bool touch() const { return !touchRoot.empty(); }
-    Path directory() const {
+    // Asked for on every frame, and the environment is fixed once the player runs.
+    const Path &directory() const {
         if (touch()) return touchRoot;
+        static const Path found=findDirectory();
+        return found;
+    }
+    static Path findDirectory() {
 #ifdef _WIN32
         auto root=_wgetenv(L"REINCOMP_PLAYER_DATA");
 #else

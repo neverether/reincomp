@@ -148,6 +148,7 @@ type resourceWindow struct {
 	cancel                                      context.CancelFunc
 	mu                                          sync.Mutex
 	status                                      string
+	left                                        countdown // for a status with a percentage
 	busy, verified, deployed, services, running bool
 	deploy                                      chan struct{}
 	restart                                     chan struct{}
@@ -161,6 +162,8 @@ type resourceWindow struct {
 	pendingProgram                              string
 	blocked                                     *blockedStart
 	attempt                                     int
+	shaders                                     *shaderProgress // while a start prepares them (shaders.go)
+	skipShaders                                 chan struct{}
 }
 
 type blockedStart struct {
@@ -236,6 +239,28 @@ func (w *resourceWindow) startBlocked(port busyServerPort) {
 	w.attempt++
 	w.blocked = &blockedStart{Attempt: w.attempt, Port: int(port), Program: path}
 	w.status = port.Error()
+}
+
+func (w *resourceWindow) showShaders(p shaderProgress) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.shaders = &p
+	if !w.busy {
+		w.status = p.String()
+	}
+}
+
+func (w *resourceWindow) shadersReady() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.shaders != nil && !w.busy {
+		w.status = "Starting the game…"
+	}
+	w.shaders = nil
+	select {
+	case <-w.skipShaders: // pressed as they were ready
+	default:
+	}
 }
 
 func (w *resourceWindow) servicesStopped() {
@@ -357,7 +382,7 @@ func startLauncherWithOffer(root, server, assets, master, dump string, ready, in
 	addr := listener.Addr().String()
 	ctx, cancel := context.WithCancel(context.Background())
 	w := &resourceWindow{homeURL: "http://" + addr + prefix, done: make(chan struct{}), deploy: make(chan struct{}), cancel: cancel, verified: ready, assetRoot: assets,
-		deployed: inGameOnly, services: inGameOnly, running: inGameOnly}
+		deployed: inGameOnly, services: inGameOnly, running: inGameOnly, skipShaders: make(chan struct{}, 1)}
 	w.restart = make(chan struct{})
 	exe, _ := os.Executable()
 	portableUpdate := canUpdatePortable(root, exe)
@@ -397,10 +422,13 @@ func startLauncherWithOffer(root, server, assets, master, dump string, ready, in
 		if live := filepath.Join(current, "assets", "release", masterName); regularFile(live) {
 			useMaster = live
 		}
-		lock, err := lockResourceFiles(managed)
+		err := notHosting(root)
 		if err == nil {
-			defer lock.Close()
-			err = recoverResourceRevision(managed)
+			var lock io.Closer
+			if lock, err = lockResourceFiles(managed); err == nil {
+				defer lock.Close()
+				err = recoverResourceRevision(managed)
+			}
 		}
 		if err == nil && mode == "picked" {
 			verify := exec.CommandContext(ctx, helper, "verify-resources", path)
@@ -636,8 +664,12 @@ func startLauncherWithOffer(root, server, assets, master, dump string, ready, in
 			if w.update != nil {
 				updatePage = w.update.page
 			}
-			json.NewEncoder(out).Encode(map[string]any{"message": w.status, "ready": w.verified, "busy": w.busy, "deployed": w.deployed,
-				"services": w.services, "running": w.running, "saveBytes": size, "overview": revision, "blocked": w.blocked,
+			message := w.status
+			if message == "" && w.verified && !w.busy && !w.deployed && appearance.ServerHost == "" {
+				message = softwareNote(l.data)
+			}
+			json.NewEncoder(out).Encode(map[string]any{"message": message, "ready": w.verified, "busy": w.busy, "deployed": w.deployed,
+				"services": w.services, "running": w.running, "saveBytes": size, "overview": revision, "blocked": w.blocked, "shaders": w.shaders, "left": w.left.left(message, time.Now()),
 				"archiveBytes": archiveSize(root), "autoDeploy": !regularFile(manual), "theme": appearance.Theme,
 				"portableUpdate": portableUpdate, "updating": w.update != nil, "updatePage": updatePage})
 		case "logs.zip":
@@ -668,18 +700,25 @@ func startLauncherWithOffer(root, server, assets, master, dump string, ready, in
 			if previous, e := os.ReadFile(lastLink); e == nil {
 				out.Write(previous)
 			}
-		case "install-update", "choose", "choose-folder", "choose-in-place", "resource-link", "deploy", "program", "auto-deploy", "import-save", "export-save", "import-master", "stop", "exit", "check":
+		case "install-update", "choose", "choose-folder", "choose-in-place", "resource-link", "deploy", "program", "auto-deploy", "import-save", "export-save", "import-master", "stop", "exit", "check", "skip-shaders":
 			if r.Method != http.MethodPost || r.Header.Get("Origin") != "http://"+addr {
 				http.Error(out, "Forbidden", 403)
 				return
 			}
 			w.mu.Lock()
 			defer w.mu.Unlock()
-			if w.busy || (w.deployed && action != "stop" && action != "exit" && action != "install-update") {
+			if w.busy || (w.deployed && action != "stop" && action != "exit" && action != "install-update" && action != "skip-shaders") {
 				http.Error(out, "Busy", 409)
 				return
 			}
 			switch action {
+			case "skip-shaders":
+				if w.shaders != nil {
+					select {
+					case w.skipShaders <- struct{}{}:
+					default: // pressed before
+					}
+				}
 			case "install-update":
 				if !portableUpdate || !available.installable() || !newerVersion(available.Version, version) {
 					if l.linux {

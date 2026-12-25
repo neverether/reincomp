@@ -9,6 +9,7 @@
 #include "frame-memory.h"
 #include "../../host/load_gc.h"
 #include "class-hierarchy.h"
+#include "name-lookups.h"
 #include "hdr-output.h"
 #include "unity-object.h"
 
@@ -181,13 +182,22 @@ R2(il2cpp_domain_get_assemblies,P,P,size_t *)
 R2(il2cpp_domain_assembly_open,P,P,const char *)
 R2(il2cpp_class_get_methods,P,P,P *)
 R2(il2cpp_class_get_fields,P,P,P *)
-R2(il2cpp_class_get_field_from_name,P,P,const char *)
+extern "C" __declspec(dllexport) P il2cpp_class_get_field_from_name(P a,const char *b) {
+    static std::atomic<uint64_t> entry{};
+    return name_lookups::find(0,a,b,"",0,[&]{return (P)bound("il2cpp_class_get_field_from_name",entry,a,b);});
+}
 R2(il2cpp_class_is_assignable_from,bool,P,P)
 R2(il2cpp_class_set_userdata,void,P,P)
 R2(il2cpp_method_get_param,P,P,uint32_t)
 R2(il2cpp_image_get_class,P,P,size_t)
-R3(il2cpp_class_from_name,P,P,const char *,const char *)
-R3(il2cpp_class_get_method_from_name,P,P,const char *,int)
+extern "C" __declspec(dllexport) P il2cpp_class_from_name(P a,const char *b,const char *c) {
+    static std::atomic<uint64_t> entry{};
+    return name_lookups::find(1,a,b,c,0,[&]{return (P)bound("il2cpp_class_from_name",entry,a,b,c);});
+}
+extern "C" __declspec(dllexport) P il2cpp_class_get_method_from_name(P a,const char *b,int c) {
+    static std::atomic<uint64_t> entry{};
+    return name_lookups::find(2,a,b,"",c,[&]{return (P)bound("il2cpp_class_get_method_from_name",entry,a,b,c);});
+}
 R2(il2cpp_class_get_nested_types,P,P,P *)
 R2(il2cpp_class_get_interfaces,P,P,P *)
 R1(il2cpp_class_get_flags,int,P)
@@ -269,7 +279,25 @@ static void useOverlayColorSpace(bool overlay) {
     }
 }
 
+// Unity invokes about a thousand methods a frame and this adapter has something to do for
+// fifteen. One bit in 256 says that a method may be one of those; the frame callback works
+// the bits out again every frame, and until everything is found all of them stay set.
+static std::atomic<uint64_t> watchedMethods[4]={{~0ull},{~0ull},{~0ull},{~0ull}};
+static uint64_t (*invokeManaged)(const uint64_t *)=nullptr;
+static void watchEveryMethod() {
+    for(auto &word:watchedMethods)word.store(~0ull,std::memory_order_relaxed);
+}
+template<size_t N> static void watchOnly(const P (&methods)[N]) {
+    uint64_t bits[4]{1}; // a null method
+    for(P method:methods)if(method)bits[(uintptr_t(method)>>10)&3]|=1ull<<((uintptr_t(method)>>4)&63);
+    for(int i=0;i<4;++i)if(watchedMethods[i].load(std::memory_order_relaxed)!=bits[i])watchedMethods[i].store(bits[i],std::memory_order_release);
+}
+
 extern "C" __declspec(dllexport) P il2cpp_runtime_invoke(P method,P object,P *args,P *exception) {
+    if(!(watchedMethods[(uintptr_t(method)>>10)&3].load(std::memory_order_acquire)>>((uintptr_t(method)>>4)&63)&1)){
+        const uint64_t plain[]={uintptr_t(method),uintptr_t(object),uintptr_t(args),uintptr_t(exception)};
+        return reinterpret_cast<P>(invokeManaged(plain));
+    }
     static FILE *trace=[] {
         if(!GetEnvironmentVariableW(L"REINCOMP_NATIVE_TRACE_CALLS",nullptr,0))return static_cast<FILE *>(nullptr);
         wchar_t buf[32768]{};auto n=GetModuleFileNameW(nullptr,buf,32768);
@@ -317,6 +345,7 @@ extern "C" __declspec(dllexport) P il2cpp_runtime_invoke(P method,P object,P *ar
 #ifdef REINCOMP_BUNKER_MODULES
         prepareBunkerMenuCallbacks();
 #endif
+        watchEveryMethod();
         titleStarted=std::chrono::steady_clock::now();
         if(GetEnvironmentVariableW(L"REINCOMP_ROUTE_CHECKPOINT",nullptr,0)){
             if(routeTitleHandle)invoke("il2cpp_gchandle_free",routeTitleHandle);
@@ -326,7 +355,7 @@ extern "C" __declspec(dllexport) P il2cpp_runtime_invoke(P method,P object,P *ar
 #ifdef REINCOMP_BUNKER_MODULES
     if(object && method && method==subquest_list::onDisable.load(std::memory_order_acquire))
         subquest_list::disable(object);
-    if(skipUnchangedCampaignBadge(method,object)){
+    if(skipUnchangedCampaignBadge(method,object) || (method && !(method=animated_ui::method(method,object)))){
         if(exception)*exception=nullptr;
         return nullptr;
     }
@@ -334,13 +363,20 @@ extern "C" __declspec(dllexport) P il2cpp_runtime_invoke(P method,P object,P *ar
     static const bool profile=GetEnvironmentVariableW(L"REINCOMP_PROFILE_MANAGED",nullptr,0)!=0;
     const bool cameraPass = method && method==pipelineCallback;
     if(cameraPass || (method && method==frameCallback))useOverlayColorSpace(false);
-    if(method && method==frameCallback){
-        observePlayerFrame();
-        if(profile)managed_profile::frame();
-    }
     using ManagedCall=uint64_t(*)(const uint64_t *);
     static auto managed=reinterpret_cast<ManagedCall>(GetProcAddress(LoadLibraryW(L"GuestRuntime.dll"),"InvokeManaged"));
     if(!managed)boundary("GuestRuntime.dll::InvokeManaged");
+    if(method && method==frameCallback){
+        observePlayerFrame();
+        if(profile)managed_profile::frame();
+#ifdef REINCOMP_BUNKER_MODULES
+        invokeManaged=managed;
+        if(trace || profile || !titleCallback || !pipelineCallback || (walk && !walkCallback))watchEveryMethod();
+        else watchOnly({frameCallback,titleCallback,pipelineCallback,walkCallback,subquest_list::onDisable.load(),subquest_list::lateUpdate.load(),
+            campaignBadgeUpdate.load(),specialBadgeUpdate.load(),animated_ui::image.load(),animated_ui::graphic.load(),flyingMomUpdate.load(),
+            headerStart.load(),headerUpdate.load(),brainLateUpdate.load(),battleHudUpdate.load()});
+#endif
+    }
     const uint64_t arguments[]={uintptr_t(method),uintptr_t(object),uintptr_t(args),uintptr_t(exception)};
     auto call=[&]{return trace?(P)invoke("il2cpp_runtime_invoke",method,object,args,exception):reinterpret_cast<P>(managed(arguments));};
 #ifdef REINCOMP_BUNKER_MODULES
@@ -390,7 +426,13 @@ extern "C" __declspec(dllexport) P il2cpp_runtime_invoke(P method,P object,P *ar
     return result;
 }
 R5(il2cpp_runtime_invoke_convert_args,P,P,P,P *,int,P *)
-R1(il2cpp_object_new,P,P)
+namespace known_objects { static void created(P klass,P object); }
+extern "C" __declspec(dllexport) P il2cpp_object_new(P klass) {
+    static std::atomic<uint64_t> entry{};
+    const P object=(P)bound("il2cpp_object_new",entry,klass);
+    known_objects::created(klass,object);
+    return object;
+}
 R1(il2cpp_object_get_class,P,P)
 R1(il2cpp_object_unbox,P,P)
 R1(il2cpp_gchandle_get_target,P,uint32_t)
@@ -401,7 +443,25 @@ R1(il2cpp_string_new,P,const char *)
 R2(il2cpp_string_new_utf16,P,const uint16_t *,int)
 R1(il2cpp_string_chars,uint16_t *,P)
 R1(il2cpp_string_length,int,P)
+// The pinned IL2CPP barrier is one 64-bit store, and Unity makes thousands a frame
+// (every element of every component list). Store here, as the runtime's own plain
+// store does: only a page with a live exclusive reservation needs the runtime.
+static const std::atomic<size_t> *reservedPages() {
+    static const auto pages=[] {
+        const auto get=reinterpret_cast<const std::atomic<size_t> *(*)()>(GetProcAddress(LoadLibraryW(L"GuestRuntime.dll"),"NativeReservedPages"));
+        return get?get():nullptr;
+    }();
+    return pages;
+}
 extern "C" __declspec(dllexport) void il2cpp_gc_wbarrier_set_field(P object,P *slot,P value) {
+    // No owner: a local or native slot of Unity's own code. The game never takes an
+    // exclusive reservation there, but another page's can share its counter below.
+    if(!object){*static_cast<P volatile *>(slot)=value;return;}
+    static const auto *const pages=reservedPages();
+    if(pages && !(uintptr_t(slot)&7)){
+        *static_cast<P volatile *>(slot)=value;
+        if(!pages[(uintptr_t(slot)>>12)&1023].load(std::memory_order_relaxed))return;
+    }
     using Store=void(*)(P,P *,P);
     static auto store=reinterpret_cast<Store>(GetProcAddress(LoadLibraryW(L"GuestRuntime.dll"),"StoreManagedReference"));
     if(store)store(object,slot,value);
@@ -659,3 +719,4 @@ extern "C" __declspec(dllexport) uintptr_t il2cpp_init_utf16(const uint16_t *dom
     if(initialized)beginSubclassCache();
     return initialized;
 }
+#include "known-objects.h"

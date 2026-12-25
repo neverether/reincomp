@@ -35,11 +35,11 @@ bool fpsr_unobserved = false;
 
 constexpr addr_t kReservationGranule = 64;
 struct Reservation {
-  addr_t address = 0;
-  uint64_t size = 0;
-  uint128_t value = 0;
-  uint64_t epoch = 0;
-  bool pair = false;
+  addr_t address;  // this and the next four mean something only while it is held
+  uint64_t size;
+  uint128_t value;
+  uint64_t epoch;
+  bool pair;
   bool held = false;
 };
 struct GuestCallFrame {
@@ -50,26 +50,35 @@ struct GuestCallFrame {
 };
 struct PendingGuestTransfer {
   bool active = false;
-  addr_t pc = 0;
-  addr_t sp = 0;
-  Memory *memory = nullptr;
+  addr_t pc;  // these three mean something only while it is active
+  addr_t sp;
+  Memory *memory;
 };
 constexpr bool kNoTerminalPending = false;
 // The first fields are read and written inline by lifted call sites
-// (poll_instrument --direct-calls); their offsets are fixed below.
+// (poll_instrument --direct-calls); their offsets are fixed below. Every Run
+// makes one, so nothing is set that has no meaning yet: compilers clear a
+// record of this size with string instructions, which are slow to start.
 struct ExecutionContext {
   GuestCallFrame *calls = nullptr;
   const bool *terminal_pending = &kNoTerminalPending;  // &terminal->requested_
-  PendingGuestTransfer transfer{};
+  PendingGuestTransfer transfer;
   bool call_protocol_used = false;
   // This thread's poll binding (PollFastView) while the context runs; read by
   // --inline-poll=state sites through State::_1 (SetExecutionPollView).
   void *poll_view = nullptr;
   State *state = nullptr;
+  // The Runtime's trace cache when it has 2^20 slots, for the indirect calls
+  // recompiler/native/tune.cpp writes. Null keeps them on Dispatch.
+  const std::atomic<uintptr_t> *slots = nullptr;
   ExecutionContext *previous = nullptr;
   recomp::ThreadExitDomain *terminal = nullptr;
-  Reservation reservation{};
+  // This Run or one below it belongs to a terminal-exit domain.
+  bool domain = false;
+  Reservation reservation;
   recomp::Runtime *runtime = nullptr;
+  // The guest set a rounding mode: MXCSR must be put back when this Run ends.
+  bool rounding = false;
 };
 static_assert(offsetof(GuestCallFrame, previous) == 0 && offsetof(GuestCallFrame, expected_pc) == 8 &&
               offsetof(GuestCallFrame, caller_sp) == 16 && offsetof(GuestCallFrame, root) == 24 &&
@@ -77,12 +86,19 @@ static_assert(offsetof(GuestCallFrame, previous) == 0 && offsetof(GuestCallFrame
 static_assert(offsetof(ExecutionContext, calls) == 0 && offsetof(ExecutionContext, terminal_pending) == 8 &&
               offsetof(ExecutionContext, transfer) == 16 && offsetof(PendingGuestTransfer, active) == 0 &&
               offsetof(ExecutionContext, call_protocol_used) == 48 && offsetof(ExecutionContext, poll_view) == 56 &&
-              offsetof(ExecutionContext, state) == 64,
+              offsetof(ExecutionContext, state) == 64 && offsetof(ExecutionContext, slots) == 72,
               "inline guest-call context layout");
 // --direct-calls=state / --inline-poll=state read the running ExecutionContext
 // from this unused State word (Remill padding after the GPRs).
 static_assert(offsetof(State, _1) == 1064 && offsetof(State, gpr.pc) == 1056 && offsetof(State, gpr.sp) == 1040,
               "inline State context slot");
+// recompiler/native/registers.h finds registers and flags at these places.
+static_assert(offsetof(State, simd.v[0]) == 16 && offsetof(State, simd.v[31]) == 16 + 16 * 31 &&
+              offsetof(State, gpr.x0) == 544 && offsetof(State, gpr.x29) == 544 + 16 * 29 && offsetof(State, gpr.x30) == 544 + 16 * 30 &&
+              offsetof(State, sr.n) == 0x471 && offsetof(State, sr.z) == 0x473 && offsetof(State, sr.c) == 0x475 &&
+              offsetof(State, sr.v) == 0x477,
+              "register places in State");
+constexpr unsigned kInlineSlotBits = 20;
 struct ExecutionTag; constexpr recomp::ThreadLocalRef<ExecutionContext *, ExecutionTag> execution{};
 struct PollViewTag; constexpr recomp::ThreadLocalRef<void *, PollViewTag> current_poll_view{};
 
@@ -203,7 +219,7 @@ void invalidate_unlocked(addr_t address, size_t size) {
 }
 void clear_reservation_unlocked(Reservation &reservation) {
   if (reservation.held) page_reservations(reservation.address).fetch_sub(1, std::memory_order_seq_cst);
-  reservation = Reservation{};
+  reservation.held = false;
 }
 void clear_reservation(ExecutionContext *current) {
   if (!current || !current->reservation.held) return;
@@ -298,7 +314,20 @@ template <typename T> Memory *store(Memory *memory, addr_t address, T value) {
   }
   return memory;
 }
+// Engine calls use consecutive marker addresses, so their bindings sit in one
+// flat array instead of behind the slot, the import node and its std::function.
+addr_t engine_first = 0;
+size_t engine_count = 0;
+const recomp::EngineBinding *engine_table = nullptr;
+inline const recomp::EngineBinding *engine_binding(addr_t address) {
+  const addr_t offset = address - engine_first;
+  if (offset >= engine_count * 8 || (offset & 7)) return nullptr;
+  const auto *binding = &engine_table[offset / 8];
+  return binding->call ? binding : nullptr;
+}
+Memory *call_engine(State &state, const recomp::EngineBinding &binding, Memory *memory);
 Memory *dispatch(State &state, addr_t address, Memory *memory) {
+  if (auto *binding = engine_binding(address)) return call_engine(state, *binding, memory);
   auto *current = execution.get();
   if (!current) fail("no active runtime for indirect target", address);
   return current->runtime->Dispatch(state, address, memory);
@@ -332,6 +361,7 @@ int host_rounding(int mode) {
 }
 }  // namespace
 
+extern "C" const std::atomic<size_t> *__bunker_reserved_pages() noexcept { return reserved_pages; }
 void recomp::ReadGuestMemory(void *destination, addr_t address, size_t size) {
   check_range(address, size);
   if (!size) return;
@@ -422,12 +452,17 @@ uint64_t recomp::Runtime::ConsumeThreadExit(ThreadExitDomain &domain) {
     throw std::logic_error("terminal thread exit consumed before actual Runtime retirement");
   const auto value=domain.value_;domain.value_=0;domain.memory_=nullptr;domain.requested_=false;return value;
 }
+// Unity enters guest code thousands of times a frame, so a Run writes only the
+// fields it needs and reads MXCSR once on the way in and once on the way out.
 Memory *recomp::Runtime::RunInDomain(State &state,addr_t address,Memory *memory,ThreadExitDomain *terminal) {
   auto *previous = execution.get();
-  for (ExecutionContext *frame=previous;frame;frame=frame->previous)
-    if (frame->terminal && frame->terminal->Pending())
-      throw std::logic_error("new Runtime Run entered during terminal thread exit propagation");
-  clear_reservation(previous);
+  if (previous) {
+    if (previous->domain)
+      for (ExecutionContext *frame=previous;frame;frame=frame->previous)
+        if (frame->terminal && frame->terminal->Pending())
+          throw std::logic_error("new Runtime Run entered during terminal thread exit propagation");
+    clear_reservation(previous);
+  }
   if (terminal) {
     if (terminal->requested_ || (terminal->owner_!=std::thread::id{} && terminal->owner_!=std::this_thread::get_id()) ||
         (terminal->runtime_ && terminal->runtime_!=this) ||
@@ -436,12 +471,14 @@ Memory *recomp::Runtime::RunInDomain(State &state,addr_t address,Memory *memory,
     if (!terminal->active_frames_) {terminal->owner_=std::this_thread::get_id();terminal->runtime_=this;terminal->memory_=memory;}
     ++terminal->active_frames_;
   }
-  ExecutionContext context{};
+  ExecutionContext context;
   context.state=&state;
   context.runtime=this;
   context.previous=previous;
   context.terminal=terminal;
+  context.domain=terminal || (previous && previous->domain);
   context.poll_view=current_poll_view;
+  if (slot_bits_ == kInlineSlotBits) context.slots=slots_.load(std::memory_order_acquire);
   if (terminal) context.terminal_pending=&terminal->requested_;
   GuestCallFrame root_call{nullptr,state.gpr.x30.qword,state.gpr.sp.qword,true};
   context.calls=&root_call;
@@ -452,22 +489,32 @@ Memory *recomp::Runtime::RunInDomain(State &state,addr_t address,Memory *memory,
     ThreadExitDomain *terminal;
     State &state;
     uint64_t previous_context;  // State::_1: a nested Run can share the State
-    Scope(ExecutionContext &ctx, ThreadExitDomain *t, State &s) : current(ctx), denormal(explicit_denormal), environment(recomp::fpenv::Save()), terminal(t),
+    Scope(ExecutionContext &ctx, ThreadExitDomain *t, State &s) : current(ctx), denormal(fpsr_unobserved ? 0 : int(explicit_denormal)), environment(recomp::fpenv::Save()), terminal(t),
         state(s), previous_context(s._1) {}
     ~Scope() {
       clear_reservation(&current);
       state._1 = previous_context;
       execution = current.previous;
-      explicit_denormal = denormal;
-      recomp::fpenv::Restore(environment);
+      if (fpsr_unobserved) {
+        // Host code keeps the control bits it was called with, so only the guest's own
+        // change, or one made on the way in, has to be undone.
+        if (current.rounding) recomp::fpenv::RestoreControl(environment);
+      } else {
+        explicit_denormal = denormal;
+        recomp::fpenv::Restore(environment);
+      }
       if (terminal) --terminal->active_frames_;
     }
   } scope(context, terminal, state);
   execution = &context;
   state._1 = reinterpret_cast<uintptr_t>(&context);
-  recomp::fpenv::Clear(FE_ALL_EXCEPT);
-  explicit_denormal = 0;
-  recomp::fpenv::SetRound(host_rounding(state.fpcr.rmode));
+  if (!fpsr_unobserved) {
+    recomp::fpenv::Clear(FE_ALL_EXCEPT);
+    explicit_denormal = 0;
+    recomp::fpenv::SetRound(host_rounding(state.fpcr.rmode));
+  } else {
+    context.rounding = recomp::fpenv::SetRoundFrom(scope.environment, host_rounding(state.fpcr.rmode));
+  }
   auto *result=Dispatch(state,address,memory);
   if (context.transfer.active || context.call_protocol_used || (terminal && terminal->Pending()))
     result=finish_guest_call(context,root_call,state,result);
@@ -492,10 +539,15 @@ using ImportNode = const std::pair<const addr_t, std::function<void(State &)>>;
 // its own slots directly without searching a process-wide owner table.
 recomp::Runtime *cached_runtimes = nullptr;
 std::mutex dispatch_cache_claims;
+}  // namespace
+// Native entries are stored as offsets from here; tune.cpp's indirect calls add them back.
+extern "C" char __bunker_trace_anchor;
+char __bunker_trace_anchor = 0;
+namespace {
 static_assert(alignof(recomp::Trace) >= 4 && alignof(ImportNode) >= 4);
 constexpr uintptr_t kCompactTrace = 2;
 uintptr_t trace_entry_base() {
-  return reinterpret_cast<uintptr_t>(&cached_runtimes) - UINT32_C(0x80000000);
+  return reinterpret_cast<uintptr_t>(&__bunker_trace_anchor) - UINT32_C(0x80000000);
 }
 uintptr_t trace_cache_value(const recomp::Trace &trace) {
   if constexpr (sizeof(uintptr_t) == 8) {
@@ -516,7 +568,7 @@ recomp::Runtime::Slot *recomp::Runtime::AllocateCache() {
   if (auto *existing = slots_.load(std::memory_order_relaxed)) return existing;
   // A 3D frame dispatches to tens of thousands of distinct targets.
   // Use 8 MiB for the main trace set and 32 KiB for small bridge sets.
-  slot_bits_ = traces_.size() >= 65536 ? 20 : 12;
+  slot_bits_ = traces_.size() >= 65536 ? kInlineSlotBits : 12;
   const size_t count = size_t(1) << slot_bits_;
   auto *slots = new Slot[count];
   for (size_t i = 0; i < count; ++i) slots[i].store(0, std::memory_order_relaxed);
@@ -620,17 +672,34 @@ uint64_t __bunker_guest_override_filter[kOverrideFilterBits / 64];
 namespace {
 uint64_t (&guest_override_filter)[kOverrideFilterBits / 64] = __bunker_guest_override_filter;
 inline size_t override_filter_bit(addr_t address) { return size_t(address >> 2) & (kOverrideFilterBits - 1); }
-// The filter test is inline at every call site; the map lookup is not.
-__attribute__((noinline)) const GuestHook *find_guest_override_slow(addr_t address) {
-  auto &map = guest_overrides();
-  auto found = map.find(address);
-  return found == map.end() ? nullptr : &found->second;
+// The hooks never change once published, so calls look them up in a flat
+// table: usually one compare, where the node map cost a hash and two misses.
+struct HookSlot { addr_t address; const GuestHook *hook; };
+HookSlot *hook_slots = nullptr;
+unsigned hook_slot_bits = 0;
+inline size_t hook_slot(addr_t address) { return size_t((address >> 2) * UINT64_C(0x9E3779B97F4A7C15) >> (64 - hook_slot_bits)); }
+void build_hook_slots() {
+  const auto &map = guest_overrides();
+  hook_slot_bits = 6;
+  while ((size_t(1) << hook_slot_bits) < map.size() * 4) ++hook_slot_bits;
+  auto *slots = new HookSlot[size_t(1) << hook_slot_bits]{};
+  const size_t mask = (size_t(1) << hook_slot_bits) - 1;
+  for (const auto &entry : map) {
+    size_t i = hook_slot(entry.first);
+    while (slots[i].hook) i = (i + 1) & mask;
+    slots[i] = {entry.first, &entry.second};
+  }
+  hook_slots = slots;
 }
 inline const GuestHook *find_guest_override(addr_t address) {
   if (!guest_overrides_active.load(std::memory_order_acquire)) return nullptr;
   const auto bit = override_filter_bit(address);
   if (!(guest_override_filter[bit / 64] >> (bit % 64) & 1)) return nullptr;
-  return find_guest_override_slow(address);
+  const size_t mask = (size_t(1) << hook_slot_bits) - 1;
+  for (size_t i = hook_slot(address);; i = (i + 1) & mask) {
+    if (hook_slots[i].address == address) return hook_slots[i].hook;
+    if (!hook_slots[i].hook) return nullptr;
+  }
 }
 struct ImportTailCall { addr_t target, argument; };
 addr_t run_host_import(State &state, const std::function<void(State &)> &bridge) {
@@ -643,8 +712,12 @@ addr_t run_host_import(State &state, const std::function<void(State &)> &bridge)
   // Guest instructions have already accumulated their flags in State. A
   // guest MSR FPSR may have cleared those flags since the last host FP op.
   // Attribute only exceptions from this import to the guest call.
-  recomp::fpenv::Clear(FE_ALL_EXCEPT);
-  if (explicit_denormal) explicit_denormal = 0;
+  // Nothing reads those flags when FPSR is unobserved (see below), so skip them.
+  const bool flags = !fpsr_unobserved;
+  if (flags) {
+    recomp::fpenv::Clear(FE_ALL_EXCEPT);
+    if (explicit_denormal) explicit_denormal = 0;
+  }
   addr_t tailTarget = 0;
   try {
     bridge(state);
@@ -652,6 +725,7 @@ addr_t run_host_import(State &state, const std::function<void(State &)> &bridge)
     state.gpr.x0.qword = call.argument;
     tailTarget = call.target;
   }
+  if (!flags) return tailTarget;
   const int raised = recomp::fpenv::Test(FE_ALL_EXCEPT);
   const int denormal = explicit_denormal;
   if (raised || denormal) {
@@ -673,7 +747,38 @@ Memory *invoke_host_bridge(recomp::Runtime &runtime, State &state, const std::fu
   state.gpr.pc.qword = state.gpr.x30.qword;
   return memory;
 }
+// The same steps as invoke_host_bridge for a native engine call, for guest
+// code whose FPSR nothing reads (SetEngineBindings checks it).
+Memory *call_engine(State &state, const recomp::EngineBinding &binding, Memory *memory) {
+  auto *const current = execution.get();
+  if (!current) fail("no active runtime for engine call", state.gpr.pc.qword);
+  clear_reservation(current);
+  addr_t target = 0;
+  try {
+    binding.call(state, binding.function);
+  } catch (const ImportTailCall &call) {
+    state.gpr.x0.qword = call.argument;
+    target = call.target;
+  } catch (...) {
+    clear_reservation(current);
+    throw;
+  }
+  clear_reservation(current);
+  if (target) {
+    state.gpr.pc.qword = target;
+    return current->runtime->Dispatch(state, target, memory);
+  }
+  state.gpr.pc.qword = state.gpr.x30.qword;
+  return memory;
+}
 }  // namespace
+bool recomp::SetEngineBindings(addr_t first, size_t count, const EngineBinding *table) noexcept {
+  if (!fpsr_unobserved || !first || !count || !table) return false;
+  engine_table = table;
+  engine_first = first;
+  engine_count = count;
+  return true;
+}
 [[noreturn]] void recomp::TailCallFromHostImport(addr_t target, addr_t argument) {
   if (!target) fail("missing import tail-call target", target);
   throw ImportTailCall{target, argument};
@@ -721,6 +826,7 @@ void recomp::PublishGuestOverrides() {
     for (const auto &hook : guest_overrides())
       slots[dispatch_slot(hook.first, runtime->slot_bits_)].store(0, std::memory_order_relaxed);
   }
+  build_hook_slots();
   guest_overrides_active.store(true, std::memory_order_release);
 }
 Memory *recomp::Runtime::Dispatch(State &state, addr_t address, Memory *memory) {
@@ -746,7 +852,17 @@ Memory *recomp::Runtime::DispatchMiss(State &state, addr_t address, Memory *memo
   // invocation, including when its original target is a host import.
   std::atomic<uintptr_t> *slot = nullptr;
   if (auto *hook = find_guest_override(address)) {
-    if (hook->direct) return hook->direct(state, address, memory);
+    if (hook->direct) {
+      // Overrides are fixed before guest execution, so a substituted entry can
+      // be cached exactly like the lifted one it replaces.
+      const auto cached = trace_cache_value(recomp::Trace{address, hook->direct});
+      if (cached & kCompactTrace) {
+        auto *slots = slots_.load(std::memory_order_acquire);
+        if (!slots) slots = AllocateCache();
+        slots[dispatch_slot(address, slot_bits_)].store(cached, std::memory_order_release);
+      }
+      return hook->direct(state, address, memory);
+    }
     if (hook->redirect) {
       const addr_t target = hook->redirect(state);
       if (target == address) fail("guest redirect to itself", address);
@@ -799,7 +915,8 @@ extern "C" Memory *__bunker_guest_call(State &state,addr_t target,Memory *memory
     // A direct call to an overridden entry must reach the host replacement;
     // a direct-entry substitution replaces the lifted body directly.
     if(direct_entry)if(auto *hook=find_guest_override(target))direct_entry=hook->direct;
-    auto *result=direct_entry?direct_entry(state,target,memory):context.runtime->Dispatch(state,target,memory);
+    const recomp::EngineBinding *binding=nullptr;
+    auto *result=direct_entry?direct_entry(state,target,memory):(binding=engine_binding(target))?call_engine(state,*binding,memory):context.runtime->Dispatch(state,target,memory);
     // Ordinary return to this frame: exactly finish_guest_call's first exit.
     if (!*context.terminal_pending && !context.transfer.active && returns_to(state,frame)) return result;
     return finish_guest_call(context,frame,state,result);
@@ -872,7 +989,7 @@ uint32_t __remill_aarch64_store_exclusive(State &state, addr_t address, uint64_t
   auto &context = exclusive_context(state, address, size);
   std::lock_guard<TrackingLock> lock(memory_tracking().lock);
   const auto &reservation = context.reservation;
-  bool success = !reservation.pair && reservation.address == address && reservation.size == size &&
+  bool success = reservation.held && !reservation.pair && reservation.address == address && reservation.size == size &&
                  reservation_current_unlocked(reservation);
   if (success) {
     switch (size) {
@@ -914,7 +1031,7 @@ uint32_t __remill_aarch64_store_exclusive_pair(State &state, addr_t address, uin
   auto &context = exclusive_context(state, address, element_size * 2, true);
   std::lock_guard<TrackingLock> lock(memory_tracking().lock);
   const auto &reservation = context.reservation;
-  bool success = reservation.pair && reservation.address == address &&
+  bool success = reservation.held && reservation.pair && reservation.address == address &&
                  reservation.size == element_size * 2 && reservation_current_unlocked(reservation);
   if (success) {
     if (element_size == 4) {
@@ -955,7 +1072,10 @@ void __remill_fpu_exception_raise(int32_t mask) {
   recomp::fpenv::Raise(host_exceptions(mask));
   explicit_denormal |= mask & kFPUExceptionDenormal;
 }
-void __remill_fpu_set_rounding(int32_t mode) { recomp::fpenv::SetRound(host_rounding(mode)); }
+void __remill_fpu_set_rounding(int32_t mode) {
+  recomp::fpenv::SetRound(host_rounding(mode));
+  if (auto *current = execution.get()) current->rounding = true;
+}
 int32_t __remill_fpu_get_rounding() {
   switch (recomp::fpenv::GetRound()) {
     case FE_TONEAREST: return kFPURoundToNearestEven;

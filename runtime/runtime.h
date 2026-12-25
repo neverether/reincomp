@@ -12,6 +12,11 @@
 namespace recomp {
 using Entry = Memory *(*)(State &, addr_t, Memory *);
 struct Trace { addr_t address; Entry entry; };
+// A native engine function and the adapter that moves its arguments out of State.
+struct EngineBinding { void (*call)(State &, void *) = nullptr; void *function = nullptr; };
+// Bindings for the consecutive import addresses first, first+8, ... An empty
+// entry still goes through its import. False if imports must track FPSR.
+bool SetEngineBindings(addr_t first, size_t count, const EngineBinding *table) noexcept;
 
 // Providers must snapshot guest input and publish guest output through these
 // APIs to participate in exclusive reservations and shared-memory ordering.

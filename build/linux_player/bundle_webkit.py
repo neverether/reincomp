@@ -15,7 +15,9 @@ It writes <runtime>/bunker-window, the starter the launcher runs, and <runtime>/
     lib/gstreamer-1.0/                      Archive audio and video playback
     share/glib-2.0/schemas/                 the settings GTK's file chooser reads
     licenses/                               the copyright file of every Ubuntu package copied from
+    SOURCE                                  what the program was built from (source_digest)
 """
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -110,6 +112,24 @@ def licenses(sources, folder):
     return len(owners)
 
 
+def source_digest():
+    """One SHA-256 for the code bunker-window is built from.
+
+    A bundle carries it in webkit/SOURCE, so that bunker_runtime.py can refuse a window
+    built from other code than the release: 1.3.0 to 1.9.1 shipped one from before the
+    controller fix they announced (issue 33).
+    """
+    here = Path(__file__).resolve().parent
+    window = here / "bunker_window"
+    files = [here / "bundle_webkit.py", here.parent / "native_player" / "desktop-cursor.h", window / "build.sh",
+             *window.glob("*.c"), *window.glob("*.h")]
+    total = hashlib.sha256()
+    for path in sorted(files, key=lambda p: p.name):
+        content = path.read_bytes().replace(b"\r\n", b"\n")
+        total.update(f"{path.name} {len(content)}\n".encode() + content)
+    return total.hexdigest()
+
+
 def main():
     if len(sys.argv) != 2:
         sys.exit(__doc__)
@@ -181,6 +201,7 @@ def main():
     sources = dict(kept)
     sources.update({p.name: p for p in programs + injected + [tls] + plugins})
     packages = licenses(sources, bundle / "licenses")
+    (bundle / "SOURCE").write_text(source_digest() + "\n", encoding="utf-8")
 
     after = size(bundle) + (runtime / "bunker-window").stat().st_size
     host = sorted(name for name in needed if HOST.match(name))

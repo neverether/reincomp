@@ -418,11 +418,20 @@ extern "C" __declspec(dllexport) void CompareMenuPointer(bool sparse,uint64_t *c
     desktop_input::mouseChecks=desktop_input::idleChecks=0;
     desktop_input::sparseMouse=sparse;
 }
+// Unity's search gathers and sorts every script in memory. GameAssembly.dll knows
+// the objects of the classes it was asked for before (known_objects in
+// runtime-adapter.cpp); null means that it does not know this one.
+static void findObjectsOfType(State &s,void *original){
+    static const auto known=reinterpret_cast<P(*)(P)>(GetProcAddress(GetModuleHandleW(L"GameAssembly.dll"),"FindKnownObjects"));
+    if(known)if(P found=known(reinterpret_cast<P>(s.gpr.x0.qword))){s.gpr.x0.qword=reinterpret_cast<uintptr_t>(found);return;}
+    invoke<P,P>(s,original);
+}
 static Call bindEngineCall(const char *key,void *fn) {
     auto it=std::lower_bound(std::begin(methods),std::end(methods),key,[](const Method &m,const char *name){return std::strcmp(m.name,name)<0;});
     auto base=reinterpret_cast<uintptr_t>(GetModuleHandleW(L"UnityPlayer.dll"));
     if(it==std::end(methods)||std::strcmp(key,it->name)||it->rva!=reinterpret_cast<uintptr_t>(fn)-base)return nullptr;
     if(GetEnvironmentVariableW(L"REINCOMP_NATIVE_CHECKPOINT",nullptr,0)){
+        if(!std::strcmp(key,"UnityEngine.Object::FindObjectsOfType"))return findObjectsOfType;
         // Confirm each binding still calls the expected native accessor.
         if(!std::strcmp(key,"UnityEngine.CanvasRenderer::get_hasMoved") &&
            !std::memcmp(static_cast<const char *>(fn)+0x8b,"\xe8\x90\x6a\xee\xff",5))

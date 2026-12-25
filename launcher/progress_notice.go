@@ -16,6 +16,7 @@ type progressNotice struct {
 	open   func(string) (func(string), func())
 	timer  *time.Timer
 	text   string
+	left   countdown
 	set    func(string)
 	close  func()
 	closed bool
@@ -36,6 +37,7 @@ func newProgressNotice(delay time.Duration, open func(string) (func(string), fun
 func (n *progressNotice) update(text string) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	text = n.left.with(text, time.Now())
 	if n.closed || text == n.text {
 		return
 	}

@@ -66,7 +66,7 @@ button:disabled,a[aria-disabled=true] {opacity:.45;cursor:default}
   margin:0;padding:12px 0;font-size:14px;letter-spacing:0;white-space:pre-line;overflow-wrap:anywhere;user-select:text}
 #dismiss-notice {min-width:44px;min-height:46px;font:22px/1 var(--mono)}
 #dismiss-notice:hover {background:var(--chip)}
-#meter {height:14px;margin:10px 0 6px;background:repeating-linear-gradient(90deg,transparent 0 calc(5% - 3px),var(--panel) calc(5% - 3px) 5%),linear-gradient(90deg,var(--ink) var(--progress),var(--line) var(--progress))}
+.meter {height:14px;margin:10px 0 6px;background:repeating-linear-gradient(90deg,transparent 0 calc(5% - 3px),var(--panel) calc(5% - 3px) 5%),linear-gradient(90deg,var(--ink) var(--progress),var(--line) var(--progress))}
 .program-row {min-height:48px;position:relative;padding:0 4px}
 .program-row+.program-row {border-top:1px solid var(--line)}
 .program-row a {flex:1;padding:12px 0;font-size:13px;font-weight:700;letter-spacing:.12em;text-decoration:none}
@@ -97,6 +97,10 @@ dialog h2 {font-size:17px}
 #port-conflict h2 {margin:4px 0 8px}
 #conflict-info {margin:0 0 15px}
 #files-dialog [data-close] {margin-block-start:12px}
+#shader-dialog h2 {margin:4px 0 8px}
+#shader-dialog p:not(.meter-line) {margin:0 0 14px}
+.meter-line {display:flex;justify-content:space-between;gap:12px;min-height:1.5em;margin:0 0 14px;font:12px/1.5 var(--mono);letter-spacing:.06em}
+.skip-line {display:flex;align-items:center;gap:14px;line-height:1.5;margin-bottom:4px}
 #resource-link {display:block;width:100%;box-sizing:border-box;margin:10px 0 16px;padding:8px;color:var(--ink);background:var(--paper);border:1px solid var(--ink);font:inherit}
 #ports-form h2 {display:flex;align-items:center;justify-content:space-between;gap:8px;margin:2px 0 8px}
 #ports-form .chip {font-family:var(--mono);font-weight:400;white-space:nowrap}

@@ -15,7 +15,9 @@ For Japanese builds, see [the JP build and test steps](docs/japanese-desktop.md#
 
 Both regions use the [native compiler](#without-a-browser) by default. Place
 its tools in `build-output/native-tools`, set `REINCOMP_NATIVE_TOOLS`, or
-pass `--native TOOLS`. To compile in Microsoft Edge, pass `--browser`.
+pass `--native TOOLS`. To compile in Microsoft Edge, pass `--browser`. That
+EXE plays the same but slower, because only the native compiler
+[compiles the busiest code again for speed](#the-busiest-code-compiled-for-speed).
 
 ```powershell
 python build/portable.py --apk "game.apk" --master "20240404193219.bin.e" --unity-player "D:\Unity\win64_nondevelopment_il2cpp" --unity-symbols "D:\Unity\UnityPlayer_Win64_il2cpp_x64.pdb" --llvm "D:\LLVM-18.1.8\bin" --out "D:\reincomp-build"
@@ -228,8 +230,41 @@ python build/portable.py --apk "game.apk" --master "20240404193219.bin.e" --unit
 `--check N` recompiles N shards spread over the game, the player methods and
 the link with the kit's WebAssembly tools in Node and stops at the first
 difference; use it with a new toolchain. The build checks the EXE against the
-release's SHA-256 as the browser build does. `release/desktop.py build VERSION`
+release's SHA-256. `release/desktop.py build VERSION`
 also uses the native compiler and shares its object cache between releases.
+
+#### The busiest code, compiled for speed
+
+Global releases compile about 780 of the 4,700 shards a second time with
+`tune`, which `build_tools.py` builds beside the other tools. Those shards
+hold nearly all the code the game spends its time in. The functions that move
+hair and cloth are compiled as a group of their own (`spring_group.entries`),
+and `tune` does that too. `recompiler/native/tune.cpp` says what it changes and
+`tune.mjs` when it runs. It needs to know how the whole game uses the
+registers, which takes one pass over all shards, and how often each block of
+code runs. The second is in
+`recompiler/native/block-profile-global.json`: addresses and counts, no code.
+Both results stay in the shard cache, so a later build only links them.
+The first compile stays as it is. The browser build, `--check` and compiling
+on first launch use nothing else. The log says so where a build is not tuned:
+the tools have no `tune`, or the game has no profile, as the Japanese edition
+does not.
+
+After a change to `tune.cpp` or `registers.h`, run its tests on Linux with
+the tools and the LLVM they were built with. The second command compares
+shards of a real build, from the lifter's output for them. It runs every
+function of both compiles from the same random states:
+
+```sh
+python3 recompiler/native/tests/test_tune.py --tools native-tools --llvm /path/to/llvm-18 --semantics work/site/windows
+python3 recompiler/native/tests/compare_shards.py --tools native-tools --llvm /path/to/llvm-18 --program program SHARD.bc...
+```
+
+A change to the lifter, `poll_instrument.cpp` or `tune.cpp` can alter the
+blocks that the profile counts. `tune` then compiles that function without
+counts and the build goes on. To measure again, build a player that counts
+with `build/portable_native.mjs ... new --count-blocks BLOCKS` and follow
+`recompiler/native/block-profile.py`.
 
 ### Game code for Windows on ARM (experimental)
 
@@ -828,6 +863,9 @@ cache hits and fallback to Unity when conversion fails.
 With the converter dependencies from `build/linux_player/converter-requirements.txt`
 installed, run `python -m unittest discover -s build/native_player/tests -p "test_bundle_*.py"`
 to check the Windows and Linux worker loops, compression and type trees.
+`test_shader_library.py` in the same folder needs them too. It checks which of the
+game's shaders are collected for the graphics driver. `test_shader_build.py
+--compiler g++` checks the program that hands them over before the game starts.
 
 `python build/build.py --compile-only --out <folder>` compiles the whole host
 layer and stops. It needs no pack; CI runs it on every push.

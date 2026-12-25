@@ -74,6 +74,11 @@ def with_progress(items, phase, progress):
         progress(phase, 100)
 
 
+# By itself the engine works on its jobs with a thread for every processor. The game's frame has only a few
+# tiny jobs, and waking a crowd for them costs more than it saves: with two threads a frame is done sooner.
+JOB_WORKERS = b'job-worker-count=2\n'
+
+
 def stage(apk, folder, metadata, *, linux=False, japanese=False, progress=None):
     root = folder.resolve()
     directories = set()
@@ -126,6 +131,8 @@ def stage(apk, folder, metadata, *, linux=False, japanese=False, progress=None):
             raw = b''.join(piece.read_bytes() for piece in pieces)
         else:
             raw = file.read_bytes()
+        if not linux and dest == data/'boot.config':
+            raw = raw.rstrip(b'\n') + b'\n' + JOB_WORKERS
         # Keep the APK copy intact and write the desktop file only once.
         dest.write_bytes(convert_asset(raw, platform, data, japanese))
     (data/'Managed/Metadata/global-metadata.dat').write_bytes(metadata)

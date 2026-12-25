@@ -4,6 +4,7 @@ import (
 	"errors"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"unsafe"
@@ -54,6 +55,8 @@ type buildDialog struct {
 	frame, status                             uintptr
 	options                                   [2]uintptr
 	value                                     atomic.Pointer[buildProgress] // nil in the choice dialog
+	skip                                      chan struct{}                 // only when the shaders are prepared
+	skipped                                   atomic.Bool
 	all                                       bool
 	scale                                     int
 	brush                                     uintptr
@@ -147,15 +150,28 @@ const (
 	lineRight  = lineLeft | 2
 )
 
+// height is that of the window's contents in logical pixels.
+func (d *buildDialog) height() int {
+	switch {
+	case d.value.Load() == nil:
+		return 513
+	case d.skip != nil:
+		return 471
+	}
+	return 391
+}
+
 func (d *buildDialog) surface(dc uintptr) {
-	choice := d.value.Load() == nil
-	height, bottom := 391, 363
-	sub := "Preparing game files on this PC. You can minimize this window."
+	height, bottom := d.height(), 363
+	badge, sub := "REINCOMP // BUILD TERMINAL", "Preparing game files on this PC. You can minimize this window."
 	step, rule := "[   02   B U I L D   P R O G R E S S", 273
-	if choice {
-		height, bottom = 513, 405
+	if d.value.Load() == nil {
+		bottom = 405
 		sub = "Choose how to compile the game on first launch."
 		step, rule = "[   01   C O M P I L A T I O N", 231
+	} else if d.skip != nil {
+		badge, sub = "REINCOMP // GRAPHICS", "This keeps battles smooth."
+		step, rule = "[   S H A D E R S", 146
 	}
 	d.fill(dc, d.paper, 0, 0, 700, height)
 	for x := 0; x < 700; x += 4 {
@@ -165,7 +181,7 @@ func (d *buildDialog) surface(dc uintptr) {
 		d.fill(dc, d.grid, 0, y, 700, 1)
 	}
 	d.fill(dc, d.ink, 0, 84, 700, 1)
-	d.text(dc, d.ink, 11, "REINCOMP // BUILD TERMINAL", 30, 16, 435, 20, lineLeft)
+	d.text(dc, d.ink, 11, badge, 30, 16, 435, 20, lineLeft)
 	d.text(dc, d.ink, 20, "B U N K E R", 30, 37, 390, 31, lineLeft)
 	d.fill(dc, d.ink, 511, 20, 159, 44)
 	d.fill(dc, d.paper, 512, 21, 157, 42)
@@ -180,6 +196,9 @@ func (d *buildDialog) surface(dc uintptr) {
 	d.fill(dc, d.ink, 25, 255, 3, 15)
 	d.fill(dc, d.ink, 660, bottom+2, 15, 3)
 	d.fill(dc, d.ink, 672, bottom-10, 3, 15)
+	if d.skip != nil {
+		d.text(dc, d.ink, 15, "The next start will pick up from here.", 166, 381, 504, 62, lineLeft)
+	}
 }
 
 func (d *buildDialog) draw(item *buildItem) {
@@ -207,8 +226,12 @@ func (d *buildDialog) draw(item *buildItem) {
 		d.text(dc, ink, 13, title, 38, 11, 246, 25, lineLeft)
 		d.text(dc, ink, 14, detail, 16, 39, 264, 66, 0x10) // DT_WORDBREAK
 	case buildCancel:
+		label := "C A N C E L"
+		if d.skip != nil {
+			label = "S K I P"
+		}
 		d.box(dc, d.ink, d.paper, 0, 0, 116, 62)
-		d.text(dc, d.ink, 13, "C A N C E L", 0, 0, 116, 62, lineCenter)
+		d.text(dc, d.ink, 13, label, 0, 0, 116, 62, lineCenter)
 	case buildStart:
 		d.fill(dc, d.command, 0, 0, 512, 62)
 		d.text(dc, d.inverse, 13, "S T A R T   C O M P I L A T I O N    ▶", 0, 0, 512, 62, lineCenter)
@@ -246,11 +269,7 @@ func (d *buildDialog) initWindow(hwnd uintptr) {
 			dwm.Call(hwnd, 20, uintptr(unsafe.Pointer(&dark)), 4)
 		}
 	}
-	choice := d.value.Load() == nil
-	height := 391
-	if choice {
-		height = 513
-	}
+	choice, height := d.value.Load() == nil, d.height()
 	d.scale = 96
 	dpi := buildUser.NewProc("GetDpiForWindow")
 	if dpi.Find() == nil {
@@ -297,7 +316,10 @@ func (d *buildDialog) initWindow(hwnd uintptr) {
 	} else {
 		menu, _, _ := buildUser.NewProc("GetSystemMenu").Call(hwnd, 0)
 		buildUser.NewProc("DeleteMenu").Call(menu, 0xf060, 0) // installation owns this window
-		d.status = control(buildStatus, "Preparing game files", 48, 278, 604, 67)
+		d.status = control(buildStatus, d.value.Load().label, 48, 278, 604, 67)
+		if d.skip != nil {
+			control(buildCancel, "Skip", 30, 381, 116, 62)
+		}
 	}
 }
 
@@ -342,6 +364,16 @@ func (d *buildDialog) process(hwnd, msg, wparam, lparam uintptr) uintptr {
 		return 1
 	case 0x111: // WM_COMMAND
 		if d.value.Load() != nil {
+			// Skip has the focus. Enter arrives as buildStart, and Escape as buildCancel.
+			if id := uint16(wparam); d.skip != nil && (id == buildStart || id == buildCancel) {
+				select {
+				case d.skip <- struct{}{}:
+				default: // pressed before
+				}
+				d.skipped.Store(true)
+				d.value.Store(&buildProgress{shadersEnding, d.value.Load().percent})
+				buildPost.Call(hwnd, buildUpdate, 0, 0)
+			}
 			return 1
 		}
 		switch uint16(wparam) {
@@ -420,8 +452,29 @@ func compilationDialog() (string, error) {
 }
 
 func openBuildProgress() (func(string, int), func()) {
-	d := new(buildDialog)
-	d.value.Store(&buildProgress{"Preparing game files", 0})
+	return new(buildDialog).open("Preparing game files")
+}
+
+// While the driver still files what it has built, after Skip.
+const shadersEnding = "Finishing…"
+
+// openShaderProgress shows how far the shaders are, with a button to skip them.
+func openShaderProgress() (func(shaderProgress), <-chan struct{}, func()) {
+	d := &buildDialog{skip: make(chan struct{}, 1)}
+	set, done := d.open("Preparing shaders")
+	return func(p shaderProgress) {
+		label := strings.TrimSuffix(p.Left, ".")
+		if d.skipped.Load() {
+			label = shadersEnding
+		} else if label == "" {
+			label = "Preparing shaders"
+		}
+		set(label, p.Percent)
+	}, d.skip, done
+}
+
+func (d *buildDialog) open(text string) (func(string, int), func()) {
+	d.value.Store(&buildProgress{text, 0})
 	ready, done := make(chan uintptr, 1), make(chan struct{})
 	go func() { defer close(done); d.show(ready) }()
 	hwnd := <-ready

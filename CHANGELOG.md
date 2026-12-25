@@ -5,6 +5,32 @@ above the dated sections it holds.
 
 ## Unreleased
 
+## 1.10.0 (2026-12-25)
+
+This release comes with [Bunker 2.11.0](https://github.com/veritr1x/bunker/releases/tag/v2.11.0): stories and a better 3D viewer in the Archive, more choice in **Bunker’s All in One**, and fixes for stamina, Arena rewards and Blackhorn weapons ([#50](https://github.com/veritr1x/reincomp/issues/50)).
+
+### Faster and smoother
+
+- The Windows game draws nearly twice as many frames. The Japanese edition only gets part of this for now.
+- Fights and new scenes freeze far less, because shaders are now prepared before the game starts. This takes half a minute or more the first time, and you can skip it ([#48](https://github.com/veritr1x/reincomp/issues/48)).
+- Connecting headphones or a USB hub no longer freezes the game for a moment on Windows.
+- The game no longer gets stuck on slow software rendering ([#49](https://github.com/veritr1x/reincomp/issues/49)).
+- The game no longer gets stuck before the title screen. On Windows, this happened in about one start in 60.
+
+### Display settings
+
+- You can choose an **Unlimited** frame rate and which graphics card runs the game.
+- **Screen** and **Graphics** now have their own tabs.
+- NVIDIA DLSS is only offered when the game runs on an NVIDIA card.
+- Power saving keeps the frame rate you chose instead of dropping to 10 FPS.
+- The small labels in the frame rate overlay stay readable.
+
+### Launcher
+
+- The new design stays on screen from **Deploy** until the game appears, on Linux too.
+- It shows how much time is left while it checks, imports or downloads files.
+- On Linux, lists in the Bunker no longer scroll on their own when a controller is connected ([#33](https://github.com/veritr1x/reincomp/issues/33)).
+
 ## 1.9.1 (2026-12-23)
 
 - **Windows update fix.** The 1.9.0 web builder used a different notices pack from the published executable. If you saw “The rebuilt executable differs from the published release,” reopen the launcher and choose **Options → Check for updates → Update and restart** for 1.9.1. You can keep your current installation and saves.

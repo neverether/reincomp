@@ -43,7 +43,7 @@ setTimeout(reveal,3500);
 <div class="kv"><span class="label">{{ t('launcher.main.lunar_tear') }}</span><span class="chip" id="server"></span></div>
 <div class="kv"><span class="label">{{ t('launcher.main.save') }}</span><span id="save"></span>{{ info('launcher.main.save','launcher.main.save_info') }}</div>
 <div class="kv"><span class="label">{{ t('launcher.main.archive') }}</span><span id="archive-index"></span></div>
-<div id="meter" role="progressbar" aria-label="{{ t('launcher.main.game_files') }}" aria-valuemin="0" aria-valuemax="100" hidden></div><span id="progress-label" hidden></span>
+<div class="meter" id="meter" role="progressbar" aria-label="{{ t('launcher.main.game_files') }}" aria-valuemin="0" aria-valuemax="100" hidden></div><span id="progress-label" hidden></span>
 </div></section>
 <div class="column">
 <section class="section">{{ heading('launcher.main.play') }}<div class="panel"><button class="solid" id="deploy" aria-label="{{ t('launcher.main.deploy_hint') }}" disabled>{{ t('launcher.main.deploy') }} &nbsp;▶</button></div></section>
@@ -122,6 +122,13 @@ setTimeout(reveal,3500);
 <button class="outline" data-close>{{ t('common.cancel') }}</button>
 </div>
 </div></div></dialog>
+<dialog id="shader-dialog" aria-labelledby="shader-heading" aria-describedby="shader-info"><div class="panel"><div class="scroll">
+<h2 id="shader-heading">Preparing shaders</h2>
+<p id="shader-info">This keeps battles smooth.</p>
+<div class="meter" id="shader-meter" role="progressbar" aria-labelledby="shader-heading" aria-valuemin="0" aria-valuemax="100"></div>
+<p class="meter-line"><span id="shader-left"></span><span id="shader-percent"></span></p>
+<div class="skip-line"><button class="outline" id="skip-shaders">{{ t('launcher.main.skip') }}</button><span>The next start will pick up from here.</span></div>
+</div></div></dialog>
 <dialog id="ports-dialog" aria-labelledby="ports-heading"><form class="panel" id="ports-form"><div class="scroll">
 <h2 id="ports-heading">Server<span class="chip" id="server-chip" aria-live="polite"></span></h2>
 <div role="radiogroup" aria-labelledby="ports-heading">
@@ -198,17 +205,21 @@ const updateButtons=new Map([['update-install','install-update'],['update-builde
   ['update-notes','release-notes'],['update-later','later'],['update-skip','skip']]);
 for(const page of ['users','items','story','patcher','missions','decks','costumes','weapons','display','backups'])programs.set(page,'/'+page);
 let filesReady=false,serviceBusy=false,requestingStop=false;
+// From Deploy until the game's window takes this page's place.
+let starting=false;
+let shaders=null,skippingShaders=false,step=null;
 let revision='', pending, loaded=false, previousStatus='', refreshOnReturn=false;
 let hostCovered=false;
 function syncOverview(target=overview){
   if(target===overview&&!loaded)return;
   const canEdit=programLinks[0].getAttribute('aria-disabled')==='false';
   const status={
-    desktop:true,covered:hostCovered,ready:filesReady,platform:"{{ 'Linux' if linux else 'Windows' }}",inGame,busy:serviceBusy,
+    desktop:true,covered:hostCovered,ready:filesReady,platform:"{{ 'Linux' if linux else 'Windows' }}",inGame,
+    busy:serviceBusy||starting,play:starting?words['chip.starting']:'',
     dark:document.documentElement.dataset.theme==='dark',canPlay:!el('deploy').disabled,
     canChoose:!el('choose').hidden&&!el('choose').disabled,canEdit,canArchive:canEdit,
     files:el('files').textContent,server:el('server').textContent,save:el('save').textContent,
-    index:el('archive-index').textContent,notice:notification.hidden?'':el('message').textContent,
+    index:el('archive-index').textContent,notice:notification.hidden||step||updating?'':el('message').textContent,
     update:overviewUpdate()
   };
   const key=JSON.stringify(status);
@@ -224,7 +235,11 @@ function overviewUpdates(){return loaded&&!overview.hidden&&overview.dataset.upd
 let offer=null, updating=null;
 function offerShown(){return !!offer&&!postponed&&settings?.skipped!==latest}
 function overviewUpdate(){
-  if(updating)return {title:updating.message||words['update.installing'],progress:updating.progress,working:true};
+  if(updating)return {...updating,title:updating.title||words['update.installing'],working:true};
+  if(shaders)return {title:el('shader-heading').textContent,progress:shaders.percent,working:true,
+    detail:skippingShaders?'Finishing…':(shaders.left+' '+el('shader-info').textContent).trim(),
+    actions:skippingShaders?{}:{cancel:el('skip-shaders').textContent}};
+  if(step||starting)return step;
   // available keeps the overview's Update icon while Later has put the offer away.
   if(!offer||settings?.skipped===latest)return null;
   if(postponed)return {available:true};
@@ -278,23 +293,24 @@ function present(){
   reveal();
   syncOverview();
   presentOffer();
+  renderShaders(shaders);
 }
 async function showOverview(s){
   filesReady=s.ready;
   const home=design&&settings?.newDesign&&(!s.updating||overviewUpdates())&&!settings.serverHost;
-  if(loaded&&home&&s.updating)return;
-  // The server intentionally omits the overview while it shuts down. Keep
-  // the current frame and disable its actions until a fresh state arrives.
-  if(loaded&&home&&s.ready&&s.services&&s.busy)return;
-  const eligible=home&&!s.busy&&(!s.deployed||inGame);
-  if(!eligible||!s.overview){
+  // The frame stays through every step, with its actions off: an import, a
+  // stop, and a start until the game appears. The launcher omits the overview
+  // while it is busy. What a step changed is drawn once it is over, but a start
+  // right after the first import still replaces the page without game files.
+  if(loaded&&home&&(s.updating||s.busy||starting&&!revision.startsWith('setup.')))return;
+  if(!home||!s.overview){
     if(revision)resetOverview();
     else reveal();
     return;
   }
   // During a session the WAL may change many times a minute. Refresh once
   // on returning to the launcher, never while using the System popover.
-  if(hostCovered||document.hidden||pending||document.querySelector('dialog[open]:not(#release)'))return;
+  if(hostCovered||document.hidden||pending||document.querySelector('dialog[open]:not(#release,#shader-dialog)'))return;
   if(revision===s.overview){refreshOnReturn=false;return}
   if(loaded&&!refreshOnReturn&&revision.startsWith('guest')===s.overview.startsWith('guest')&&revision.startsWith('setup.')===s.overview.startsWith('setup.'))return;
   refreshOnReturn=false;
@@ -367,6 +383,7 @@ window.addEventListener('message',e=>{
   if(e.source!==overview.contentWindow)return;
   if(!loaded||overview.hidden||document.querySelector('dialog[open]'))return;
   if(name==='dismiss-notice')dismissNotice();
+  else if(name==='update-cancel'){if(shaders)el('skip-shaders').click()}
   else if(name==='update-show'){
     // The overview's Update icon: the offer Later put away, back again.
     if(offer&&!updating&&settings?.skipped!==latest){postponed=false;presentOffer()}
@@ -418,6 +435,7 @@ function reportConflict(blocked){
 }
 function renderState(s){
   serviceBusy=!!s.busy;
+  starting=!!s.deployed&&!inGame;
   const frame=el('update-worker');
   if(!inGame&&s.updatePage){
     if(frame.getAttribute('src')!==s.updatePage)frame.src=s.updatePage;
@@ -449,10 +467,29 @@ function renderState(s){
     const unavailable=paired&&link.pathname!=='/';
     link.setAttribute('aria-disabled',String(unavailable||!s.ready||s.busy||(s.deployed&&!inGame)));
   }
-  const progress=s.busy&&!s.ready&&s.message.match(/(\d+)%/);
+  const progress=s.busy&&!s.ready&&s.message.match(/(\d+)%/), message=[s.message,s.left].filter(Boolean).join(' · ');
   el('meter').hidden=el('progress-label').hidden=!progress;
-  if(progress){el('meter').style.setProperty('--progress',progress[0]);el('meter').setAttribute('aria-valuenow',progress[1]);el('progress-label').textContent=s.message}
-  return progress?words['main.keep_open']:s.message||(s.ready?'':words['main.choose_files_hint']);
+  if(progress){el('meter').style.setProperty('--progress',progress[0]);el('meter').setAttribute('aria-valuenow',progress[1]);el('progress-label').textContent=message}
+  return progress?words['main.keep_open']:message||(s.ready?'':words['main.choose_files_hint']);
+}
+// The overview shows the shaders in its banner, also when it loads during a
+// start: the page stays blank for it until reveal(). The original page and older
+// overviews have this dialog, which opens and closes with the state. Should the
+// browser close it on a second Escape, the next poll opens it again.
+function renderShaders(s){
+  const dialog=el('shader-dialog');
+  shaders=s||null;
+  if(!s)skippingShaders=false;
+  el('skip-shaders').disabled=skippingShaders;
+  if(!s||shellRoot.classList.contains('starting')||overviewUpdates()){dialog.close();return}
+  if(!dialog.open){
+    for(const other of document.querySelectorAll('dialog[open]'))other.close();
+    dialog.showModal();
+  }
+  el('shader-meter').style.setProperty('--progress',s.percent+'%');
+  el('shader-meter').setAttribute('aria-valuenow',s.percent);
+  el('shader-percent').textContent=s.percent+'%';
+  el('shader-left').textContent=skippingShaders?'Finishing…':s.left;
 }
 let lastPaint='',stateMessage='',pollTimer,refreshing,readAgain=false,fastPoll=true;
 async function readState(){
@@ -470,8 +507,10 @@ async function readState(){
     lastPaint=key;
   }
   fastPoll=s.busy||s.updating||(s.services&&!s.running)||(s.deployed&&!inGame);
-  const percent=s.updating&&s.message.match(/(\d+)%/);
-  const nextUpdating=s.updating?{message:s.message,progress:percent?Number(percent[1]):null}:null;
+  const percent=s.message.match(/(\d+)%/),lines=(...text)=>text.filter(Boolean).join('\n');
+  const now={title:s.message.replace(/[\s·]*\d+%.*/,''),progress:percent&&Number(percent[1])};
+  step=percent&&(s.busy||starting)?{...now,detail:lines(s.left,s.busy&&words['main.keep_open']),working:true}:null;
+  const nextUpdating=s.updating?{...now,detail:lines(s.left)}:null;
   if(JSON.stringify(nextUpdating)!==JSON.stringify(updating)){updating=nextUpdating;if(updating)offer=null;syncOverview()}
   if(s.updating){pendingAuto=false;release.close()}
   if(pendingAuto&&!activeSession&&!el('install-update').disabled){
@@ -479,8 +518,9 @@ async function readState(){
     if(!s.message.startsWith('Update failed:')){release.close();offer=null;act('install-update')}
   }
   showOverview(s);
+  renderShaders(s.shaders);
   reportConflict(blocked);
-  detail(el('port-conflict').open?'':stateMessage);
+  detail(el('port-conflict').open||s.shaders?'':stateMessage);
 }
 // A return or completed command during a read needs one fresh response
 // after it. Never let a slow earlier response overwrite a newer one.
@@ -589,6 +629,9 @@ for(const d of document.querySelectorAll('dialog')){
   d.onclick=e=>{if(e.target===d)d.close()};
   for(const b of d.querySelectorAll('[data-close]'))b.onclick=()=>d.close();
 }
+el('shader-dialog').onclick=null;
+el('shader-dialog').oncancel=e=>e.preventDefault();
+el('skip-shaders').onclick=()=>{skippingShaders=true;el('shader-left').textContent='Finishing…';syncOverview();act('skip-shaders')};
 for(const b of document.querySelectorAll('[data-info]'))b.onclick=()=>notice(b.dataset.title,b.dataset.info);
 for(const b of document.querySelectorAll('[data-dialog]'))b.onclick=()=>{closeOptions();el(b.dataset.dialog).showModal()};
 el('choose').onclick=()=>el('files-dialog').showModal();

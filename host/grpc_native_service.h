@@ -24,7 +24,9 @@
 // loop ignores timeouts, so guest threads keep returning to translated code.
 // Optional wait hooks run each slice inside a collector wait scope with
 // Copied/BeforeNativeWait/AfterNativeWait/Returned observations, so a stop
-// request can be delivered to a thread parked in the slice.
+// request can be delivered to a thread parked in the slice. LeaveWaits ends
+// all running slices early.
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
@@ -123,6 +125,18 @@ class Service {
     std::lock_guard lock(pumps_mutex_);
     for (auto &[cq, pump] : pumps_)
       if (pump->thread.joinable()) pump->thread.detach();
+  }
+
+  // A collection waits until every guest thread has noticed it. Those in a slice
+  // would take up to its whole length, so they leave it at once while `leave` is set.
+  void LeaveWaits(bool leave) {
+    leave_waits_ = leave;
+    if (!leave) return;
+    std::lock_guard lock(pumps_mutex_);
+    for (auto &[cq, pump] : pumps_) {
+      { std::lock_guard wait(pump->mutex); }
+      pump->ready.notify_all();
+    }
   }
 
   static const std::vector<const char *> &Names() {
@@ -268,8 +282,8 @@ class Service {
       pump = slot;
     }
     std::unique_lock lock(pump->mutex);
-    if (!pump->ready.wait_for(lock, std::chrono::milliseconds(20), [&] { return !pump->events.empty(); }))
-      return Event{1, 0, nullptr};
+    pump->ready.wait_for(lock, std::chrono::milliseconds(20), [&] { return !pump->events.empty() || leave_waits_.load(); });
+    if (pump->events.empty()) return Event{1, 0, nullptr};
     Event e = pump->events.front();
     pump->events.pop_front();
     lock.unlock();
@@ -353,6 +367,7 @@ class Service {
   std::vector<void *> functions_;
   WaitScope wait_scope_;
   WaitObserver wait_observer_;
+  std::atomic<bool> leave_waits_{false};
   std::mutex pumps_mutex_;
   std::map<void *, std::shared_ptr<Pump>> pumps_;
   uint64_t dispatcher_ = 0;

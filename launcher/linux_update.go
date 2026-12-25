@@ -132,6 +132,9 @@ func linuxUpdate(ctx context.Context, root string, release windowsRelease, progr
 	if !canUpdateLinux(root) || !release.installable() || !linuxAsset.MatchString(release.Asset) || !newerVersion(release.Version, version) {
 		return errors.New("No newer compatible Linux release is available.")
 	}
+	if err := notHosting(root); err != nil {
+		return err
+	}
 	from := releaseSources()
 	stage := linuxUpdateDir(root)
 	if err := os.RemoveAll(stage); err != nil {

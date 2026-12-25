@@ -121,7 +121,7 @@ def launcher_site(site, path, headers):
     if path == "/tok/":
         return 200, "text/html", page(LAUNCHER, "LAUNCHER", "/tok/next",
             "<a id=out href='https://example.invalid/out' style='display:block;position:fixed;left:0;top:200px;width:100vw;height:100px;background:#000'>external</a>"
-            "<iframe id=worker hidden></iframe>"), {}
+            "<iframe id=worker hidden></iframe><iframe id=design hidden sandbox=allow-scripts></iframe>"), {}
     if path == "/tok/?game":
         tall = "<div style='height:3000px'></div><script>addEventListener('scroll',()=>{if(scrollY>50&&!window.s){window.s=1;fetch('/tok/scrolled')}})</script>"
         return 200, "text/html", page(GAME_PAGE, "IN GAME", "/tok/next", tall), {}
@@ -448,6 +448,9 @@ def main():
         wait(lambda: not shown("^Bunker$"), 5)
     launcher.do(f"js:document.getElementById('worker').src = '{assets.url}/worker.html'")
     check("launcher: its page loads nothing from another origin, in a frame either", not wait(lambda: assets.saw(r"^/worker.html$"), 3))
+    launcher.do("js:addEventListener('message', e => fetch('said?frame=' + e.data));"
+                "document.getElementById('design').srcdoc = '<script>parent.postMessage(\"ready\", \"*\")</script>'")
+    check("launcher: the new design loads in the frame its page gives it", wait(lambda: launcher.saw(r"^/tok/said\?frame=ready$"), 10))
     sh("xdotool", "mousemove", str(g["x"] + 300), str(g["y"] + 250), "click", "1")
     opened = wait(lambda: (WORK / "opened").exists() and (WORK / "opened").read_text(), 10) or ""
     check("launcher: an outside link goes to the desktop's browser, without the bundle's libraries",
@@ -536,6 +539,18 @@ def main():
     def pad_opened():
         for number in range(13):
             joystick(0x81, number, 0)
+
+    # Opening a joystick can report sticks nobody touches at the end of their travel, and a
+    # resting controller may go on saying so. Neither may scroll the page (issue 33).
+    joystick(0x82, 0, 32767)
+    joystick(0x82, 1, 32767)
+    time.sleep(1.0)
+    joystick(2, 1, 32767)
+    time.sleep(1.0)
+    check("pad: a stick that is off centre when the controller opens does not scroll the page",
+          not launcher.saw(r"^/tok/scrolled$"))
+    joystick(2, 0, 0)
+    joystick(2, 1, 0)
 
     sh("xdotool", "mousemove", "5", "5")
     pad_opened()

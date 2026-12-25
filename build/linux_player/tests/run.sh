@@ -9,6 +9,7 @@ out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 python3 -B "$here/test_archive_movie.py"
 python3 -B "$here/test_local_compiler.py"
+python3 -B "$here/test_bunker_window.py"
 python3 -B "$here/test_controller_pacing.py" "$1"
 # The shared header disables its Summons filter when even one required API is missing.
 python3 - "$core/bunker_button.c" "$here/../play_core.cpp" <<'PY'

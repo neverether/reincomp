@@ -1,5 +1,6 @@
 #include <cfenv>
 #include "pthread_host.h"
+#include "held_locks.h"
 #include "../runtime/bridge.h"
 #include "../runtime/fast_fenv.h"
 #include <algorithm>
@@ -23,6 +24,9 @@
 #include <windows.h>
 #include <process.h>
 #include <pthread.h>
+#ifndef __arm64ec__
+#include <emmintrin.h>
+#endif
 
 namespace bunker::windows {
 namespace {
@@ -115,12 +119,15 @@ namespace {
 // threads on one exclusive registry mutex.
 class ObjectLock {
  public:
-  void lock() noexcept { AcquireSRWLockExclusive(&lock_); }
-  void unlock() noexcept { ReleaseSRWLockExclusive(&lock_); }
-  void lock_shared() noexcept { AcquireSRWLockShared(&lock_); }
-  void unlock_shared() noexcept { ReleaseSRWLockShared(&lock_); }
+  void lock() noexcept { held_locks::add(1); AcquireSRWLockExclusive(&lock_); }
+  void unlock() noexcept { ReleaseSRWLockExclusive(&lock_); held_locks::add(-1); }
+  void lock_shared() noexcept { held_locks::add(1); AcquireSRWLockShared(&lock_); }
+  void unlock_shared() noexcept { ReleaseSRWLockShared(&lock_); held_locks::add(-1); }
   void wait(CONDITION_VARIABLE &condition) {
-    if(!SleepConditionVariableSRW(&condition,&lock_,INFINITE,0))
+    held_locks::add(-1);
+    const bool woken=SleepConditionVariableSRW(&condition,&lock_,INFINITE,0);
+    held_locks::add(1);
+    if(!woken)
       throw std::system_error(GetLastError(),std::system_category(),"waiting on a guest mutex");
   }
  private:
@@ -262,10 +269,48 @@ struct Pthreads::Impl {
   // handles and owned guest stacks only after actual OS thread termination.
   void ReapDetached(){for(auto &item:threads){auto &t=*item.second;if(t.worker&&t.detached&&t.complete&&t.handle&&WaitForSingleObject(t.handle,0)==WAIT_OBJECT_0){ReleaseStack(t);CloseHandle(t.handle);t.handle=nullptr;}}}
   bool IsAlive(const Thread &t)const{return !t.complete&&t.handle&&WaitForSingleObject(t.handle,0)==WAIT_TIMEOUT;}
+  // A few entries (il2cpp_runtime_invoke above all) start nearly every callback.
+  // Traces are never removed, so one that was found once needs no new search.
+  std::atomic<addr_t> known[64]{};
+  bool Known(addr_t entry){
+    auto &slot=known[(entry>>2)&63];
+    if(slot.load(std::memory_order_relaxed)==entry)return true;
+    if(!translated(entry))return false;
+    slot.store(entry,std::memory_order_relaxed);
+    return true;
+  }
+  // Everything of a State but its vector registers.
+  static constexpr size_t kLow=offsetof(State,simd),kHigh=kLow+sizeof(SIMD),kRegisters=offsetof(State,gpr.x0),kSystem=offsetof(State,gpr.pc)+8;
+  static_assert(kLow==16&&!(kHigh&15)&&kRegisters==kHigh+16&&offsetof(State,gpr.x1)==kRegisters+16&&offsetof(State,gpr.sp)==kRegisters+31*16&&kSystem==kRegisters+32*16+8&&!((sizeof(State)-kSystem)&7));
+#ifdef __arm64ec__
+  static void Clear(unsigned char *to) {std::memset(to,0,kLow);std::memset(to+kHigh,0,sizeof(State)-kHigh);}
+  static void Inherit(unsigned char *to,const unsigned char *from) {std::memcpy(to,from,kLow);std::memcpy(to+kHigh,from+kHigh,sizeof(State)-kHigh);}
+#else
+  // Unity enters the game a thousand times a frame, and the string instructions
+  // compilers use for this size are slow to start.
+  static void Clear(unsigned char *to) {
+    __m128i zero=_mm_setzero_si128();
+    __asm__("":"+x"(zero)); // a compiler that knows it is zero makes this loop such an instruction again
+    _mm_store_si128(reinterpret_cast<__m128i *>(to),zero);
+    for(size_t i=kHigh;i<sizeof(State);i+=16)_mm_store_si128(reinterpret_cast<__m128i *>(to+i),zero);
+  }
+  static void Inherit(unsigned char *to,const unsigned char *from) {
+    _mm_store_si128(reinterpret_cast<__m128i *>(to),_mm_load_si128(reinterpret_cast<const __m128i *>(from)));
+    // One by one, as translated code wrote them: a wider read would wait for those writes.
+    for(size_t i=kRegisters;i<kSystem;i+=16){uint64_t value;std::memcpy(&value,from+i,8);__asm__("":"+r"(value));std::memcpy(to+i,&value,8);}
+    size_t i=kSystem;
+    if(i&15){std::memcpy(to+i,from+i,8);i+=8;}
+    for(;i<sizeof(State);i+=16)_mm_store_si128(reinterpret_cast<__m128i *>(to+i),_mm_load_si128(reinterpret_cast<const __m128i *>(from+i)));
+  }
+#endif
   uint64_t Run(Thread &t,addr_t entry,const addr_t *args,size_t count,bool destructor=false,bool terminal_frame=false,const uint32_t *s0_in=nullptr,uint32_t *s0_out=nullptr) {
-    if(!entry||!(destructor?tls_callable(entry):translated(entry))) throw std::invalid_argument("pthread callback is not a registered callable for its role");
+    if(!entry||!(destructor?tls_callable(entry):Known(entry))) throw std::invalid_argument("pthread callback is not a registered callable for its role");
     auto *previous=t.active;
-    State s=previous?State(*previous):State{};
+    // A nested callback inherits the system registers. It never reads a vector
+    // register it was not given, so those 512 bytes are not copied.
+    alignas(State) unsigned char storage[sizeof(State)];
+    State &s=*reinterpret_cast<State *>(storage);
+    if(previous)Inherit(storage,reinterpret_cast<const unsigned char *>(previous));else Clear(storage);
     if(!previous){
       // Only this thread can install/replace its stack while it is running.
       // Publish the first allocation under the registry lock for GetAttr.

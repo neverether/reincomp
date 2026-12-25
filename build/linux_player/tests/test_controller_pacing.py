@@ -17,7 +17,7 @@ CLOCK = r'''
 static int rate, tick, searches, calls, allocations, prompt;
 static char icon[3];
 static void *icons[] = {icon, icon+1, icon+2};
-static int visits, available = 1, tapped;
+static int visits, available = 1, tapped, gone;
 // Present the two portraits in reverse screen order. The raycast hits the
 // button at the projected position, with a 100-pixel-wide screen.
 static char left, right;
@@ -158,6 +158,19 @@ BODY = r'''
     bunker_pad_frame(NULL, 0);
     bunker_pad_state(&pad);
     assert(pad.screen == PAD_SCREEN_FIELD && !pad.park);
+
+    // The header hides its two counts while they live, and asks nothing of them once they are destroyed.
+    FILE *choices = fopen("skip_startup.conf", "w");
+    fputs("hide_reward_counts=on\n", choices);
+    fclose(choices);
+    bunker_startup_load("skip_startup.conf");
+    counts = 0;
+    bunker_startup_header(&header);
+    assert(counts == 2);
+    gone = 1;
+    calls = 0;
+    bunker_startup_header(&header);
+    assert(counts == 2 && !calls);
 '''
 
 
@@ -206,6 +219,7 @@ def main(bunker):
     }
     if (obj == &splash &&''', 1)
     instrument = instrument.replace('if (obj == &table &&', '''
+    if ((obj == &gift || obj == &mission) && !strcmp(f, "m_CachedPtr")) *(void **)out = gone ? NULL : obj;
     if (obj == &left || obj == &right) {
         if (!strcmp(f, "_isAlive")) *(uint8_t *)out = obj == &left || !dead;
         if (!strcmp(f, "_actorIndex")) *(int *)out = obj == &left ? 1 : 2;
@@ -226,7 +240,7 @@ def main(bunker):
                         dest / "test.c", dest / "controller_actions.c", core / "controller_rules.c",
                         "-lm", "-o", dest / "controller"], check=True)
         for rate in (30, 60, 90, 120, 144):
-            subprocess.run([dest / "controller", str(rate)], check=True)
+            subprocess.run([dest / "controller", str(rate)], check=True, cwd=dest)
 
 
 if __name__ == "__main__":

@@ -2,6 +2,7 @@
 #include <windows.h>
 #include <dinput.h>
 #include <xinput.h>
+#include <vector>
 #include <algorithm>
 #include <atomic>
 #include "dualsense-touchpad.h"
@@ -82,7 +83,8 @@ struct PlayStation {
 static PlayStation controllers[XUSER_MAX_COUNT];
 static int count=0;
 static Selector<XUSER_MAX_COUNT> sonySelector;
-static std::atomic<bool> devicesChanged{true};
+static std::atomic<bool> devicesChanged{true}, reopen{false};
+static ULONGLONG retryAt=0; // when to look for a pad that stopped answering
 static HWND deviceWindow;
 static bool background=false;
 
@@ -120,12 +122,14 @@ static void setBackground(bool enabled){
     background=enabled;
     // Cooperative level is selected at acquisition. Reopen on a live settings change.
     closeDevices();
+    reopen.store(true);
     devicesChanged.store(true);
 }
 static void shutdown(){
     closeDevices();
     if(api){api->Release();api=nullptr;}
     if(deviceWindow){DestroyWindow(deviceWindow);deviceWindow=nullptr;}
+    reopen.store(true);
     devicesChanged.store(true);
 }
 static BOOL CALLBACK openController(const DIDEVICEINSTANCEW *info,void *context){
@@ -171,20 +175,53 @@ static bool pollController(PlayStation &slot,XINPUT_GAMEPAD &state,POINT &swipe,
         }
     }
     if(result==DIERR_OTHERAPPHASPRIO)return false;
-    if(FAILED(result)){slot.close();devicesChanged.store(true);return false;}
+    if(FAILED(result)){slot.close();retryAt=GetTickCount64()+2000;return false;}
     state=playStationState(input);
     touchpadClick=(input.rgbButtons[13]&0x80)!=0;
     return true;
 }
+// Windows announces every device change: headphones, USB hubs, a sleeping mouse.
+// One DirectInput search opens each controller and its registry keys. That takes
+// 130-220 ms, and several announcements arrive for one change. The raw input list
+// needs well under a millisecond, so search again only if a Sony pad came or went.
+static bool playStationListChanged(){
+    static std::vector<uint64_t> known;
+    static bool first=true;
+    UINT n=0;
+    if(GetRawInputDeviceList(nullptr,&n,sizeof(RAWINPUTDEVICELIST))==UINT(-1))return true;
+    std::vector<RAWINPUTDEVICELIST> list(n+8);
+    n=UINT(list.size());
+    n=GetRawInputDeviceList(list.data(),&n,sizeof(RAWINPUTDEVICELIST));
+    if(n==UINT(-1))return true;
+    std::vector<uint64_t> now;
+    for(UINT i=0;i<n;++i){
+        if(list[i].dwType!=RIM_TYPEHID)continue;
+        RID_DEVICE_INFO info{};
+        info.cbSize=sizeof info;
+        UINT size=sizeof info;
+        if(GetRawInputDeviceInfoW(list[i].hDevice,RIDI_DEVICEINFO,&info,&size)==UINT(-1))continue;
+        if(info.hid.dwVendorId==0x054c && info.hid.usUsagePage==1 && (info.hid.usUsage==4 || info.hid.usUsage==5))
+            now.push_back(uint64_t(uintptr_t(list[i].hDevice))<<16|(info.hid.dwProductId&0xffff));
+    }
+    std::sort(now.begin(),now.end());
+    const bool changed=first || now!=known;
+    first=false;
+    known=std::move(now);
+    return changed;
+}
 static bool readPlayStation(HWND window,XINPUT_GAMEPAD &state,POINT &swipe,bool &touchpadClick){
     // Enumerate at first use and on hardware changes. Device discovery can
     // take longer than a frame and does not belong in the per-frame poll.
+    if(retryAt && GetTickCount64()>=retryAt){retryAt=0;reopen.store(true);devicesChanged.store(true);}
     if(devicesChanged.exchange(false)){
-        closeDevices();
-        if(!api && FAILED(DirectInput8Create(GetModuleHandleW(nullptr),DIRECTINPUT_VERSION,
-            IID_IDirectInput8W,reinterpret_cast<void **>(&api),nullptr)))return false;
-        if(auto owner=cooperativeWindow(window))
-            api->EnumDevices(DI8DEVCLASS_GAMECTRL,openController,owner,DIEDFL_ATTACHEDONLY);
+        const bool listChanged=playStationListChanged();
+        if(reopen.exchange(false) || listChanged){
+            closeDevices();
+            if(!api && FAILED(DirectInput8Create(GetModuleHandleW(nullptr),DIRECTINPUT_VERSION,
+                IID_IDirectInput8W,reinterpret_cast<void **>(&api),nullptr)))return false;
+            if(auto owner=cooperativeWindow(window))
+                api->EnumDevices(DI8DEVCLASS_GAMECTRL,openController,owner,DIEDFL_ATTACHEDONLY);
+        }
     }
     Sample samples[XUSER_MAX_COUNT]{};
     for(int i=0;i<count;++i){

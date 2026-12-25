@@ -27,12 +27,13 @@ type linuxOptions struct {
 	ports                             *string // nil unless --server-ports was given
 	server                            *string // nil unless --server was given
 	serverNames                       []string
+	autostart                         string // "on" or "off" when --autostart was given
 	unity                             []string
 }
 
 const linuxUsage = `usage: Play.sh [--dump ARCHIVE | --assets FOLDER] [--prepare-only] [--launcher | --no-launcher]
                [--server-ports [PORT|default]] [--server [ADDRESS][:PORT]] [--server-name NAME]
-               [-- UNITY ARGUMENTS]
+               [--autostart [off]] [-- UNITY ARGUMENTS]
 
   --dump ARCHIVE     import a resource dump (.7z or .zip)
   --assets FOLDER    use an existing imported resource directory
@@ -44,7 +45,9 @@ const linuxUsage = `usage: Play.sh [--dump ARCHIVE | --assets FOLDER] [--prepare
   --server           serve the save to other devices on every network (or ADDRESS)
                      at asset port 8080 (or PORT), without the game, until Ctrl+C
   --server-name      with --server: another name this computer is reached by, for
-                     Pod Programs opened in a browser (repeatable)`
+                     Pod Programs opened in a browser (repeatable)
+  --autostart        with --server: start it now and with the computer, as a
+                     systemd user service; "--autostart off" ends that`
 
 var errUsage = errors.New(linuxUsage)
 
@@ -96,6 +99,12 @@ func parseLinuxArgs(args []string) (linuxOptions, error) {
 				value = args[i]
 			}
 			o.serverNames = append(o.serverNames, value)
+		case "--autostart":
+			o.autostart = "on"
+			if i+1 < len(args) && args[i+1] == "off" {
+				i++
+				o.autostart = "off"
+			}
 		case "-h", "--help":
 			return o, errUsage
 		case "--":
@@ -115,6 +124,9 @@ func parseLinuxArgs(args []string) (linuxOptions, error) {
 	}
 	if o.launcher && o.noLauncher {
 		return o, errors.New("--launcher and --no-launcher cannot be used together")
+	}
+	if o.autostart == "on" && o.server == nil {
+		return o, errors.New("--autostart starts the server for other devices: use it with --server")
 	}
 	return o, nil
 }
@@ -188,6 +200,9 @@ func runLinux(root string, options linuxOptions) error {
 		}
 		return nil
 	}
+	if options.autostart == "off" {
+		return removeLinuxService()
+	}
 	if err := os.MkdirAll(l.data, 0755); err != nil {
 		return err
 	}
@@ -216,10 +231,18 @@ func runLinux(root string, options linuxOptions) error {
 		return err
 	}
 	kind, path := linuxResourceSource(root, options)
+	if options.server != nil || options.dump != "" || options.assets != "" {
+		if err := notHosting(root); err != nil {
+			return err
+		}
+	}
 	if options.server != nil {
 		assets, err := linuxLibrary(root, kind, path)
 		if err != nil {
 			return err
+		}
+		if options.autostart == "on" {
+			return installLinuxService(root, options)
 		}
 		return hostServer(root, assets, *options.server, options.serverNames)
 	}
@@ -353,6 +376,9 @@ func linuxLibraryView(root, external string) (string, error) {
 		return "", fmt.Errorf("Missing an Android asset catalog in %s. Choose the folder containing assets/revisions.", external)
 	}
 	view := filepath.Join(l.data, "library")
+	if _, _, ok := hostedHere(l.data); ok && revisionReady(view) {
+		return view, nil // the server for other devices is reading it
+	}
 	inner := filepath.Join(view, "assets")
 	release := filepath.Join(inner, "release")
 	if err := os.MkdirAll(release, 0755); err != nil {
@@ -533,14 +559,53 @@ func linuxCommand(game, root, data, view, home string, window bool, display disp
 		// dependency supplies the normal graphics driver for this process.
 		cmd.Env = append(cmd.Env, "SDL_OPENGL_LIBRARY="+filepath.Join(cmd.Dir, "GameAssembly.so"))
 	}
+	cmd.Env = append(cmd.Env, linuxGraphics(display)...)
+	return cmd
+}
+
+// linuxGraphics is what the graphics driver reads, for the player and for the
+// program that prepares its shaders (shaders.go).
+func linuxGraphics(display displaySettings) []string {
 	if display.software {
-		cmd.Env = append(cmd.Env, softwareEnvironment(true)...)
-	} else if _, set := os.LookupEnv("GALLIUM_THREAD"); !set && linuxMesaD3D12() {
+		return softwareEnvironment(true)
+	}
+	env := linuxCard("/sys/class/drm", display.gpu)
+	if _, set := os.LookupEnv("GALLIUM_THREAD"); !set && linuxMesaD3D12() {
 		// Mesa's threaded context on D3D12 can flash black or overbright
 		// frames in Unity. Keep the GPU, but submit on the calling thread.
-		cmd.Env = append(cmd.Env, "GALLIUM_THREAD=0")
+		env = append(env, "GALLIUM_THREAD=0")
 	}
-	return cmd
+	if _, set := os.LookupEnv("__GL_SHADER_DISK_CACHE_APP_NAME"); !set {
+		// NVIDIA's driver keeps built shaders for each program by its name. Steam sets this as well.
+		env = append(env, "__GL_SHADER_DISK_CACHE_APP_NAME=reincomp")
+	}
+	return env
+}
+
+// linuxCard is what makes the game's OpenGL use the card chosen in Display,
+// given by its PCI vendor and device: Mesa reads DRI_PRIME, and NVIDIA's
+// driver its own switch. Either may have to take over from the driver that
+// libglvnd picks for the desktop, so the vendor is named as well.
+func linuxCard(drm, id string) []string {
+	nodes, _ := filepath.Glob(filepath.Join(drm, "renderD*", "device"))
+	for _, node := range nodes {
+		var ids []string
+		for _, name := range []string{"vendor", "device"} {
+			value, _ := os.ReadFile(filepath.Join(node, name))
+			ids = append(ids, strings.TrimPrefix(strings.TrimSpace(string(value)), "0x"))
+		}
+		if id == "" || strings.Join(ids, ":") != id {
+			continue
+		}
+		if driver, err := os.Readlink(filepath.Join(node, "driver")); err == nil && filepath.Base(driver) == "nvidia" {
+			return []string{"__NV_PRIME_RENDER_OFFLOAD=1", "__GLX_VENDOR_LIBRARY_NAME=nvidia"}
+		}
+		if card, err := filepath.EvalSymlinks(node); err == nil {
+			address := strings.NewReplacer(":", "_", ".", "_").Replace(filepath.Base(card))
+			return []string{"DRI_PRIME=pci-" + address, "__GLX_VENDOR_LIBRARY_NAME=mesa"}
+		}
+	}
+	return nil
 }
 
 // The Display settings the game library reads at its start and again whenever

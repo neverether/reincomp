@@ -1,8 +1,10 @@
 """Desktop choices for Pod Programs' authenticated Display page."""
+from itertools import islice
 import os
 from pathlib import Path
 import sys
 from tempfile import NamedTemporaryFile
+from typing import NamedTuple
 from urllib.error import HTTPError
 from urllib.request import Request as ControlRequest, urlopen
 
@@ -14,7 +16,9 @@ SHADOW_LEVELS = (("shadow_strength", "Cast strength", 100, 0, 150),
                  ("shadow_detail", "Dark detail", 0, 0, 100))
 # Software draws with Mesa's llvmpipe on the CPU, for a GPU driver that crashes the game or leaves it
 # black. The launcher reads renderer= from display.conf (launcher/renderer.go).
-RENDERERS = {"gpu": "GPU", "software": "Software (slow, for troubleshooting)"}
+RENDERERS = {"gpu": "GPU", "software": "Software (slow)"}
+# Shown instead of GPU while the launcher draws with Software after crashes. It keeps count in data/start-crashes.
+FOR_NOW = "for_now"
 # The scene drawn larger than the window and shrunk to it (the plugin's REINCOMP_SUPERSAMPLE on Windows, the display
 # file's supersample on Linux; launcher/display.go, launcher/linux.go):
 # the game has no anti-aliasing, and this smooths its edges for that many more pixels every frame.
@@ -34,8 +38,95 @@ SOFTWARE_DLLS = ("opengl32.dll", "libgallium_wgl.dll")
 DISPLAY_CLASS = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"
 
 
+class Card(NamedTuple):
+    id: str  # PCI vendor and device, "10de:2684": gpu= in display.conf
+    name: str
+    dlss: bool  # NVIDIA's, with its own driver
+
+
+def windows_cards():
+    """The cards in this PC that have an OpenGL driver. gpu-choice.h finds the chosen one the same way."""
+    import ctypes
+    from ctypes import c_int, c_uint, c_ulong, c_void_p
+
+    class Adapter(ctypes.Structure):  # D3DKMT_ADAPTERINFO
+        _fields_ = [("handle", c_uint), ("luid", c_ulong * 2), ("sources", c_ulong), ("regions", c_int)]
+
+    class Adapters(ctypes.Structure):  # D3DKMT_ENUMADAPTERS2
+        _fields_ = [("count", c_ulong), ("list", ctypes.POINTER(Adapter))]
+
+    class Question(ctypes.Structure):  # D3DKMT_QUERYADAPTERINFO
+        _fields_ = [("handle", c_uint), ("type", c_int), ("answer", c_void_p), ("size", c_uint)]
+
+    if hasattr(ctypes.WinDLL("ntdll"), "wine_get_version"):
+        return []  # Proton draws with Linux's OpenGL, which has its own choice of card
+    gdi = ctypes.WinDLL("gdi32")
+    adapters = (Adapter * 64)()
+    listed = Adapters(len(adapters), adapters)
+    if gdi.D3DKMTEnumAdapters2(ctypes.byref(listed)) < 0:
+        return []
+    cards = {}
+    for adapter in adapters[:listed.count]:
+        driver, names, ids = ctypes.create_unicode_buffer(264), ctypes.create_unicode_buffer(1040), (c_uint * 7)()
+        # KMTQAITYPE_UMOPENGLINFO, _ADAPTERREGISTRYINFO and _PHYSICALADAPTERDEVICEIDS
+        answered = all(gdi.D3DKMTQueryAdapterInfo(ctypes.byref(Question(
+            adapter.handle, kind, ctypes.addressof(answer), ctypes.sizeof(answer)))) >= 0
+            for kind, answer in ((2, driver), (8, names), (31, ids)))
+        gdi.D3DKMTCloseAdapter(ctypes.byref(c_uint(adapter.handle)))
+        if answered and driver.value:
+            card = f"{ids[1]:04x}:{ids[2]:04x}"
+            cards.setdefault(card, Card(card, names.value, ids[1] == 0x10DE))
+    return sorted(cards.values(), key=lambda card: card.name)
+
+
+def pci_name(system, vendor, device):
+    """A card's name in the system's list of PCI devices: the part in brackets of "Navi 32 [Radeon RX 7800 XT]"."""
+    maker = {"10de": "NVIDIA", "1002": "AMD", "8086": "Intel"}.get(vendor, "Graphics card")
+    for path in ("usr/share/hwdata/pci.ids", "usr/share/misc/pci.ids"):
+        try:
+            lines = (system/path).read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
+        own = False
+        for line in lines:
+            if line[:1] not in ("", "#", "\t"):
+                own = line.startswith(vendor + "  ")
+            elif own and line.startswith(f"\t{device}  "):
+                name = line[7:]
+                return f"{maker} {name[name.find('[') + 1:].rstrip(']')}"
+    return f"{maker} ({vendor}:{device})"
+
+
+def linux_cards(system=Path("/")):
+    """The cards that can draw. launcher/linux.go names the chosen one to its driver."""
+    cards = {}
+    for node in sorted(system.glob("sys/class/drm/renderD*/device")):
+        try:
+            vendor, device = ((node/name).read_text().strip().removeprefix("0x") for name in ("vendor", "device"))
+        except OSError:
+            continue  # not a PCI device
+        driver, name = (node/"driver").resolve().name, ""
+        if driver == "nvidia":
+            try:
+                about = (system/"proc/driver/nvidia/gpus"/node.resolve().name/"information").read_text()
+                name = next((line.split(":", 1)[1].strip() for line in about.splitlines() if line.startswith("Model:")), "")
+            except OSError:
+                pass
+        card = f"{vendor}:{device}"
+        cards.setdefault(card, Card(card, name or pci_name(system, vendor, device), driver == "nvidia"))
+    return sorted(cards.values(), key=lambda card: card.name)
+
+
+def graphics_cards():
+    """This computer's cards, or [] when they cannot be listed."""
+    try:
+        return linux_cards() if sys.platform == "linux" else windows_cards()
+    except (OSError, AttributeError):
+        return []
+
+
 def gpu_ids(registry=None):
-    """Display adapter PCI IDs, or None if unreadable."""
+    """Display adapter PCI IDs, or None if unreadable. Windows also remembers the removed ones here."""
     if registry is None and sys.platform == "linux":
         try:
             return ["VEN_" + path.read_text().strip().removeprefix("0x")
@@ -67,6 +158,18 @@ def gpu_ids(registry=None):
     return ids
 
 
+def game_gpu(log):
+    """The vendor and name of the GPU of the game's latest start, from Unity's log. None before the first start
+    and after one with software rendering."""
+    try:
+        with open(log, encoding="utf-8", errors="replace") as lines:
+            found = dict(line.split(":", 1) for line in islice(lines, 200) if line.startswith(("Vendor:", "Renderer:")))
+    except OSError:
+        return None
+    vendor, name = found.get("Vendor", "").strip(), " ".join(found.get("Renderer", "").split(" (")[0].split("/PCI")[0].split())
+    return (vendor, name) if vendor and not name.startswith("llvmpipe") else None
+
+
 def offer_dlss(ids):
     """DLSS is offered where an NVIDIA GPU is installed. When the GPUs cannot be read it stays offered: the
     game itself turns DLSS off on another vendor's GPU."""
@@ -86,8 +189,11 @@ def install(control, token):
     display.DEFAULTS.update(fps="144", idle="off", heat="off")
     if (os.getenv("REINCOMP_DECK") or os.getenv("SteamDeck")) == "1":
         display.DEFAULTS.update(fps="max", resolution="720")
+    # The most the players take (they stop at 1000). Bunker 2.10.2 has no word for it.
+    unlimited = "pods.display.option.fps_unlimited"
     display.FPS = [(str(rate), f"{rate} FPS") for rate in (30, 60, 90, 120, 144, 165)] + [
-        ("max", "pods.display.option.fps_max")]
+        ("max", "pods.display.option.fps_max"),
+        ("1000", unlimited if bunker_text.t(unlimited) != unlimited else "Unlimited")]
     display.RESOLUTIONS = [
         ("default", "1600 × 900"), *[(str(edge), f"{edge}p") for edge in (540, 640, 720, 900, 1080, 1440, 2160)],
         ("native", "pods.display.option.res_native")]
@@ -105,14 +211,36 @@ def install(control, token):
         display.UPSCALE.append(("fsr31", "AMD FSR 3.1"))
         if not linux:
             display.UPSCALE.append(("fsr4", "AMD FSR 4"))
-        if dlss and offer_dlss(gpu_ids()):
-            display.UPSCALE.append(("dlss", "NVIDIA DLSS"))
+    cards = graphics_cards()
+    dlss = fsr and dlss and (any(card.dlss for card in cards) if cards else offer_dlss(gpu_ids()))
+    if dlss:
+        display.UPSCALE.append(("dlss", "NVIDIA DLSS"))
+    game_log = display.conf_path().parent.parent/"player.log"
+    crash_file = game_log.with_name("start-crashes")
+
+    def runs_dlss(gpu):
+        """Whether DLSS works with this choice of card. For "auto" the game's latest start shows which one
+        it draws on; before that the game itself turns DLSS off on another vendor's GPU."""
+        for card in cards:
+            if card.id == gpu or len(cards) == 1:
+                return card.dlss
+        ran = game_gpu(game_log)
+        return not ran or "NVIDIA" in ran[0]
     # On Windows the plugin sets the render scale; the Linux player does it itself (linux_player/supersample.cpp).
     supersampling = linux or present("Fsr31.dll")
     renderers = RENDERERS if offer_software(Path(__file__).parent, linux) else {"gpu": RENDERERS["gpu"]}
+    # The launcher builds the game's shaders before it starts (launcher/shaders.go).
+    prepares_shaders = present("shader_library.py", "shader-bundles.txt")
     # The frame rate overlay came with Bunker 2.9; an older one has no choices to offer.
     corners = getattr(display, "FRAME_STATS", [])
     router = APIRouter()
+
+    def start_crashes():
+        """How often in a row the game crashed while it was starting on the GPU (launcher/renderer.go)."""
+        try:
+            return int(crash_file.read_text().split()[0])
+        except (OSError, ValueError, IndexError):
+            return 0
 
     def settings():
         try:
@@ -125,15 +253,24 @@ def install(control, token):
             key, separator, value = line.partition("=")
             if separator:
                 stored[key.strip()] = value.strip()
+        gpu = stored.get("gpu")
+        result["gpu"] = gpu if len(cards) > 1 and gpu in [card.id for card in cards] else "auto"
+        # The launcher went back to Automatic after a crash; the page's next save drops the reason.
+        result["gpu_reason"] = stored.get("gpu_reason", "")
+        if result["upscale"] == "dlss" and not runs_dlss(result["gpu"]):
+            result["upscale"] = "off"
         mode = stored.get("window_mode")
         result["window_mode"] = mode if mode in WINDOW_MODES else "windowed"
         renderer = stored.get("renderer")
-        result["renderer"] = renderer if renderer in renderers else "gpu"
+        # A reason means that reincomp 1.9.1 or older chose Software after a crash. The next start undoes that.
+        result["renderer"] = renderer if renderer in renderers and not stored.get("renderer_reason") else "gpu"
+        result["start_crashes"] = start_crashes()
+        if result["renderer"] == "gpu" and "software" in renderers and result["start_crashes"] >= 2:
+            result["renderer"] = FOR_NOW
         supersample = stored.get("supersample")
         result["supersample"] = supersample if supersample in SUPERSAMPLE else "off"
         result["frame_stats"] = stored["frame_stats"] if stored.get("frame_stats") in dict(corners) else "off"
-        # The launcher chose Software after the game crashed while starting; the page's next save drops the reason.
-        result["renderer_reason"] = stored.get("renderer_reason", "") if result["renderer"] == "software" else ""
+        result["shaders"] = "off" if stored.get("shaders") == "off" else "on"
         result["hdr"] = "on" if stored.get("hdr") == "on" else "off"
         size = stored.get("shadow_map")
         result["shadow_map"] = size if size in SHADOW_MAPS else "0"
@@ -148,11 +285,18 @@ def install(control, token):
 
     @router.get("/display")
     def view(request: Request, message: str = "", error: str = ""):
+        choices = [("auto", "Automatic"), *((card.id, card.name) for card in cards)] if len(cards) > 1 else []
+        ran, now = game_gpu(game_log), settings()
+        offered = [*renderers.items()]
+        if now["renderer"] == FOR_NOW:
+            offered.insert(1, (FOR_NOW, "Software (temporary)"))
         return display.templates.TemplateResponse(request, "desktop-display.html", {
-            "active": "display", "settings": settings(), "fps": display.FPS, "upscalers": display.UPSCALE,
+            "active": "display", "settings": now, "fps": display.FPS, "upscalers": display.UPSCALE,
+            "cards": [(value, name, runs_dlss(value)) for value, name in choices], "ran_on": ran[1] if ran else "",
+            "runs_dlss": runs_dlss,
             "window_modes": WINDOW_MODES.items(), "resolutions": display.RESOLUTIONS, "textures": display.TEXTURES, "idle": display.IDLE,
-            "effects": display.EFFECT, "message": message, "error": error, "linux": linux, "renderers": renderers.items(),
-            "supersampling": SUPERSAMPLE.items() if supersampling else (), "corners": corners,
+            "effects": display.EFFECT, "message": message, "error": error, "linux": linux, "renderers": offered,
+            "supersampling": SUPERSAMPLE.items() if supersampling else (), "corners": corners, "shaders": prepares_shaders,
             "hdr_levels": HDR_LEVELS, "hdr_colors": HDR_COLORS,
             "shadow_maps": SHADOW_MAPS.items(), "shadow_levels": SHADOW_LEVELS})
 
@@ -170,8 +314,14 @@ def install(control, token):
              hdr_contrast: int | None = Form(None, ge=50, le=150),
              hdr_midtones: int | None = Form(None, ge=50, le=150),
              window_mode: str = Form(None), renderer: str = Form(None), supersample: str = Form(None),
-             frame_stats: str = Form(None)):
+             frame_stats: str = Form(None), gpu: str = Form(None), shaders: str = Form(None)):
         previous = settings()
+        if gpu is None:
+            gpu = previous["gpu"]
+        if gpu != "auto" and (len(cards) < 2 or gpu not in [card.id for card in cards]):
+            return display.redirect(error="Choose a valid graphics card.")
+        if upscale == "dlss" and not runs_dlss(gpu):
+            return display.redirect(error="DLSS needs an NVIDIA card.")
         if shadow_map is None:
             shadow_map = previous["shadow_map"]
         if shadow_map not in SHADOW_MAPS:
@@ -180,13 +330,17 @@ def install(control, token):
             hdr = previous["hdr"]
         if hdr not in ("on", "off"):
             return display.redirect(error="Choose a valid HDR mode.")
+        if shaders is None:
+            shaders = previous["shaders"]
+        if shaders not in ("on", "off"):
+            return display.redirect(error="Choose when to prepare shaders.")
         if fsr_quality is None:
             fsr_quality = previous["fsr_quality"]
         if fsr_sharpness is None:
             fsr_sharpness = previous["fsr_sharpness"]
         if window_mode is None:
             window_mode = previous["window_mode"]
-        if renderer is None:
+        if renderer in (None, FOR_NOW):  # for now: whatever holds by the time the form is sent
             renderer = previous["renderer"]
         if supersample is None:
             supersample = previous["supersample"]
@@ -198,7 +352,7 @@ def install(control, token):
             return display.redirect(error="Choose a valid supersampling.")
         if window_mode not in WINDOW_MODES:
             return display.redirect(error="Choose a valid window mode.")
-        if renderer not in renderers:
+        if renderer not in (*renderers, previous["renderer"]):
             return display.redirect(error="Choose a valid renderer.")
         path = display.conf_path()
         stage = None
@@ -209,11 +363,15 @@ def install(control, token):
                                    shadows=shadows, reflections=reflections, bloom=bloom, upscale=upscale)
             with stage.open("a") as target:
                 target.write(f"fsr_quality={fsr_quality}\nfsr_sharpness={fsr_sharpness}\n")
-                target.write(f"window_mode={window_mode}\nrenderer={renderer}\n")
+                target.write(f"window_mode={window_mode}\nrenderer={renderer if renderer in renderers else 'gpu'}\n")
+                if gpu != "auto":
+                    target.write(f"gpu={gpu}\n")
                 if supersample != "off":
                     target.write(f"supersample={supersample}\n")
                 if frame_stats != "off":
                     target.write(f"frame_stats={frame_stats}\n")
+                if shaders == "off":
+                    target.write("shaders=off\n")
                 target.write(f"shadow_map={shadow_map}\n")
                 for key, level in (("shadow_strength", shadow_strength), ("shadow_detail", shadow_detail)):
                     target.write(f"{key}={level if level is not None else previous[key]}\n")
@@ -222,6 +380,8 @@ def install(control, token):
                                    ("hdr_color", hdr_color), ("hdr_hue", hdr_hue), ("hdr_warmth", hdr_warmth),
                                    ("hdr_contrast", hdr_contrast), ("hdr_midtones", hdr_midtones)):
                     target.write(f"{key}={level if level is not None else previous[key]}\n")
+            if renderer != FOR_NOW:
+                crash_file.unlink(missing_ok=True)  # the choice made here counts from now on
             os.replace(stage, path)
         except (ValueError, OSError) as exc:
             return display.redirect(error=str(exc))
@@ -242,6 +402,8 @@ def install(control, token):
         if renderer != previous["renderer"]:
             # The renderer is chosen as the player starts; a running game keeps its own.
             return display.redirect(message="Saved. The renderer changes the next time the game starts.")
+        if gpu != previous["gpu"]:
+            return display.redirect(message="Saved. The graphics card changes the next time the game starts.")
         if linux and (upscale != previous["upscale"] or (upscale != "off" and
                       (fsr_quality != previous["fsr_quality"] or fsr_sharpness != previous["fsr_sharpness"]))):
             return display.redirect(message="Saved. Restart the game to apply the upscaling settings.")

@@ -160,6 +160,24 @@ class Release:
     def windows_global(self, stage):
         self.desktop(stage, 'build', self.version)
 
+    def linux_window(self, stage):
+        """Build the Bunker window and its WebKit from this commit, test them, and keep that bundle.
+
+        A release must never take a window from an earlier one: 1.3.0 to 1.9.1 did, and shipped
+        without the controller fix their notes announced (issue 33).
+        """
+        tests = 'build/linux_player/bunker_window/tests'
+        out = self.run/'window'
+        out.mkdir(exist_ok=True)
+        for target in ('build', 'bare'):
+            self.call(stage, ['docker', 'build', '-q', '--platform', 'linux/amd64', '--target', target,
+                              '-t', 'bunker-window-' + target, self.checkout/tests])
+        run = ['docker', 'run', '--rm', '--platform', 'linux/amd64', '--shm-size=1g',
+               '-v', f'{self.checkout.as_posix()}:/src:ro', '-v', f'{out.as_posix()}:/out']
+        self.call(stage, [*run, 'bunker-window-build', 'sh', f'/src/{tests}/in-build.sh', '/out'])
+        self.call(stage, [*run, 'bunker-window-bare', 'sh', f'/src/{tests}/in-bare.sh', '/out', 'bunker-window-bare'])
+        self.linux(stage, 'window.sh')
+
     def jp_native(self, stage):
         self.linux(stage, 'job-jp-native.sh')
         with self.log_file(stage).open('a', encoding='utf-8') as log:
@@ -215,6 +233,7 @@ class Release:
             ('windows-global', self.windows_global, ('setup',)),
             # The container's checkout is compared with the ABI the Global build generates first.
             ('linux-init', lambda s: linux(s, 'init230.sh'), ('windows-global@Previous kit',)),
+            ('linux-window', self.linux_window, ('setup',)),
             ('linux-server-global', lambda s: linux(s, 'qa-server.sh'), ('linux-init',)),
             ('linux-assembly-global', lambda s: linux(s, 'lassembly.sh'), ('linux-init',)),
             ('jp-host', lambda s: self.python(s, self.src/'jp-host.py'), ('setup',)),
@@ -222,8 +241,8 @@ class Release:
             ('linux-server-jp', lambda s: linux(s, 'qa-server-jp.sh'), ('linux-server-global',)),
             ('linux-assembly-jp', lambda s: linux(s, 'lassembly-jp.sh'), ('linux-init',)),
             ('linux-test-global', lambda s: linux(s, 'linux130b.sh'),
-             ('windows-global', 'linux-server-global', 'linux-assembly-global')),
-            ('linux-test-jp', lambda s: linux(s, 'linux130jp.sh'), ('jp-host', 'linux-server-jp', 'linux-assembly-jp')),
+             ('windows-global', 'linux-window', 'linux-server-global', 'linux-assembly-global')),
+            ('linux-test-jp', lambda s: linux(s, 'linux130jp.sh'), ('jp-host', 'linux-window', 'linux-server-jp', 'linux-assembly-jp')),
             ('windows-test-global', lambda s: power(s, 'qa-win.ps1', '-Region', 'global'), ('windows-global',)),
             ('windows-test-jp', lambda s: power(s, 'qa-win.ps1', '-Region', 'jp'), ('jp-native',)),
             # The Japanese EXE is built once more with 16 shards and the link compared against the

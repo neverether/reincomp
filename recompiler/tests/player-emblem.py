@@ -9,7 +9,7 @@ import unittest
 from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "web"))
-from check_player import check_emblem, check_kit, check_windowed
+from check_player import check_emblem, check_home, check_kit, check_windowed
 
 PNG = b"\x89PNG\r\n\x1a\n" + bytes(range(200)) * 3
 
@@ -92,6 +92,45 @@ class LauncherTest(unittest.TestCase):
                 check_kit(kit)
             (kit / "launcher.exe").write_bytes(program(2))
             check_kit(kit)
+
+
+class HomeFolderTest(unittest.TestCase):
+    def test_paths_of_the_building_computer_are_rejected(self):
+        home = Path("C:/Users/someone") if sys.platform == "win32" else Path("/home/someone")
+        path = str(home / ".cargo/registry/crate/src/lib.rs")
+        for text in (path, path.upper(), path.replace("\\", "\\\\"), path.replace("\\", "/")):
+            for code in ("utf-8", "utf-16-le"):
+                files = {"game/GameAssembly.dll": b"code" + text.encode(code) + b"more", "pods/VERSION": b"1.0.0"}
+                with self.assertRaisesRegex(ValueError, r"home folder of this computer: game/GameAssembly\.dll$"):
+                    check_home(files, files.get, home)
+        files = {"game/GameAssembly.dll": b"cargo\\registry\\crate\\src\\lib.rs", "a.txt": b"C:\\Users\\<user>\\AppData"}
+        check_home(files, files.get, home)
+        check_home({"a.py": b""}, {"a.py": b"/root/x"}.get, Path("/root"))
+
+    def test_the_whole_kit_is_searched(self):
+        home = Path.home()
+        if len(home.parts) < 3:
+            self.skipTest("this home folder names nobody")
+        named = str(home / "x.cpp").encode()
+        dll = b"code" * 100 + bytes(len(PNG))
+        with tempfile.TemporaryDirectory() as tmp:
+            kit = Path(tmp)
+            (kit / "player.part01").write_bytes(player(dll + named, 400))
+            (kit / "player.json").write_text(json.dumps({"parts": [["player.part01", ""]]}))
+            packed = kit / "kit.zip"
+            with ZipFile(packed, "w") as z:
+                for name in ("player.part01", "player.json"):
+                    z.write(kit / name, name)
+            for source in (packed, kit):
+                with self.assertRaisesRegex(ValueError, "home folder"):
+                    check_kit(source)
+            packed.unlink()
+            (kit / "player.part01").write_bytes(player(dll, 400))
+            check_kit(kit)
+            (kit / "link").mkdir()
+            (kit / "link/host.o").write_bytes(named)
+            with self.assertRaisesRegex(ValueError, "link/host.o"):
+                check_kit(kit)
 
 
 if __name__ == "__main__":

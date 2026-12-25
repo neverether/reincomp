@@ -3,8 +3,7 @@ export TOP=/build/@RUN@ R=/r/@RUN@ h=/r/@RUN@/log D=/build/@RUN@/desk B=/build/@
 export PATH=/build/env/bin:/build/go/bin:/build/node-v22.14.0-linux-x64/bin:$HOME/.cargo/bin:/usr/lib/llvm-18/bin:$PATH
 export GOTOOLCHAIN=local GOMAXPROCS=4 GOWORK=off PYTHONDONTWRITEBYTECODE=1
 cd "$D"
-mkdir -p /build/@RUN@/qa-tools /build/window
-test -x /build/window/bunker-window
+mkdir -p /build/@RUN@/qa-tools
 test -s /build/LICENSE.remill.txt
 patch="$B/android/app/src/main/python/patcher"
 for reg in global;do
@@ -39,10 +38,12 @@ for reg in global; do
  dir="$TOP/profiles/$reg"
  offset=33100; if [[ "$reg" == jp ]];then offset=33600;fi
  # -self-test reports and keeps serving until it is stopped: the report decides, and ends the wait.
+ # Drawing the first banners takes minutes on a busy machine, and an interrupt before that is lost.
  "$TOP/qa-tools/bunker-server" -port-offset "$offset" -data "$dir/save" -assets "$dir/assets" -self-test < /dev/null >"$h/server-$reg-self.log" 2>&1 &
  server=$!
- for i in {1..150};do grep -q '^{"checks":' "$h/server-$reg-self.log" && break;kill -0 "$server" 2>/dev/null || break;sleep 1;done
- kill -INT "$server" 2>/dev/null || :;wait "$server" || :
+ for i in {1..600};do grep -q '^{"checks":' "$h/server-$reg-self.log" && break;kill -0 "$server" 2>/dev/null || break;sleep 1;done
+ signal=INT;grep -q '^{"checks":' "$h/server-$reg-self.log" || signal=KILL
+ kill -$signal "$server" 2>/dev/null || :;wait "$server" || :
  grep -q '^{"checks":.*"ok":true}$' "$h/server-$reg-self.log" || { tail -5 "$h/server-$reg-self.log"|cut -c1-144;exit 1; }
  tail -2 "$h/server-$reg-self.log"|cut -c1-120
 done

@@ -266,10 +266,13 @@ static void prepareFreeCamera(){
 static bool desktopHeaderReady=false;
 static std::atomic<P> campaignBadgeUpdate{},headerStart{},headerUpdate{},flyingMomUpdate{},battleHudUpdate{};
 static bool battleHudUpdated=false; // Both Unity updates run on the main thread.
-static size_t campaignBadgeLabelOffset;
+static size_t campaignBadgeLabelOffset,specialBadgeLabelOffset;
+static std::atomic<P> specialBadgeUpdate{};
+#include "animated-ui.h"
 static void prepareBunkerMenuCallbacks(){
     if(campaignBadgeUpdate.load(std::memory_order_relaxed) && headerStart.load(std::memory_order_relaxed))return;
     subquest_list::prepare();
+    animated_ui::prepare();
     prepareFreeCamera();
     size_t count=0;
     auto assemblies=static_cast<P *>(il2cpp_domain_get_assemblies(il2cpp_domain_get(),&count));
@@ -297,6 +300,14 @@ static void prepareBunkerMenuCallbacks(){
         if(field && method){
             campaignBadgeLabelOffset=il2cpp_field_get_offset(field);
             campaignBadgeUpdate.store(method,std::memory_order_release);
+        }
+        if(P special=il2cpp_class_from_name(image,"Dark.View.UserInterface.Outgame","CampaignSpecialBadge")){
+            P label=il2cpp_class_get_field_from_name(special,"_remainingTimeLabel");
+            P update=il2cpp_class_get_method_from_name(special,"Update",0);
+            if(label && update){
+                specialBadgeLabelOffset=il2cpp_field_get_offset(label);
+                specialBadgeUpdate.store(update,std::memory_order_release);
+            }
         }
         return;
     }
@@ -326,12 +337,14 @@ static void applyBunkerSeasons(){
     if(arena)arena_season_dates();
 }
 static bool skipUnchangedCampaignBadge(P method,P object){
-    if(!object || method!=campaignBadgeUpdate.load(std::memory_order_acquire) || !method)return false;
+    if(!object || !method)return false;
+    const bool special=method==specialBadgeUpdate.load(std::memory_order_acquire);
+    if(!special && method!=campaignBadgeUpdate.load(std::memory_order_acquire))return false;
     // Unity invokes this MonoBehaviour's Update on the main thread. Use
     // Bunker's badge and label identity check before formatting its timer.
     static BadgePace pace{};
     P label=nullptr;
-    std::memcpy(&label,static_cast<const char *>(object)+campaignBadgeLabelOffset,sizeof(label));
+    std::memcpy(&label,static_cast<const char *>(object)+(special?specialBadgeLabelOffset:campaignBadgeLabelOffset),sizeof(label));
     return !badge_pace_due(&pace,object,label,GetTickCount64()/1000);
 }
 static void pollBunkerTitle(){
@@ -342,11 +355,14 @@ static void pollBunkerTitle(){
     const auto now=GetTickCount64();
     if(ready && now>=next){next=now+1000;title_now_tick();}
 }
-// Mama's notice dots (Bunker's notice_dots.c): the phones tick it from the header's Update.
+// Mama's notice dots (Bunker's notice_dots.c): the phones tick it from the header's Update, up to 60 times a
+// second. It counts those ticks to search the whole scene once a second, so a faster game must not tick it more.
 static void pollNoticeDots(){
 #ifdef REINCOMP_NOTICE_DOTS
     static const bool ready=notice_dots_init(bunkerApi,bunkerLog)==0;
-    if(ready)notice_dots_tick();
+    static ULONGLONG next=0;
+    const auto now=GetTickCount64();
+    if(ready && now>=next){next=now+15;notice_dots_tick();}
 #endif
 }
 // Display > Frame rate overlay (Bunker's frame_stats.c): the phones feed it from EventSystem.Update.
@@ -455,8 +471,8 @@ static int desktopIdleTarget(int fps,int &interval,bool shortcut){
     // desktop battle HUD also tracks the live BattleContext across waves.
     const bool inBattle=std::exchange(battleHudUpdated,false) || game || battle_mods_context();
     static RenderPace pace{};
-    // Keep the game's own power-saving interval and repair its old 30 Hz
-    // preset. Never publish the desktop idle divisor to OnDemandRendering:
+    // Repair the game's old 30 Hz preset (NativeRenderInterval leaves it to
+    // this). Never publish the desktop idle divisor to OnDemandRendering:
     // Unity decides whether to run cameras before it queries the interval
     // again for later rendering stages.
     const int gameInterval=render_pace_decide(&pace,fps,interval,delta(),shortcut || touch(),inBattle,0,0,0);

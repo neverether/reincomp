@@ -117,12 +117,14 @@ On Linux, use the full gameplay-tested stage and a relocatable
 python-build-standalone CPython 3.12.14 install. Use its Python to build the
 converter and Pod Programs wheels. `web_runtime.py` needs Python 3.10 or newer
 with pip, Go 1.25, and a Bunker checkout prepared with its `scripts/prepare.py`.
-The packager compiles the launcher, Archive helper and desktop-patched Bunker
-server. `--game-plan` is the browser kit's `game-plan.json`, whose
+The packager compiles the launcher, Archive helper, desktop-patched Bunker
+server and shader builder. The shader builder needs a C++17 compiler and the
+OpenGL and X11 headers (`libgl-dev libx11-dev` on Ubuntu).
+`--game-plan` is the browser kit's `game-plan.json`, whose
 metadata patch an update applies. `--window` is the folder
 `build/linux_player/bundle_webkit.py` makes (`bunker-window` and `webkit/`).
-Rebuild that folder when updating from 1.1.0. Its old `webkit/lib/libGLESv2.so.2`
-can conflict with the desktop's `libGLdispatch.so.0`.
+Build that folder from the same checkout every time. `webkit/SOURCE` records the
+code it was built from, and the packager stops when that is not this checkout's.
 `bunker_runtime.py` adds the same Bunker parts to an
 unpacked runtime, for testing a change to them.
 

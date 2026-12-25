@@ -31,8 +31,9 @@ struct Frame {
     bool reset;
 };
 
-// The player's choice. FSR 4 and DLSS fall back to FSR 3.1 when the GPU,
-// its driver or the shipped runtime cannot provide them.
+// The player's choice. FSR 4 falls back to FSR 3.1 when the GPU, its driver or
+// the shipped runtime cannot provide it, and so does DLSS on an NVIDIA GPU. On
+// other GPUs DLSS leaves the game without an upscaler (Interop::selectDevice).
 enum class Choice { Fsr3, Fsr4, Dlss };
 Choice requestedChoice();
 

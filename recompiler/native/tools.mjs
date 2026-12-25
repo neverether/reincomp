@@ -68,6 +68,7 @@ export class NativeTools {
     for (const name of ["lift", "poll", "coff"])
       if (!fs.existsSync(this.program(name))) throw new Error("Missing native tool " + this.program(name));
     this.hasLinker = fs.existsSync(this.program("ld"));
+    this.hasTuner = fs.existsSync(this.program("tune"));
   }
 
   program(name) { return path.join(this.dir, name + exe); }
@@ -92,19 +93,32 @@ export class NativeTools {
     }
   }
 
-  // One shard, as WindowsToolchain.shard, reading the image, the semantics
-  // and the trace boundaries in place. Returns the object file's path.
-  async shard({image, address, entries, heads, semanticsDir, pollFlags, optimization = "-O1", work, orderSlots = false}) {
-    const lifted = path.join(work, "lifted.bc"), instrumented = path.join(work, "instrumented.ll");
-    const object = path.join(work, "shard.o"), targets = path.join(work, "targets.txt");
+  // The first two steps of a shard, reading the image, the semantics and the
+  // trace boundaries in place.
+  async lift({image, address, entries, heads, semanticsDir, work}, lifted) {
     await execute(this.program("lift"), ["--arch", "aarch64", "--os", "linux", "--semantics_dir", semanticsDir,
       "--bytes_file", image, "--address", String(address), "--entry_addresses_file", entries,
       "--trace_heads_file", heads, "--guest_call_transfer=true", "--bc_out", lifted], work);
+  }
+
+  async poll({pollFlags, work, orderSlots = false}, lifted, instrumented) {
     await execute(this.program("poll"), [...pollFlags, lifted, instrumented], work);
     if (orderSlots) {
       const ir = await fs.promises.readFile(instrumented, "utf8");
       await fs.promises.writeFile(instrumented, orderUnitySlots(ir));
     }
+  }
+
+  // tune.cpp, with its own arguments. Returns what it printed.
+  tune(args, work) { return execute(this.program("tune"), args, work); }
+
+  // One shard, as WindowsToolchain.shard. Returns the object file's path.
+  async shard({optimization = "-O1", ...shard}) {
+    const {work} = shard;
+    const lifted = path.join(work, "lifted.bc"), instrumented = path.join(work, "instrumented.ll");
+    const object = path.join(work, "shard.o"), targets = path.join(work, "targets.txt");
+    await this.lift(shard, lifted);
+    await this.poll(shard, lifted, instrumented);
     const compile = level => execute(this.program("coff"), [level, instrumented, object, targets], work);
     try {
       await compile(optimization);
