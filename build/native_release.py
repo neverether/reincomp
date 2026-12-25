@@ -14,6 +14,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 NATIVE = ROOT/'build/native_player'
+PAGES = 'lunar_base/web'  # the Pod Programs pages in Bunker's Python app
 MASTER = '20240404193219.bin.e'
 MASTER_HASH = '60555788242de9a0580b0d86f6d109d67bd9cabd16d7bcda9b9a99745f270778'
 UNITY_FILES = (
@@ -181,12 +182,12 @@ def prepare_archive_3d(app):
 
 def prepare_desktop_app(app):
     require_shared(app, 'input_bindings.py', 'bunker_http/static.py', 'external_mods/bundles.py',
-                   'external_mods/game.py', 'external_mods/tables.py')
+                   'external_mods/game.py', 'external_mods/tables.py', 'archive/static/programme.js',
+                   f'{PAGES}/static/js/run-timeline.js', f'{PAGES}/static/css/run-timeline.css')
     prepare_desktop_cursor(app)
     prepare_archive_3d(app)
     prepare_story_challenges(app)
     prepare_content(app)
-    prepare_timeline(app)
 
 
 def controller_patch(folder, patch):
@@ -208,67 +209,10 @@ def prepare_native_movement(app, *catalogues):
             catalogue.write_text(updated, encoding='utf-8', newline='\n')
 
 
-def page_transition(static):
-    """The next page comes in over the previous one, and a first page arrives by itself, until the
-    pinned Bunker has it."""
-    style, script = static/'css/visual.css', static/'js/appearance.js'
-    css, js = style.read_text(encoding='utf-8'), script.read_text(encoding='utf-8')
-    if 'v-arrive' in css:
-        return
-    old = ('/* Retain the previous frame until the new document is painted. An opaque\n'
-           '   swap avoids the white midpoint of a crossfade in embedded browsers. */\n'
-           '@view-transition {navigation:auto}\n'
-           '::view-transition-group(root),::view-transition-old(root),::view-transition-new(root) '
-           '{animation:none;mix-blend-mode:normal}\n')
-    at = '  window.BunkerAppearance = {apply, toggleTheme, motion, store, beforeShow};\n'
-    if css.count(old) != 1 or js.count(at) != 1:
-        raise ValueError('Bunker visual.css or appearance.js changed where pages give way to each other')
-    style.write_text(css.replace(old, (NATIVE/'page-transition.css').read_text(encoding='utf-8')),
-                     encoding='utf-8', newline='\n')
-    script.write_text(js.replace(at, (NATIVE/'page-transition.js').read_text(encoding='utf-8') + at),
-                      encoding='utf-8', newline='\n')
-
-
-def prepare_timeline(app, web_root=None):
-    require_shared(app, 'archive/static/programme.js')
-    require_shared(web_root or app, 'web/static/js/run-timeline.js', 'web/static/css/run-timeline.css')
-    static = (web_root or app)/'web/static'
-    page_transition(static)
-    # The Mods page's switches side by side on a wide window, until the pinned Bunker has it.
-    mods = static/'css/mods.css'
-    css = mods.read_text(encoding='utf-8')
-    if 'min-width:1180px' not in css:
-        mods.write_text(css.rstrip('\n') + '\n' + (NATIVE/'mods-wide.css').read_text(encoding='utf-8'),
-                        encoding='utf-8', newline='\n')
-    # A running bar on a texture pack's row while the server changes it, until the pinned Bunker has it.
-    script, style = static/'js/textures.js', static/'css/textures.css'
-    js, at = script.read_text(encoding='utf-8'), '  function confirmation(b,description,name,mode,active){\n'
-    if 'tx-working' not in js:
-        if js.count(at) != 1:
-            raise ValueError('Bunker textures.js changed where a pack is confirmed')
-        script.write_text(js.replace(at, (NATIVE/'pack-wait.js').read_text(encoding='utf-8') + at),
-                          encoding='utf-8', newline='\n')
-        style.write_text(style.read_text(encoding='utf-8').rstrip('\n') + '\n'
-                         + (NATIVE/'pack-wait.css').read_text(encoding='utf-8'), encoding='utf-8', newline='\n')
-    # Moving sideways through the chart with the wheel or a drag, until the pinned Bunker has it.
-    script, style = static/'js/run-timeline.js', static/'css/run-timeline.css'
-    source = script.read_text(encoding='utf-8')
-    if 'rt-dragging' in source:
-        return
-    at = '    const observer=new ResizeObserver(()=>{\n'
-    if source.count(at) != 1:
-        raise ValueError('Bunker run-timeline.js changed at its ResizeObserver')
-    script.write_text(source.replace(at, (NATIVE/'timeline-scroll.js').read_text(encoding='utf-8') + at),
-                      encoding='utf-8', newline='\n')
-    style.write_text(style.read_text(encoding='utf-8') + '.rt-dragging {cursor:grabbing;user-select:none}\n'
-                     '.rt-dragging * {cursor:grabbing}\n', encoding='utf-8', newline='\n')
-
-
 def prepare_desktop_cursor(app):
     """Add the PC-only settings after the shared controller editor is present."""
     prepare_native_movement(app)
-    for marker, patch in (('pods.controller.setting.gamepad', 'gamepad.patch'),
-                          ('import desktop_cursor', 'desktop-cursor.patch'),
+    for marker, patch in (('import desktop_cursor', 'desktop-cursor.patch'),
                           ('background_gamepad', 'background-gamepad.patch')):
         if marker in (app/'android_controller.py').read_text(encoding='utf-8'):
             continue
@@ -283,19 +227,20 @@ def prepare_desktop_cursor(app):
                                                '\nimport desktop_cursor\nimport input_bindings\n'),
                                   encoding='utf-8', newline='\n')
     shutil.copy2(NATIVE/'desktop_cursor.py', app)
-    shutil.copy2(NATIVE/'desktop-cursor.html', app/'web/templates')
+    shutil.copy2(NATIVE/'desktop-cursor.html', app/PAGES/'templates')
     for ext in ('js', 'css'):
-        shutil.copy2(NATIVE/f'desktop-cursor.{ext}', app/'web/static'/ext)
+        shutil.copy2(NATIVE/f'desktop-cursor.{ext}', app/PAGES/'static'/ext)
 
 
 def prepare_windows_pod_files(pods, bunker, offline=False):
     from webview2 import bootstrapper
     bootstrapper(pods, offline=offline)
     # Keep the packaged Python runtime and wheels, and take the app itself
-    # from the same prepared Bunker checkout as the Windows server.
+    # from the same prepared Bunker checkout as the Windows server. Nothing of
+    # the previous release's app stays.
     app = pods/'app'
-    shutil.copytree(bunker/'android/app/src/main/python', app, dirs_exist_ok=True,
-                    ignore=shutil.ignore_patterns('__pycache__', '*.py[co]'))
+    shutil.rmtree(app, ignore_errors=True)
+    shutil.copytree(bunker/'android/app/src/main/python', app, ignore=shutil.ignore_patterns('__pycache__', '*.py[co]'))
     prepare_desktop_app(app)
     version = pods/'VERSION'
     with version.open('rb') as stream:
@@ -324,20 +269,20 @@ def prepare_windows_pod_files(pods, bunker, offline=False):
 def add_desktop_pages(app):
     """Adapt the packaged Pod Programs pages for both desktop players."""
     run(sys.executable, NATIVE/'startup_backport.py', app)
-    templates = app/'web/templates'
+    templates = app/PAGES/'templates'
     shutil.copy2(NATIVE/'desktop-display.html', templates)
     add_mod_pages(app)
     adapt_desktop_archive(app)
 
 
 def add_mod_pages(app):
-    require_shared(app, 'web/static/external-mods.css', 'web/static/external-mods.js')
-    if '<nav class="mod-sources"' not in (app/'web/templates/base.html').read_text(encoding='utf-8'):
+    require_shared(app, f'{PAGES}/static/external-mods.css', f'{PAGES}/static/external-mods.js')
+    if '<nav class="mod-sources"' not in (app/PAGES/'templates/base.html').read_text(encoding='utf-8'):
         raise ValueError('The prepared Bunker app lacks the shared Mods navigation')
 
 
 def adapt_desktop_archive(app):
-    templates = app/'web/templates'
+    templates = app/PAGES/'templates'
     # The launcher's home page and the in-game Bunker already open the Archive.
     # Releases before 0.6.1 also put an untranslated Archive link in the Pod
     # Programs menu; a kit built from one of them still carries it.

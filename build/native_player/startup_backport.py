@@ -1,7 +1,7 @@
 """Stage the shared Startup backport and the desktop battle controls.
 
-Patch the packaged Pod Programs and controller source without changing
-the pinned Bunker checkout.
+Patch the controller source and word the packaged Pod Programs for the
+desktop without changing the pinned Bunker checkout.
 """
 import os
 from pathlib import Path
@@ -34,11 +34,10 @@ if __name__ == '__main__':
         stage_controller(Path(sys.argv[1]), Path(sys.argv[2]))
     else:
         app = Path(sys.argv[1])
-        if 'name="skipStartup"' not in (app/'web/templates/mods.html').read_text(encoding='utf-8'):
-            apply(app, '--exclude=controller_actions.c')
-        if 'name="realTimeBattles"' not in (app/'web/templates/mods.html').read_text(encoding='utf-8'):
-            apply(app, '--exclude=controller_actions.c', BATTLE_PATCH)
-        # Both the backport and the pinned mobile catalogue predate desktop mouse combat.
+        mods = (app/'lunar_base/web/templates/mods.html').read_text(encoding='utf-8')
+        if 'name="skipStartup"' not in mods or 'name="realTimeBattles"' not in mods:
+            raise ValueError('The prepared Bunker app lacks the Startup or battle controls')
+        # The pinned mobile catalogue predates desktop mouse combat.
         catalogue = app/'bunker_en.json'
         text = catalogue.read_text(encoding='utf-8')
         updated = text.replace(

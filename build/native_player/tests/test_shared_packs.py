@@ -22,7 +22,7 @@ import mod_pack
 import external_mods as mods
 from external_mods import pages
 from external_mods.manifest import MOBILE, PLATFORMS
-from mod_fixtures import field_spec, manifest, pixel
+from mod_fixtures import field_spec, manifest, pages_with, pixel
 
 BASE = "/external-mods"
 
@@ -105,8 +105,7 @@ class SharedPacks(unittest.TestCase):
         runtime = types.SimpleNamespace(LIVE_SAFE=frozenset(),
                                         write_json=lambda p, data: p.write_text(json.dumps(data)))
         config = types.SimpleNamespace(GAME_DB_PATH=self.root / "game.db", DATA_DIR=self.root)
-        self.enterContext(patch.dict(sys.modules, android_runtime=runtime,
-                                     web=types.SimpleNamespace(config=config)))
+        self.enterContext(patch.dict(sys.modules, pages_with(config), android_runtime=runtime))
         (self.root/"base.html").write_text("{% block content %}{% endblock %}")
         self.enterContext(patch.object(pages, "SHARED_TEMPLATES", self.root))
 
@@ -627,7 +626,7 @@ class SharedPacks(unittest.TestCase):
         assets = self.root/"assets"
         config = types.SimpleNamespace(ASSETS_DIR=assets, REVISIONS_DIR=assets/"revisions",
                                        find_master_data_bin=lambda: assets/"20240404193219.bin.e")
-        self.enterContext(patch.dict(sys.modules, web=types.SimpleNamespace(config=config)))
+        self.enterContext(patch.dict(sys.modules, pages_with(config)))
         self.enterContext(patch.object(mods.stages, "templates", return_value=profile))
         for platform in ("android", "ios"):
             with self.subTest(platform=platform):
@@ -675,7 +674,7 @@ class SharedPacks(unittest.TestCase):
         config = types.SimpleNamespace(GAME_DB_PATH=self.root/"game.db", DATA_DIR=self.root, ASSETS_DIR=assets,
                                        REVISIONS_DIR=assets/"revisions",
                                        find_master_data_bin=lambda: assets/"20240404193219.bin.e")
-        self.enterContext(patch.dict(sys.modules, web=types.SimpleNamespace(config=config)))
+        self.enterContext(patch.dict(sys.modules, pages_with(config)))
         lists = {}
         for platform in MOBILE:
             folder = config.REVISIONS_DIR/"0"/("ios" if platform == "ios" else "")

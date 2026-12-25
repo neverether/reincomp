@@ -52,9 +52,9 @@ namespace {
 float frameTime=0, storyWait=0, moved=0, carrierTime=0;
 int carrierEntries=0, notMoving=0;
 float argument(State &s) { float value=0; std::memcpy(&value,&s.simd.v[0],sizeof value); return value; }
-// A follower's check: not moving when it went less than the class's distance since the last frame.
+// A follower's check: not moving when it went less than the class's distance since the last frame. Both are squared.
 Memory *check(addr_t limits,addr_t distance,Memory *memory) {
-    notMoving+=moved<get<float>(bunker::windows::frame_rate::Statics(limits)+distance);
+    notMoving+=moved*moved<get<float>(bunker::windows::frame_rate::Statics(limits)+distance);
     return memory;
 }
 }
@@ -102,8 +102,8 @@ void paceHooks() {
     CHECK(get<int32_t>(idle+0x28)==8);
 
     // A follower's distance is a speed: 5 cm a frame at 30 is 1.5 m/s at every rate, on both strategies.
-    statics(GAME_PC(8732f2d8),0x500000,0x501000,0x502000); put<float>(0x502004,0.05f);
-    statics(GAME_PC(87334828),0x510000,0x511000,0x512000); put<float>(0x512018,0.05f);
+    statics(GAME_PC(8732f2d8),0x500000,0x501000,0x502000); put<float>(0x502004,0.0025f);
+    statics(GAME_PC(87334828),0x510000,0x511000,0x512000); put<float>(0x512018,0.0025f);
     for (int fps : {0,30,60,240,700}) for (float speed : {0.f,1.4f,1.6f,6.f}) {
         rate::Rate()=fps; notMoving=0;
         const float elapsed=1.f/(fps?fps:240); moved=speed*elapsed;
@@ -114,7 +114,7 @@ void paceHooks() {
         }
         // The game's own rate keeps the game's check: at 240 frames a second everything is under 5 cm.
         CHECK(notMoving==(fps?(speed<1.5f?2:0):2));
-        CHECK(get<float>(0x502004)==0.05f); CHECK(get<float>(0x512018)==0.05f);  // put back
+        CHECK(get<float>(0x502004)==0.0025f); CHECK(get<float>(0x512018)==0.0025f);  // put back
     }
     // The Carrier's record: an entry per 1/60 s holding all the time that passed.
     for (int fps : {60,240,700}) {

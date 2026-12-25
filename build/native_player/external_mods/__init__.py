@@ -306,7 +306,7 @@ def activate(tools, choices, platform=PLATFORM):
     index = stories.encode(active)
     maps = stages.prepare(tools, platform, active, current["active"])
     maps.extend(effects.files(after))
-    from web import config
+    from lunar_base.web import config
     program = next((cache / row["assets"][row["cameraProgram"]] for row in active if row.get("cameraProgram")), None)
     maps.append((config.GAME_DB_PATH.parent / "camera-v1.wasm", program.read_bytes() if program else None))
     maps.append((config.GAME_DB_PATH.parent / game.FILE, game.encode(active, cache)))

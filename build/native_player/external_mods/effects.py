@@ -269,7 +269,7 @@ def plan(active):
 def current():
     if candidate.get() is not None:
         return candidate.get()
-    from web import config
+    from lunar_base.web import config
     from . import state
     return plan(state(config.DATA_DIR)["active"])
 
@@ -296,7 +296,7 @@ def data_settings(policy):
 
 def files(after):
     """Reconcile both derived files on every Apply, even after restoring an older save."""
-    from web import config
+    from lunar_base.web import config
     folder = config.GAME_DB_PATH.parent
     server, player = after
     enabled = server["settings"] or server["grants"] or server["challenge"] > 1

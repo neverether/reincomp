@@ -1,6 +1,6 @@
 """Exercise the pinned desktop controller against Bunker's mock Unity scene."""
+import ast
 from pathlib import Path
-import runpy
 import subprocess
 import sys
 import tempfile
@@ -174,9 +174,16 @@ BODY = r'''
 '''
 
 
+def mock_scene(bunker):
+    """WORLD of Bunker's own test, read without running that file: it needs pytest."""
+    source = (bunker / "android/tools/test_controller_frame.py").read_text(encoding="utf-8")
+    return next(ast.literal_eval(node.value) for node in ast.parse(source).body
+                if isinstance(node, ast.Assign) and node.targets[0].id == "WORLD")
+
+
 def main(bunker):
     core = bunker / "android/app/src/main/cpp"
-    world = runpy.run_path(str(bunker / "android/tools/test_controller_frame.py"))["WORLD"]
+    world = mock_scene(bunker)
     instrument = world.replace("static int kinds;", CLOCK + "\nstatic int kinds;")
     instrument = instrument.replace("const char *name = m->pointer;", "++calls; const char *name = m->pointer;")
     instrument = instrument.replace('if (!strcmp(name, "FindObjectsOfType")) {',

@@ -31,11 +31,11 @@ class Viewer(unittest.TestCase):
             shutil.copytree(BUNKER / "overlays/python/web", web)
             shutil.copytree(BUNKER / "overlays/server/mobile/unityasset", assets)
             self.assertTrue(stage_mobile_archive(tree))
-            self.assertFalse((app / "web").exists())
+            self.assertFalse((app / "lunar_base/web").exists())
             self.assertIn("window.BunkerTimeline(", (app / "archive/static/programme.js").read_text("utf-8"))
             self.assertIn("window.BunkerTimeline(", (web / "static/js/content.js").read_text("utf-8"))
             self.assertTrue((assets / "humanoid.go").exists())
-            shutil.copytree(web, app / "web")
+            shutil.copytree(web, app / "lunar_base/web")
             shutil.copytree(assets, tree / "server/mobile/unityasset")
             self.assertFalse(stage_mobile_archive(tree))
 
@@ -45,7 +45,7 @@ class Viewer(unittest.TestCase):
             shutil.copytree(SOURCE, app, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
             release.prepare_desktop_app(app)
             release.prepare_desktop_app(app)
-            self.assertEqual((app / "web/static/js/content.js").read_text("utf-8").count("window.BunkerTimeline("), 1)
+            self.assertEqual((app / "lunar_base/web/static/js/content.js").read_text("utf-8").count("window.BunkerTimeline("), 1)
             env = dict(os.environ, PYTHONPATH=os.pathsep.join(map(str, (app, app / "tools"))))
             subprocess.run([sys.executable, "-B", str(BUNKER / "android/tools/test_archive_studio.py")],
                            check=True, env=env, cwd=temp)

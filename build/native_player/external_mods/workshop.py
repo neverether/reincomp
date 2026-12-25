@@ -529,7 +529,7 @@ class Tactic(Model):
 
 
 def derived(active):
-    from web import config
+    from lunar_base.web import config
     root = config.GAME_DB_PATH.parent
     tactics = []
     # Preserve RTA2 output for older packs and previously resolved profiles.
@@ -574,7 +574,7 @@ def signed_in(active):
         return []
     from contextlib import closing
     import sqlite3
-    from web import config
+    from lunar_base.web import config
     db = config.GAME_DB_PATH
     key = None
     if db.is_file():

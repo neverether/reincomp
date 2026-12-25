@@ -44,7 +44,7 @@ def operations(active):
 def selected():
     if candidate.get() is not None:
         return candidate.get()
-    from web import config
+    from lunar_base.web import config
     from . import state
     return operations(state(config.DATA_DIR)["active"])
 
@@ -195,7 +195,7 @@ def rebuild(patches, publish):
     import android_challenges as challenges
     import android_patcher
     import android_runtime
-    from web import config
+    from lunar_base.web import config
 
     folder = android_patcher.folder()
     loaded, copies = challenges._loaded_files(), challenges._copies()

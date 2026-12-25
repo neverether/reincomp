@@ -129,7 +129,7 @@ def verify(args, work):
     from game_regions import PROFILES
     from patcher.master_digest import BUILDER_SELECTIONS, table_digest
     from patcher.patch_masterdata import parse_id_list
-    from web import config
+    from lunar_base.web import config
 
     events = read(source / "internal/masterdata/summon_events.json")["events"]
     tickets = {ticket for event in events for ticket in event["tickets"]} | {6064, 6069, 6072}

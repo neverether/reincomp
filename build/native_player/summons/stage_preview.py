@@ -15,7 +15,7 @@ from zipfile import ZipFile
 
 HERE = Path(__file__).resolve().parent
 PODS = ("android_content.py", "bunker_content.py", "japanese_campaigns.json",
-        "web/static/css/content.css", "web/static/js/content.js", "web/templates/patcher.html")
+        "lunar_base/web/static/css/content.css", "lunar_base/web/static/js/content.js", "lunar_base/web/templates/patcher.html")
 SERVERS = {"windows": "server/bunker-server.exe", "linux": "bunker-server"}
 BUNDLE = re.compile(r"ui\)gacha\)(en|ja)\)(limited_[0-9]+|step_up_[0-9]+)\)"
                     r"(banner|mom_banner|title_logo|appeal\)(?:[0-9]{4}|step_up))")

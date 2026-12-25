@@ -17,7 +17,7 @@ import external_mods as lib
 from external_mods import effects, tables
 from external_mods.manifest import PLATFORMS
 from external_mods.pages import Selection
-from mod_fixtures import grant as grant_policy, manifest
+from mod_fixtures import grant as grant_policy, manifest, pages_with
 
 
 def follow():
@@ -42,8 +42,7 @@ class Gameplay(unittest.TestCase):
         self.tools.mkdir()
         config = types.SimpleNamespace(DATA_DIR=self.tools, GAME_DB_PATH=self.save/"game.db")
         self.runtime = types.SimpleNamespace(write_json=lambda path, data: path.write_text(json.dumps(data)))
-        self.enterContext(patch.dict(sys.modules, web=types.SimpleNamespace(config=config),
-                                     android_runtime=self.runtime))
+        self.enterContext(patch.dict(sys.modules, pages_with(config), android_runtime=self.runtime))
         self.game = self.save/effects.SERVER_FILE
         self.player = self.save/effects.PLAYER_FILE
 

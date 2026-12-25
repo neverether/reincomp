@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import external_mods as mods
 from external_mods import pages, tables
+from mod_fixtures import pages_with
 
 BASE = "/external-mods"
 
@@ -28,7 +29,7 @@ class Library(unittest.TestCase):
         runtime = types.SimpleNamespace(LIVE_SAFE=frozenset(),
                                         write_json=lambda path, value: path.write_text(json.dumps(value)))
         config = types.SimpleNamespace(GAME_DB_PATH=self.tools.parent / "game.db", DATA_DIR=self.tools)
-        overrides = patch.dict(sys.modules, android_runtime=runtime, web=types.SimpleNamespace(config=config))
+        overrides = patch.dict(sys.modules, pages_with(config), android_runtime=runtime)
         overrides.start()
         self.addCleanup(overrides.stop)
         app = FastAPI()
@@ -247,9 +248,8 @@ class Tables(unittest.TestCase):
                                                 applied_challenges=dict, reapply=reapply)
             config = types.SimpleNamespace(find_master_data_bin=lambda:path)
             runtime = types.SimpleNamespace(fingerprint=lambda _: "hash", prepare_data=lambda:None)
-            with patch.dict(sys.modules, android_runtime=runtime, android_challenges=challenges,
-                            android_patcher=types.SimpleNamespace(folder=lambda:tools),
-                            web=types.SimpleNamespace(config=config)):
+            with patch.dict(sys.modules, pages_with(config), android_runtime=runtime, android_challenges=challenges,
+                            android_patcher=types.SimpleNamespace(folder=lambda:tools)):
                 with self.assertRaises(SystemExit):
                     tables.rebuild([], lambda:self.fail("published failed update"))
             self.assertIsNone(tables.candidate.get())

@@ -51,7 +51,7 @@ The arena samples each fighter's position on the Unity thread. Only the selected
 
 [The desktop adapter](../build/native_player/real-time-battle.h) resolves guest addresses for Global and Japanese 3.7.1 through [the selected profile](../game/guest.h). It checks the saved switch and encounter type before taking over the order queue. The [Unity HUD](../host/real_time_view.h) follows the actors and uses the wave counter’s font. The [arena adapter](../host/real_time_arena.h) releases the original movement lane on supported fields and retains floor and wall checks. The [camera](../host/real_time_camera.h) frames both subjects unless the free camera is active.
 
-The desktop build includes Bunker's shared battle headers with desktop changes to the scheduler, controls, arena, scene, HUD and camera. When updating the pin, compare `host/real_time_*.h` with `android/app/src/main/cpp` in Bunker. The Linux suite checks the upstream versions of the files with desktop changes and compares the remaining headers directly. The packaging step stages the [Mods page and controller selection](../build/native_player/real-time-battle.patch) only when the pinned checkout lacks them. A fresh player build includes both combat modes.
+The desktop build includes Bunker's shared battle headers with desktop changes to the scheduler, controls, arena, scene, HUD and camera. When updating the pin, compare `host/real_time_*.h` with `android/app/src/main/cpp` in Bunker. The Linux suite checks the upstream versions of the files with desktop changes and compares the remaining headers directly. The Mods page and its battle choice come with the pinned Bunker. A fresh player build includes both combat modes.
 
 ## Verification
 

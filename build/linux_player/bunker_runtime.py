@@ -23,7 +23,7 @@ NATIVE = HERE.parent / "native_player"
 sys.path.insert(0, str(HERE.parent))
 import game_regions
 from bundle_webkit import source_digest
-from native_release import (add_desktop_pages, archive_sources, overview_overlay, require_shared,
+from native_release import (PAGES, add_desktop_pages, archive_sources, overview_overlay, require_shared,
                             prepare_desktop_app, server_overlay, verify_bunker)
 
 SKIP = shutil.ignore_patterns("__pycache__", "*.py[co]")
@@ -79,7 +79,7 @@ def add_bunker(runtime, bunker, work, wheels=None, go=None, window=None, game_pl
         raise ValueError("Install Go or provide --go to compile the server, launcher and Archive helper")
     source = bunker / "android/app/src/main/python"
     server = bunker / "server"
-    if not (source / "desktop_runtime.py").is_file() or not (source / "web").is_dir() or not (server / "gen/proto/gacha.pb.go").is_file():
+    if not (source / "desktop_runtime.py").is_file() or not (source / PAGES).is_dir() or not (server / "gen/proto/gacha.pb.go").is_file():
         raise ValueError(f"{bunker} is not prepared: run scripts/prepare.py in the Bunker checkout")
     verify_bunker(bunker)
     version = (bunker / "VERSION").read_text().strip()

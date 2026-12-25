@@ -13,7 +13,7 @@ sys.path.insert(0, str(ROOT / "build/native_player"))
 import external_mods as lib
 from external_mods import effects, stories, workshop
 from external_mods.manifest import PLATFORMS
-from mod_fixtures import manifest as plain
+from mod_fixtures import manifest as plain, pages_with
 
 
 def button(bind, action):
@@ -84,7 +84,7 @@ class Portable(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         config = types.SimpleNamespace(GAME_DB_PATH=self.root / "game.db", DATA_DIR=self.root)
-        self.enterContext(patch.dict(sys.modules, web=types.SimpleNamespace(config=config)))
+        self.enterContext(patch.dict(sys.modules, pages_with(config)))
 
     def test_campaign_on_all_players(self):
         expected = stories.encode([resolve()])

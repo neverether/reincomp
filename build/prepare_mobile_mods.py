@@ -5,8 +5,8 @@ import shutil
 import subprocess
 import sys
 
-from native_release import (NATIVE, add_mod_pages, controller_patch, prepare_archive_3d, prepare_content,
-                            prepare_native_movement, prepare_timeline, require_shared, verify_bunker)
+from native_release import (NATIVE, PAGES, add_mod_pages, controller_patch, prepare_archive_3d, prepare_content,
+                            prepare_native_movement, require_shared, verify_bunker)
 
 
 def stage_mobile_movement(bunker):
@@ -27,9 +27,9 @@ def stage_mobile_archive(bunker):
     app = bunker / "android/app/src/main/python"
     overlays = bunker / "overlays"
     prepare_archive_3d(app)
-    prepare_timeline(app, web_root=overlays / "python")
+    require_shared(app, "archive/static/programme.js")
     for original, generated, paths in (
-            (overlays / "python/web", app / "web", ("static/js/content.js", "templates/patcher.html",
+            (overlays / "python/web", app / PAGES, ("static/js/content.js", "templates/patcher.html",
              "templates/_panels.html", "static/css/run-timeline.css", "static/js/run-timeline.js")),
             (overlays / "server/mobile/unityasset", bunker / "server/mobile/unityasset",
              ("model.go", "animation.go", "actor_sources.go", "humanoid.go"))):

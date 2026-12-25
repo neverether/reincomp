@@ -16,7 +16,7 @@ Nothing in it comes from the game.
 """
 import argparse, shutil, subprocess, sys, zipfile
 from pathlib import Path
-from native_release import add_desktop_pages, prepare_desktop_app, verify_bunker
+from native_release import PAGES, add_desktop_pages, prepare_desktop_app, verify_bunker
 from webview2 import bootstrapper
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -34,7 +34,7 @@ def main():
     ap.add_argument('--out', type=Path, required=True)
     a = ap.parse_args()
     source = a.bunker / 'android/app/src/main/python'
-    if not (source / 'desktop_runtime.py').is_file() or not (source / 'web').is_dir():
+    if not (source / 'desktop_runtime.py').is_file() or not (source / PAGES).is_dir():
         sys.exit(f'{source} is not prepared: run scripts/prepare.py in the Bunker checkout')
     verify_bunker(a.bunker)
     version = (a.bunker / 'VERSION').read_text().strip()

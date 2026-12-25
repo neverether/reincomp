@@ -466,7 +466,7 @@ func startLauncherWithOffer(root, server, assets, master, dump string, ready, in
 			return
 		}
 		if r.Method == http.MethodGet && r.URL.Path == "/static/css/automata.css" {
-			http.ServeFile(out, r, filepath.Join(l.pods, "app", "web", "static", "css", "automata.css"))
+			http.ServeFile(out, r, filepath.Join(l.pods, "app", "lunar_base", "web", "static", "css", "automata.css"))
 			return
 		}
 		if r.Method == http.MethodGet && r.URL.Path == "/bunker/state" {

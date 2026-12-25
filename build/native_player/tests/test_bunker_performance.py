@@ -74,12 +74,12 @@ class DesktopAssets(unittest.TestCase):
                 native_release.prepare_desktop_app(app)
             self.assertTrue((app / "input_bindings.py").is_file())
             self.assertTrue((app / "desktop_cursor.py").is_file())
-            controller = (app / "web/templates/controller.html").read_text(encoding="utf-8")
+            controller = (app / "lunar_base/web/templates/controller.html").read_text(encoding="utf-8")
             self.assertEqual(controller.count('include "desktop-cursor.html"'), 1)
             self.assertEqual(controller.count('name="background_gamepad"'), 1)
             for ext in ("js", "css"):
-                self.assertTrue((app / "web/static" / ext / f"desktop-cursor.{ext}").is_file())
-            self.assertIn("binding-picker", (app / "web/static/js/controls.js").read_text(encoding="utf-8"))
+                self.assertTrue((app / "lunar_base/web/static" / ext / f"desktop-cursor.{ext}").is_file())
+            self.assertIn("binding-picker", (app / "lunar_base/web/static/js/controls.js").read_text(encoding="utf-8"))
             for _ in range(2):
                 native_release.add_mod_pages(app)
             self.assertTrue((app / "bunker_http/static.py").is_file())
@@ -87,14 +87,14 @@ class DesktopAssets(unittest.TestCase):
             for name in ("external_mods/game.py", "external_mods/bundles.py", "archive/draws.json",
                          "patcher/patch_masterdata.py", "patcher/master_digest.py", "japanese_campaigns.json"):
                 self.assertEqual((app / name).read_bytes(), (shared / name).read_bytes(), name)
-            self.assertIn("static_prefix", (app / "web/templates/base.html").read_text(encoding="utf-8"))
-            home = (app / "web/templates/index.html").read_text(encoding="utf-8")
+            self.assertIn("static_prefix", (app / "lunar_base/web/templates/base.html").read_text(encoding="utf-8"))
+            home = (app / "lunar_base/web/templates/index.html").read_text(encoding="utf-8")
             self.assertEqual(home.count('program("/mods"'), 1)
             self.assertNotIn('program("/external-mods"', home)
             self.assertIn("pods.home.mods_packs_about", home)
-            base = (app / "web/templates/base.html").read_text(encoding="utf-8")
+            base = (app / "lunar_base/web/templates/base.html").read_text(encoding="utf-8")
             self.assertIn("BunkerAppearance.liveStatus", base)
-            self.assertIn("beforeShow", (app / "web/static/js/appearance.js").read_text(encoding="utf-8"))
+            self.assertIn("beforeShow", (app / "lunar_base/web/static/js/appearance.js").read_text(encoding="utf-8"))
             for template in (base, (app / "archive/templates/base.html").read_text(encoding="utf-8")):
                 self.assertLess(template.index("background:#22231f"), template.index("js/appearance.js"))
                 self.assertIn('rel="preload" as="font"', template)
@@ -105,9 +105,9 @@ class DesktopAssets(unittest.TestCase):
             self.assertEqual(base.count('/static/external-mods.css'), 1)
             self.assertIn('/static/external-mods.css', base.partition('</head>')[0])
             self.assertNotIn('<a href="/external-mods"', base)
-            self.assertIn('data-weapon-type', (app / "web/templates/user_weapons.html").read_text(encoding="utf-8"))
-            self.assertNotIn("filter:brightness(1.5)", (app / "web/static/css/content.css").read_text(encoding="utf-8"))
-            display = (app / "web/static/js/display.js").read_text(encoding="utf-8")
+            self.assertIn('data-weapon-type', (app / "lunar_base/web/templates/user_weapons.html").read_text(encoding="utf-8"))
+            self.assertNotIn("filter:brightness(1.5)", (app / "lunar_base/web/static/css/content.css").read_text(encoding="utf-8"))
+            display = (app / "lunar_base/web/static/js/display.js").read_text(encoding="utf-8")
             self.assertIn('("fps")', display)
             self.assertNotIn("dp-timing", display)
             self.assertNotIn("dp-pulse", display)
@@ -132,7 +132,7 @@ class DesktopAssets(unittest.TestCase):
             sys.path.insert(0, str(app))
             import android_controller
             import android_platforms
-            from web import config
+            from lunar_base.web import config
 
             config.GAME_DB_PATH = Path(temp) / "game.db"
             pointer = "custom,48,0,95," + "fffaf0ff" * (96 * 96)
@@ -219,7 +219,7 @@ class ArchiveControls(BrowserChecks):
         page.set_content(f"""<html data-design="visual" data-service="archive" data-page="characters" data-view="viewer">
             <body><main><div class="af-studio af-open"><section class="af-controls"><div id="af-face">
             {controls}</div></section></div></main></body></html>""")
-        web, archive = self.app / "web/static/css", self.app / "archive/static"
+        web, archive = self.app / "lunar_base/web/static/css", self.app / "archive/static"
         for css in (web / "automata.css", archive / "archive.css", web / "visual.css",
                     archive / "exhibits.css", archive / "folio.css", archive / "reading.css",
                     archive / "catalogue.css", viewer / "static/viewer.css"):
@@ -276,10 +276,10 @@ class ModSelection(BrowserChecks):
             shutil.copytree(Path(CHECKOUT) / "android/app/src/main/python", app)
             native_release.prepare_desktop_app(app)
             native_release.add_mod_pages(app)
-            base = (app / "web/templates/base.html").read_text(encoding="utf-8")
+            base = (app / "lunar_base/web/templates/base.html").read_text(encoding="utf-8")
             start = base.index('<nav class="mod-sources"')
             nav = Template(base[start:base.index('</nav>', start) + len('</nav>')])
-            styles = '\n'.join((app / "web/static" / file).read_text(encoding="utf-8") for file in
+            styles = '\n'.join((app / "lunar_base/web/static" / file).read_text(encoding="utf-8") for file in
                                ("css/automata.css", "css/visual.css", "css/programs.css",
                                 "css/panels.css", "css/mods.css", "external-mods.css"))
         page = self.browser.new_page(viewport={"width": 854, "height": 480})

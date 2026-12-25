@@ -104,6 +104,7 @@ int main() {
     }
     {
         hdr::window = window;
+        hdr::bypass = false; // as in a game started with HDR
         hdr::active = std::make_unique<hdr::Output>();
         auto &out = *hdr::active;
         out.start(window, screen, values);

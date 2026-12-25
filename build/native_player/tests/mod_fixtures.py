@@ -1,6 +1,13 @@
 """Small synthetic inputs for importer tests. No projects, run-time media or game files."""
 import struct
+from types import SimpleNamespace
 import zlib
+
+
+def pages_with(config):
+    """sys.modules entries that make `from lunar_base.web import config` give this one."""
+    web = SimpleNamespace(config=config)
+    return {"lunar_base": SimpleNamespace(web=web), "lunar_base.web": web}
 
 
 def manifest(name="test", **features):
