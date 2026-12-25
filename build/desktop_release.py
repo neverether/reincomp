@@ -2,13 +2,29 @@
 import json
 from pathlib import Path
 import re
+import subprocess
+import urllib.request
 
 from game_regions import PROFILES
-from portable_inputs import KIT, KIT_RELEASE, PORTABLE, RELEASE, ROOT
+from portable_inputs import BUNKER, KIT, KIT_RELEASE, PORTABLE, RELEASE, ROOT
 
 VERSION = (ROOT / "launcher/VERSION").read_text().strip()
 PAGES = "https://veritr1x.github.io/bunker/"
-WEB = ("windows-worker.js", "linux-worker.js", "desktop-inputs.js", "linux-play.sh")
+# From Bunker's web folder: what a split download of the game lacks, and the web builder's own files.
+ORIGINALS = ("originals/global.bin", "originals/jp.bin")
+WEB = ("windows-worker.js", "linux-worker.js", "desktop-inputs.js", "game-apk.js", "linux-play.sh", *ORIGINALS)
+
+
+def web_file(name, bunker=None):
+    """A file of Bunker's web folder at the pinned commit."""
+    commit = BUNKER["commit"]
+    if bunker:
+        return subprocess.run(["git", "-C", str(bunker), "show", f"{commit}:web/{name}"], check=True, capture_output=True).stdout
+    owner = BUNKER["repository"].removeprefix("https://github.com/")
+    request = urllib.request.Request(f"https://raw.githubusercontent.com/{owner}/{commit}/web/{name}",
+                                     headers={"User-Agent": "reincomp-source-build"})
+    with urllib.request.urlopen(request, timeout=180) as source:
+        return source.read()
 
 
 def desktop_release(region, jp_lock=None):

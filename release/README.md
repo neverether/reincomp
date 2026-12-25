@@ -175,7 +175,7 @@ Run the commands below in the re[in]comp checkout. Paths are examples.
    verified runtime in addition to the web build's six files. For local
    RecompLauncher builds use `build/recomplauncher/package.py` with
    `--region jp --jp-lock candidate/jp.lock.json`, the JP `--kit`,
-   `--site preview/bunker` and JP `--linux-runtime`.
+   `--site preview/bunker`, `--bunker "$bunker"` and JP `--linux-runtime`.
 
 3. Reconstruct the companion site from the verified offline package and
    attach the JP release files to the local Global pack. Omit `--publish-dir`

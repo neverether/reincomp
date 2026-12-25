@@ -4,7 +4,9 @@
     python build/from_apk.py --apk GAME.apk --master 20240404193219.bin.e --assets resource_dump_android.7z --out BUILD
     python build/from_apk.py --apk GAME-JP.apk --master 20240405123139.bin.e --assets resource_dump_android.7z --out BUILD
 
-The same command accepts a ZIP resource dump. Global uses BUILD/reincomp.
+The same command accepts a ZIP resource dump. It also accepts a split download of
+the game: .apkm, .xapk, .apks, or one of its two .apk files with the other in the
+same folder. Global uses BUILD/reincomp.
 Japanese uses the portable compiler and imports resources into BUILD/reincomp-jp.
 Install the pinned Unity Windows 64-bit IL2CPP player,
 LLVM 18, MinGW-w64 and Go. Override their locations with the options below.
@@ -15,6 +17,7 @@ from tempfile import TemporaryDirectory
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import game_regions
 import native_release
+from game_apk import complete_apk
 
 ROOT = Path(__file__).resolve().parent.parent
 APK = game_regions.PROFILES['global']['apkSHA256']
@@ -171,11 +174,25 @@ def main():
     print('== Checking the APK and master data', flush=True)
     for option in ('apk','master','assets'):
         setattr(a,option,getattr(a,option).resolve(strict=True))
-    try:
-        if game_regions.check_pair(a.apk, a.master) == 'jp':
-            return japanese_install(a, ap)
-    except ValueError as error:
-        ap.error(str(error))
+    out = a.out.resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=out) as folder:
+        try:
+            a.apk = complete_apk(a.apk, Path(folder), lambda region: missing(a, region))
+            if game_regions.check_pair(a.apk, a.master) == 'jp':
+                return japanese_install(a, ap)
+        except ValueError as error:
+            ap.error(str(error))
+        build(a, ap)
+
+
+def missing(a, region):
+    """What a split download of the game lacks, from the Bunker source that the build fetches in any case."""
+    work = a.out.resolve() / ('work-jp/work-jp' if region == 'jp' else 'work')
+    return (native_release.pinned_bunker(work, a.bunker, a.no_download) / f'web/originals/{region}.bin').read_bytes()
+
+
+def build(a, ap):
     if a.jp_player or a.jp_lock or a.native or a.node or a.shards or a.check or a.llvm:
         ap.error('The Japanese portable compiler options require the original Japanese APK')
     work = a.out.resolve() / 'work'

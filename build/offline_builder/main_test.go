@@ -7,6 +7,8 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"flag"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -280,14 +282,29 @@ func TestLinuxBuildCarriesTheRuntime(t *testing.T) {
 	}
 }
 
+func TestSplitDownloadIsGivenWithTwoFlags(t *testing.T) {
+	var apks paths
+	flags := flag.NewFlagSet("", flag.ContinueOnError)
+	flags.Var(&apks, "apk", "")
+	if err := flags.Parse([]string{"--apk", "base.apk", "--apk", "arm64.apk"}); err != nil || apks.String() != "base.apk, arm64.apk" {
+		t.Error(apks, err)
+	}
+}
+
 func TestCommandLineBuildReadsTheGivenFiles(t *testing.T) {
 	b, server := served(t)
-	apk := filepath.Join(t.TempDir(), "game.apk")
-	os.WriteFile(apk, []byte("apk bytes"), 0o644)
-	b.inputs = map[string]string{"apk": apk}
-	b.auto = "windows"
-	if code, _, body := get(t, server.URL+"/secret/input/apk"); code != 200 || body != "apk bytes" {
-		t.Errorf("input/apk: %d %q", code, body)
+	b.inputs, b.auto = map[string]string{}, "windows"
+	for i, name := range []string{"base.apk", "split_config.arm64_v8a.apk"} {
+		apk := filepath.Join(t.TempDir(), name)
+		os.WriteFile(apk, []byte("bytes of "+name), 0o644)
+		key := fmt.Sprintf("apk%d", i+1)
+		b.inputs[key], b.apks = apk, append(b.apks, name)
+		if code, _, body := get(t, server.URL+"/secret/input/"+key); code != 200 || body != "bytes of "+name {
+			t.Errorf("input/%s: %d %q", key, code, body)
+		}
+	}
+	if _, _, info := get(t, server.URL+"/secret/info"); !strings.Contains(info, `"apks":["base.apk","split_config.arm64_v8a.apk"]`) {
+		t.Errorf("info: %s", info)
 	}
 	if code, _, _ := get(t, server.URL+"/secret/input/other"); code != 404 {
 		t.Error("an input that was not given was served")

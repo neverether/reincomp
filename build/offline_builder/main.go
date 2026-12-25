@@ -139,10 +139,21 @@ func safeName(name string) bool {
 	return true
 }
 
+// paths is a flag that may be given more than once.
+type paths []string
+
+func (p *paths) String() string { return strings.Join(*p, ", ") }
+
+func (p *paths) Set(value string) error {
+	*p = append(*p, value)
+	return nil
+}
+
 type builder struct {
 	root, out, token string
 	m                *manifest
-	inputs           map[string]string // "apk" and "master" for a command-line build
+	inputs           map[string]string // "apk1" and so on, and "master", for a command-line build
+	apks             []string          // the file names of apk1 and so on
 	auto             string            // the platform a command-line build makes
 	done             chan result
 	mu               sync.Mutex
@@ -187,7 +198,7 @@ func (b *builder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]any{
 			"version": b.m.Version, "bunkerVersion": b.m.BunkerVersion, "windowsRuntime": b.m.WindowsRuntime,
-			"linuxRelease": b.m.LinuxRelease, "auto": b.auto, "out": b.out,
+			"linuxRelease": b.m.LinuxRelease, "auto": b.auto, "apks": b.apks, "out": b.out,
 			"jp":      b.m.JP,
 			"windows": b.m.WindowsRuntime != "" || b.m.JP != nil && b.m.JP.WindowsRuntime != "",
 			"linux":   b.m.LinuxRelease.Asset != "" || b.m.JP != nil && b.m.JP.LinuxRelease.Asset != "",
@@ -450,7 +461,8 @@ func run() error {
 	if runtime.GOOS != "windows" {
 		platform = "linux"
 	}
-	apk := flag.String("apk", "", "the original 3.7.1 ARM64 APK, Global or Japanese when included")
+	var apks paths
+	flag.Var(&apks, "apk", "the original 3.7.1 ARM64 game, Global or Japanese when included: an .apk, .apkm, .xapk or .apks `file`; for both .apk files of a split download, give --apk twice")
 	master := flag.String("master", "", "matching original master data (Global 20240404193219.bin.e or JP 20240405123139.bin.e)")
 	flag.StringVar(&platform, "platform", platform, "what to build: windows or linux")
 	out := flag.String("out", filepath.Join(root, "output"), "the folder the build is saved in")
@@ -459,7 +471,7 @@ func run() error {
 	noOpen := flag.Bool("no-open", false, "do not open the page; print its address only")
 	showVersion := flag.Bool("version", false, "print the release this builds and stop")
 	flag.Parse()
-	if flag.NArg() != 0 || (*apk == "") != (*master == "") {
+	if flag.NArg() != 0 || (len(apks) == 0) != (*master == "") {
 		return errors.New("give both --apk and --master, or neither to choose the files in the page")
 	}
 	if platform != "windows" && platform != "linux" {
@@ -486,9 +498,13 @@ func run() error {
 		return err
 	}
 	b := &builder{root: *files, out: outDir, token: hex.EncodeToString(secret), m: m, done: make(chan result, 1)}
-	if *apk != "" {
-		b.inputs = map[string]string{}
-		for name, file := range map[string]string{"apk": *apk, "master": *master} {
+	if len(apks) > 0 {
+		b.inputs = map[string]string{"master": *master}
+		for i, file := range apks {
+			b.inputs[fmt.Sprintf("apk%d", i+1)] = file
+			b.apks = append(b.apks, filepath.Base(file))
+		}
+		for name, file := range b.inputs {
 			info, err := os.Stat(file)
 			if err != nil || info.IsDir() {
 				return fmt.Errorf("cannot read %s", file)

@@ -4,6 +4,10 @@
 
 Use the [original APK and master data for your edition](../README.md#how-to-play). The resource dump for both desktop systems is the Android archive. Keep each installation in a separate folder.
 
+Many downloads of the game come in two parts. You can use the whole `.apkm`, `.xapk` or `.apks` file.
+If you have two separate files (`base.apk` and one with `arm64_v8a` in its name), choose both at once
+in a builder. For RecompLauncher, keep them in one folder and choose either.
+
 ## Windows
 
 Save the EXE and PAK together in a writable folder, then start the EXE. Select the Android resource dump and choose **Deploy**.
@@ -70,7 +74,7 @@ opening a window when Edge, Chrome or Chromium is installed.
 ./reincomp-builder --apk game.apk --master 20240404193219.bin.e --platform windows --out output
 ```
 
-Use `--platform linux` for Linux. For [Japanese builds](japanese-desktop.md#offline-builder-and-recomplauncher),
+Use `--platform linux` for Linux. For two separate APK parts, give `--apk` twice. For [Japanese builds](japanese-desktop.md#offline-builder-and-recomplauncher),
 use `--master 20240405123139.bin.e` with the Japanese APK.
 Android and iOS use the [web builder](https://veritr1x.github.io/bunker/).
 

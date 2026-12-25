@@ -46,7 +46,7 @@ class Originals(unittest.TestCase):
             folder.mkdir()
             marker = folder / "reincomp.exe"
             marker.write_bytes(b"existing")
-            args = ["from_apk.py", "--out", tmp, "--apk", tmp, "--master", tmp, "--assets", tmp]
+            args = ["from_apk.py", "--out", tmp, "--apk", str(marker), "--master", tmp, "--assets", tmp]
             with (patch.object(sys, "argv", args), patch.object(sys, "stderr", new_callable=io.StringIO) as err,
                   patch.object(regions, "check_pair", return_value="jp"), patch.object(from_apk, "step") as step):
                 with self.assertRaises(SystemExit):
@@ -164,6 +164,15 @@ class Guest(unittest.TestCase):
 
 
 class Publishing(unittest.TestCase):
+    def test_offline_builder_carries_everything_its_page_loads(self):
+        page = (ROOT / "build/offline_builder/page/builder.js").read_text(encoding="utf-8")
+        modules = set(re.findall(r'(?:from |import\()"\./([\w-]+\.js)"', page))
+        self.assertEqual(modules, {"desktop-inputs.js", "game-apk.js"})
+        self.assertLessEqual(modules | set(kits.ORIGINALS), set(kits.WEB))
+        site = (ROOT / "release/pipeline/buildsite.sh").read_text(encoding="utf-8")
+        for name in kits.WEB:
+            self.assertIn(f"'{name.split('/')[0]}'", site)
+
     def test_jp_offline_archive_rejects_user_files_and_unpinned_parts(self):
         base = "builder/"
         jp = {"portable": {"runtimeManifestSHA256": "runtime"}, "workers": {"linux-play.sh": "worker"},

@@ -3,7 +3,8 @@
   "name": "NieR Re[in]carnation (Global)",
   "repo": "veritr1x/reincomp",
   "inputs": [
-    {"id": "game-global", "label": "Global 3.7.1 ARM64 APK", "role": "game", "formats": [{"type": "file", "extensions": ["apk"]}],
+    {"id": "game-global", "label": "Global 3.7.1 ARM64 APK", "help": "A split download works too: .apkm, .xapk or .apks.",
+     "role": "game", "formats": [{"type": "file", "extensions": ["apk", "apkm", "xapk", "apks"]}],
      "dumps": [{"name": "Global 3.7.1 (152) ARM64", "size": 263571029, "crc32": "a824873e"}]},
     {"id": "master-global", "label": "Global master data (20240404193219.bin.e)", "role": "update", "formats": [{"type": "file", "extensions": ["e"]}],
      "dumps": [{"name": "Global April 2024 master data", "size": 7801104, "crc32": "95cdf8d9"}]},

@@ -14,7 +14,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE.parent))
 from portable_inputs import NOTICES, RELEASE, digest, download
-from desktop_release import VERSION, check_region, desktop_release, local_runtime
+from desktop_release import ORIGINALS, VERSION, check_region, desktop_release, local_runtime, web_file
 from game_regions import PROFILES
 from webview2 import bootstrapper, bundle as bundle_webview2
 
@@ -168,6 +168,10 @@ def package(args):
         (setup / "recipe.json").write_text(json.dumps(recipe))
         (setup / "patch_masterdata.py").write_bytes(kit.read("patch_masterdata.py"))
         shutil.copyfile(HERE / "prepare.py", setup / "prepare.py")
+        shutil.copyfile(HERE.parent / "game_apk.py", setup / "game_apk.py")
+        (setup / "originals").mkdir()
+        for name in ORIGINALS:
+            (setup / name).write_bytes(web_file(name, args.bunker))
         profile = launcher_profile(args.platform, region)
         if args.platform == "windows":
             windows(folder, kit, args.cache, args.site, release)
@@ -206,4 +210,5 @@ if __name__ == "__main__":
     parser.add_argument("--site", type=Path, help="local verified Bunker Pages build")
     parser.add_argument("--notices", type=Path, help="local copy of the pinned notice pack")
     parser.add_argument("--linux-runtime", type=Path, help="local copy of the released native runtime")
+    parser.add_argument("--bunker", type=Path, help="Bunker checkout holding the pinned commit (default: read it from GitHub)")
     package(parser.parse_args())

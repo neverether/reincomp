@@ -6,7 +6,7 @@ Play **NieR Re[in]carnation** on **Windows or Linux** with a mouse, keyboard or 
 
 ## How to play
 
-You'll need your own **original 3.7.1 ARM64 APK**, its matching master data and the Android resource dump (`.7z` or `.zip`). The builder checks the files locally in your browser.
+You'll need your own **original 3.7.1 ARM64 APK**, its matching master data and the Android resource dump (`.7z` or `.zip`). A [split download](docs/setup.md) of the game (`.apkm`, `.xapk` or `.apks`) works too. The builder checks the files locally in your browser.
 
 | Edition | APK package ending | Master data |
 | --- | --- | --- |

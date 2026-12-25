@@ -4,9 +4,11 @@ import os
 from pathlib import Path
 import shutil
 import sys
+from tempfile import TemporaryDirectory
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE/'native_player')]
+from game_apk import complete_apk
 from generate_abi import generate
 from native_release import prepare_windows_pod_files
 import game_regions
@@ -23,7 +25,8 @@ def main():
     unity = Path(os.environ.get('ProgramFiles','C:/Program Files'))/'Unity/Hub/Editor/2019.4.29f1/Editor/Data/PlaybackEngines/WindowsStandaloneSupport/Variations/win64_nondevelopment_il2cpp'
     edge = Path(os.environ.get('ProgramFiles(x86)','C:/Program Files (x86)'))/'Microsoft/Edge/Application/msedge.exe'
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--apk',type=Path,required=True)
+    parser.add_argument('--apk',type=Path,required=True,help='the original APK or a split download: .apkm, .xapk, .apks '
+                        'or one of its two .apk files with the other in the same folder')
     parser.add_argument('--master',type=Path,required=True)
     parser.add_argument('--unity-player',type=Path,default=unity,help='Unity 2019.4.29f1 win64_nondevelopment_il2cpp directory')
     parser.add_argument('--unity-symbols',type=Path,help='UnityPlayer_Win64_il2cpp_x64.pdb if installed separately')
@@ -59,15 +62,30 @@ def main():
             if not value.exists():
                 parser.error(f'Missing {name}: {value}')
             setattr(a,name,value.resolve())
-    try:
-        region = game_regions.check_pair(a.apk, a.master)
-    except ValueError as e:
-        parser.error(str(e))
-    jp = region == 'jp'
-    print('Building', game_regions.PROFILES[region]['label'], '3.7.1', flush=True)
     out = a.out.resolve()
     out.mkdir(parents=True,exist_ok=True)
-    work = out/('work-jp' if jp else 'work')
+    with TemporaryDirectory(dir=out) as folder:
+        try:
+            a.apk = complete_apk(a.apk, Path(folder), lambda region: missing(out, region))
+            region = game_regions.check_pair(a.apk, a.master)
+        except ValueError as e:
+            parser.error(str(e))
+        build(a, parser, out, region)
+
+
+def work_folder(out, region):
+    return out/('work-jp' if region == 'jp' else 'work')
+
+
+def missing(out, region):
+    """What a split download of the game lacks."""
+    return (public_bunker(work_folder(out, region))/f'web/originals/{region}.bin').read_bytes()
+
+
+def build(a, parser, out, region):
+    jp = region == 'jp'
+    print('Building', game_regions.PROFILES[region]['label'], '3.7.1', flush=True)
+    work = work_folder(out, region)
     target = out/('Nier Reincarnation JP.exe' if jp else 'Nier Reincarnation.exe')
     if target.exists():
         parser.error('Output EXE already exists. Select a new --out directory.')

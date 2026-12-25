@@ -30,6 +30,7 @@ class EasySetup(unittest.TestCase):
                     self.assertIn(game["label"], setup["label"])
                     apk, master, resources = profile["inputs"]
                     self.assertEqual(apk["role"], "game")
+                    self.assertEqual(apk["formats"], [{"type": "file", "extensions": ["apk", "apkm", "xapk", "apks"]}])
                     self.assertIn(game["masterName"], master["label"])
                     for field, kind in ((apk, "apk"), (master, "master")):
                         self.assertIn(game["label"], field["label"])

@@ -10,7 +10,9 @@ On Windows x64, install Python 3.12+, Go 1.25.8, Node.js, Git,
 MinGW-w64 GCC 15.2 and the complete LLVM 18.1.8 Windows distribution. Use
 Unity 2019.4.29f1's x64 non-development IL2CPP player and its matching public
 symbols. The build verifies the Unity files, the 3.7.1 ARM64 APK and its
-matching original master data before compiling. The example uses Global.
+matching original master data before compiling. A split download of the game
+works too: pass the `.apkm`, `.xapk` or `.apks` file as the APK, or one of its
+two `.apk` files with the other in the same folder. The example uses Global.
 For Japanese builds, see [the JP build and test steps](docs/japanese-desktop.md#building-from-source).
 
 Both regions use the [native compiler](#without-a-browser) by default. Place
@@ -480,7 +482,8 @@ For the [JP folder build](docs/japanese-desktop.md#building-from-source), pass t
 Japanese APK and `20240405123139.bin.e` in the same command. It uses the portable
 compiler and imports the resource dump before publishing `build-output/reincomp-jp`.
 The steps below describe the original Global build.
-Use the original Global 3.7.1 build 152 ARM64 APK, the original Global master
+Use the original Global 3.7.1 build 152 ARM64 APK or a
+[split download](#build-the-portable-exe), the original Global master
 data and a 7z or ZIP resource dump. Pass `--unity-player` or `--clang` to
 override their locations. The build stages its work under `build-output/work`
 and publishes `build-output/reincomp/reincomp.exe` when it succeeds.

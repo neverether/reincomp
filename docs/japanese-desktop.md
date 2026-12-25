@@ -2,7 +2,8 @@
 
 Use a builder that includes Japanese support. The desktop builder reads the
 original APK and master data on your computer. It checks both SHA-256 hashes
-and selects the corresponding native runtime. A renamed original works. A
+and selects the corresponding native runtime. A renamed original works, and
+so does a [split download](setup.md) (`.apkm`, `.xapk` or `.apks`). A
 modified APK, a previously patched master or files from different editions
 will fail validation.
 

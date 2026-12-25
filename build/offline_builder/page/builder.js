@@ -1,6 +1,8 @@
 // The offline builder's page. It runs the web builder's own workers
 // (windows-worker.js, linux-worker.js) and hands the result to the builder
 // program, which saves it.
+import {gameApk} from "./game-apk.js";
+
 const $ = id => document.getElementById(id);
 const say = text => fetch("log", {method: "POST", body: text}).catch(() => {});
 function log(text) {
@@ -12,26 +14,35 @@ let info, building = false;
 let inputs, revision = 0;
 const checked = new WeakMap();
 
-function identify(file, kind) {
-  if (!file) return null;
+function once(file, kind, check) {
   let checks = checked.get(file);
   if (!checks) checked.set(file, checks = {});
-  return checks[kind] ??= inputs.identifyInput(file, kind);
+  return checks[kind] ??= check();
 }
 
-async function selection(target, game, master) {
-  if (!inputs) return { release: info };
+const identify = (file, kind) => file && once(file, kind, () => inputs.identifyInput(file, kind));
+
+// The complete APK from the chosen files, which may be a split download.
+const complete = files => files.length ? once(files[0], "game", async () => {
+  const {file, error} = await gameApk(files);
+  if (error) throw Error(error);
+  return file;
+}) : null;
+
+async function selection(target, files, master) {
+  const game = await complete(files);
+  if (!inputs) return { game, release: info };
   const [apk, data] = await Promise.all([identify(game, "apk"), identify(master, "master")]);
   const mismatch = inputs.pairError(apk, data);
   if (mismatch) throw Error(mismatch);
   const region = apk || data;
-  if (!region) return {};
+  if (!region) return { game };
   const profile = inputs.desktopProfiles[region];
   const release = region === "jp" ? info.jp : info;
   if (target === "windows" ? !release.windowsRuntime : !release.linuxRelease?.asset) {
     throw Error("This builder does not include the " + profile.label + " " + target + " runtime.");
   }
-  return { profile, release, region };
+  return { game, profile, release, region };
 }
 
 async function update() {
@@ -41,16 +52,17 @@ async function update() {
   }
   $("build").disabled = true;
   if (building) return;
-  const game = $("game").files[0], master = $("master").files[0];
+  const files = [...$("game").files], master = $("master").files[0];
   const status = $("file-status");
   if (inputs) {
     const profiles = inputs.desktopProfiles;
     $("expected").textContent = (info.windowsRuntime ? profiles.global.masterName + " or " : "") + profiles.jp.masterName;
-    status.textContent = game || master ? "Checking the selected files…" : "";
   }
+  status.textContent = files.length || master ? "Checking the selected files…" : "";
   try {
-    const {profile} = await selection(platform(), game, master);
+    const {game, profile} = await selection(platform(), files, master);
     if (id !== revision) return;
+    status.textContent = "";
     if (profile) {
       $("expected").textContent = profile.masterName;
       status.textContent = profile.label + " " + (game && master ? "APK and master data verified." :
@@ -62,13 +74,13 @@ async function update() {
   }
 }
 
-async function build(target, game, master) {
+async function build(target, files, master) {
   building = true;
   update();
   $("log").textContent = "";
   try {
     // CLI requests also pass through the same pairing checks before routing.
-    const {region, release} = await selection(target, game, master);
+    const {game, region, release} = await selection(target, files, master);
     const jp = region === "jp";
     if (target === "windows" ? !release.windowsRuntime : !release.linuxRelease?.asset)
       throw Error("This builder does not include the matching " + target + " runtime.");
@@ -121,9 +133,12 @@ try {
   if (first) first.checked = true;
   $("game").addEventListener("change", update);
   $("master").addEventListener("change", update);
-  $("build").addEventListener("click", () => build(platform(), $("game").files[0], $("master").files[0]));
+  $("build").addEventListener("click", () => build(platform(), [...$("game").files], $("master").files[0]));
   update();
-  if (info.auto) await build(info.auto, await input("apk"), await input("master"));
+  if (info.auto) {
+    const apks = await Promise.all(info.apks.map(async (name, i) => new File([await input("apk" + (i + 1))], name)));
+    await build(info.auto, apks, await input("master"));
+  }
 } catch (error) {
   $("log").textContent = "The builder program is not answering. Start it again.\n" + error;
   fetch("failed", {method: "POST", body: String(error.stack || error)}).catch(() => {});

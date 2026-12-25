@@ -20,15 +20,14 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import urllib.request
 from zipfile import ZIP_STORED, ZipFile, ZipInfo
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE.parent / "recomplauncher"))
-from portable_inputs import BUNKER, NOTICES, PORTABLE, RELEASE, digest
-from desktop_release import VERSION, WEB, check_region, desktop_release, local_runtime
+from portable_inputs import NOTICES, PORTABLE, RELEASE, digest
+from desktop_release import VERSION, WEB, check_region, desktop_release, local_runtime, web_file
 from package import public_file
 README = """reincomp {version} offline builder (Bunker {bunker})
 
@@ -37,10 +36,12 @@ this computer, without the web builder's site and without a network.
 
 Choose one original 3.7.1 ARM64 APK and its matching master data.
 {inputs}
+A split download of the game works too: an .apkm, .xapk or .apks file, or
+both of its .apk files at once.
 You also need a web browser. No compiler or other tool is needed.
 
 Windows: open reincomp-builder.exe.     Linux: run ./reincomp-builder
-A page opens in your browser. Choose Windows or Linux, choose the two files
+A page opens in your browser. Choose Windows or Linux, choose your files
 and click Build. The result is saved in the "output" folder beside the
 builder. Keep the Windows EXE and matching .pak together.
 The Linux tar already holds the runtime, so Play.sh downloads nothing.
@@ -50,6 +51,8 @@ Without a window (needs Edge, Chrome or Chromium):
   reincomp-builder --apk game.apk --master {master}
                    [--platform windows|linux] [--out FOLDER]
 
+For both .apk files of a split download, give --apk twice.
+
 The builder checks every file in this folder against the release it was made
 for before it starts, listens on this computer only (127.0.0.1) and makes no
 network request. Keep the folder together: the program needs builder.json,
@@ -57,18 +60,6 @@ site and linux beside it. The Android and iOS builds are not part of it.
 
 The notices of the software used are in site/bundles/notices.zip.
 """
-
-
-def web_file(name, bunker):
-    """A file of Bunker's web folder at the pinned commit."""
-    commit = BUNKER["commit"]
-    if bunker:
-        return subprocess.run(["git", "-C", str(bunker), "show", f"{commit}:web/{name}"], check=True, capture_output=True).stdout
-    owner = BUNKER["repository"].removeprefix("https://github.com/")
-    request = urllib.request.Request(f"https://raw.githubusercontent.com/{owner}/{commit}/web/{name}",
-                                     headers={"User-Agent": "reincomp-source-build"})
-    with urllib.request.urlopen(request, timeout=180) as source:
-        return source.read()
 
 
 def stage_region(args, folder, region):
@@ -129,6 +120,7 @@ def stage(args, folder):
     shutil.copyfile(notices, bundles / "notices.zip")
     (bundles / "notices.json").write_text(json.dumps({"parts": ["notices.zip"], "size": notices.stat().st_size}))
     for name in WEB:
+        (site / name).parent.mkdir(exist_ok=True)
         if args.jp_lock and "jp" in builder:
             # A candidate can test the new workers before Bunker is tagged.
             src = args.site / name

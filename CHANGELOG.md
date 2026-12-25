@@ -24,6 +24,7 @@ above the dated sections it holds.
 - Larger shadow maps no longer make lit surfaces flicker.
 - Mama and the Carrier keep up with you at high frame rates, where they fell behind or were put back beside you.
 - The frame rate overlay says HDR while the HDR picture is showing.
+- You can use a split download of the game (`.apkm`, `.xapk`, `.apks` or both APK parts) in the web builder, the offline builder, RecompLauncher and command-line builds, for Global and Japanese.
 - `"Nier Reincarnation.exe" -update` and `./Play.sh --update` install the newest release from a terminal, without the launcher window ([#52](https://github.com/veritr1x/reincomp/pull/52)).
 - The server for other devices can start with the computer: add `-autostart` to `-server` on Windows, or `--autostart` to `--server` on Linux ([#51](https://github.com/veritr1x/reincomp/pull/51)).
 - Ctrl+C or a shutdown closes the server for other devices and Pod Programs cleanly.

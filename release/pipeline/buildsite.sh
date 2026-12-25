@@ -21,8 +21,9 @@ jp=out.parent/'reincomp'
 version=(b/'VERSION').read_text().strip()
 assert version=='@BUNKER@'
 for d in (out,jp): (d/'bundles').mkdir(parents=True)
-for name in ('index.html','app_identity.js','app.js','worker.js','windows-worker.js','desktop-inputs.js','linux-worker.js','linux-play.sh'):
+for name in ('index.html','app_identity.js','app.js','worker.js','windows-worker.js','desktop-inputs.js','game-apk.js','linux-worker.js','linux-play.sh'):
  shutil.copy2(b/'web'/name,out/name)
+shutil.copytree(b/'web'/'originals',out/'originals',ignore=shutil.ignore_patterns('*.py','__pycache__'))
 for name in PYTHON:
  target=out/'py'/name
  target.parent.mkdir(parents=True,exist_ok=True)

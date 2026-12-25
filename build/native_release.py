@@ -69,7 +69,7 @@ def pinned_bunker(work, given=None, offline=False):
     if (cached/'.git').exists():
         return verify_bunker(cached, pin)
     if offline:
-        raise ValueError('Supply the matching prepared Bunker checkout with --bunker')
+        raise ValueError('Supply the matching prepared Bunker checkout with --bunker or BUNKER_CHECKOUT')
     work.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=work) as tmp:
         checkout = Path(tmp)/'source'

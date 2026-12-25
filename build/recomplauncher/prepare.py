@@ -10,6 +10,9 @@ import tempfile
 from zipfile import ZipFile
 
 SETUP = Path(__file__).resolve().parent
+sys.path.append(str(SETUP))  # The launcher starts this isolated from its folder (-I).
+from game_apk import complete_apk
+
 INSTALL = SETUP.parent
 DATA = Path(os.environ.get("RECOMPLAUNCHER_DATA", INSTALL / "recompdata")).resolve()
 # Lunar Tear's internal filename remains fixed for both editions.
@@ -179,6 +182,11 @@ if __name__ == "__main__":
             linux_play(sys.argv[2:])
         if len(sys.argv) != 4:
             sys.exit("Expected the original APK, master data and resource archive.")
-        prepare(*(Path(arg).resolve() for arg in sys.argv[1:]))
+        game, master_data, resources = (Path(arg).resolve() for arg in sys.argv[1:])
+        print("progress 0.01 Checking the APK and master data", flush=True)
+        DATA.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=DATA) as folder:
+            apk = complete_apk(game, Path(folder), lambda region: (SETUP / f"originals/{region}.bin").read_bytes())
+            prepare(apk, master_data, resources)
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as error:
         sys.exit(str(error))
