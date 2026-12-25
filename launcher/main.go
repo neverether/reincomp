@@ -795,11 +795,7 @@ func serveAndPlay(root, data, assets, game, server, view, native, apk, fps, rend
 				cmd.Env = append(cmd.Env, "REINCOMP_MUTE_AUDIO=1")
 			}
 			if setup != nil {
-				if display.windowMode == "borderless" {
-					setup.send("borderless")
-				} else {
-					setup.send("windowed")
-				}
+				setup.send(windowLine(data, display))
 				cmd.Args = append(cmd.Args, "-parentHWND", setup.handle, "delayed")
 				cmd.Env = append(cmd.Env, "REINCOMP_WINDOW_PARENT="+setup.handle)
 			} else if maximized {

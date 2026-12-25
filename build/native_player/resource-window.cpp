@@ -6,6 +6,7 @@
 #include <shellapi.h>
 #include <shobjidl.h>
 #include <algorithm>
+#include <cstdio>
 #include <filesystem>
 #include <iostream>
 #include <string>
@@ -26,6 +27,7 @@ HWND child{};
 DWORD playerPid{};
 using window_size::Mode;
 window_size::Fullscreen fullscreen;
+window_size::FirstGame first;
 HWND setupHint{}, archiveButton{}, folderButton{}, deployButton{}, setupStatus{};
 HWND helpButton{}, retryButton{}, logsButton{};
 HWND portLabel{}, portEdit{}, portPreview{}, portSave{}, portDefault{};
@@ -111,8 +113,10 @@ void fit(HWND window) {
 }
 
 bool setMode(HWND window,Mode mode,LPARAM size=0) {
-    if (mode!=Mode::Windowed && fullscreen.mode==Mode::Windowed) window_size::save(window,install/"data");
-    return fullscreen.set(window,mode,size);
+    if (mode!=Mode::Windowed && fullscreen.mode==Mode::Windowed) first.save(window,install/"data");
+    if (!fullscreen.set(window,mode,size)) return false;
+    if (mode==Mode::Windowed) first.use(window);
+    return true;
 }
 
 void attach(HWND window) {
@@ -143,7 +147,7 @@ void attach(HWND window) {
 
 LRESULT CALLBACK events(HWND w,UINT message,WPARAM wp,LPARAM lp) {
     if (fullscreen.mode==Mode::Windowed && (message==WM_EXITSIZEMOVE || message==WM_CLOSE || message==finish))
-        window_size::save(w,install/"data");
+        first.save(w,install/"data");
     if (dashboard && dashboard->Message(w,message,wp,lp)) return 0;
     switch (message) {
     case WM_WINDOWPOSCHANGING: {
@@ -253,11 +257,14 @@ LRESULT CALLBACK events(HWND w,UINT message,WPARAM wp,LPARAM lp) {
     case WM_DPICHANGED: {
         if (fullscreen.mode==Mode::Windowed) {
             const auto *target=reinterpret_cast<const RECT *>(lp);
+            const bool untouched=first.untouched(w);
             SetWindowPos(w,nullptr,target->left,target->top,target->right-target->left,target->bottom-target->top,SWP_NOZORDER|SWP_NOACTIVATE);
+            if (untouched) first.open(w);
         }
         return 0;
     }
     case WM_SIZE: fit(w); return 0;
+    case window_size::firstGame: first.game={HIWORD(lp),LOWORD(lp)}; return 0;
     case window_size::applyDisplay: {
         const auto mode=Mode(wp&~WPARAM(2));
         if (mode!=Mode::Windowed && mode!=Mode::Borderless && mode!=Mode::Exclusive) return 0;
@@ -310,6 +317,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int) {
     auto w=CreateWindowExW(0,wc.lpszClassName,L"Nier Reincarnation",style,
         work.left+(work.right-work.left-width)/2,work.top+(work.bottom-work.top-height)/2,width,height,nullptr,nullptr,instance,nullptr);
     if (!w) return 1;
+    if (!saved.width) first.open(w);
     // WebView2 discovery and the first ShowWindow can block in a cold Wine prefix.
     std::cout << "window\t" << reinterpret_cast<uintptr_t>(w) << std::endl;
     page=std::make_unique<BunkerView>((root/L"pods/WebView2Loader.dll").wstring(),(root/L"data/setup-webview").wstring(),
@@ -339,7 +347,12 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int) {
                 auto path=std::make_unique<std::wstring>(line.begin()+8,line.end());
                 if (PostMessageW(w,openProgram,0,reinterpret_cast<LPARAM>(path.get()))) path.release();
             }
-            else if (line=="borderless" || line=="windowed") PostMessageW(w,window_size::applyDisplay,line=="borderless",0);
+            else if (line.rfind("borderless",0)==0 || line.rfind("windowed",0)==0) {
+                int width=0,height=0;  // the first game's size, only in a new installation
+                if (std::sscanf(line.c_str(),"%*s %d %d",&width,&height)==2 && width>0 && width<=32767 && height>0 && height<=32767)
+                    PostMessageW(w,window_size::firstGame,0,MAKELPARAM(height,width));
+                PostMessageW(w,window_size::applyDisplay,line[0]=='b',0);
+            }
             else if (line.rfind("player ",0)==0) PostMessageW(w,player,strtoul(line.c_str()+7,nullptr,10),0);
         }
         PostMessageW(w,finish,0,0);

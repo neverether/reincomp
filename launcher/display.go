@@ -181,6 +181,22 @@ func previousWindowSize(data string) (string, bool) {
 	return fmt.Sprintf("%dx%d", width, height), maximized == 1
 }
 
+// windowLine tells the launcher's window how to show the game, which runs inside it. In a
+// new installation the player has not given that window a size yet, so the chosen
+// resolution goes along (FirstGame in build/native_player/window-size.h).
+func windowLine(data string, display displaySettings) string {
+	line := "windowed"
+	if display.windowMode == "borderless" {
+		line = "borderless"
+	}
+	if size, _ := previousWindowSize(data); size == "" {
+		if width, height, err := renderDimensions(display.size); err == nil {
+			line += " " + width + " " + height
+		}
+	}
+	return line
+}
+
 // savedDisplay reads Bunker Display. With software, the game draws on the CPU
 // whatever is chosen there (startRenderer).
 func savedDisplay(data, fps, render string, software bool) (displaySettings, error) {

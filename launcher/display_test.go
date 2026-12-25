@@ -37,6 +37,32 @@ func TestPreviousWindowSize(t *testing.T) {
 	}
 }
 
+// The game runs inside the launcher's window. A new installation has no size for it yet, so the
+// chosen resolution goes along; a size the player gave it stays.
+func TestWindowLine(t *testing.T) {
+	original := displayMode
+	displayMode = func() (int, int, int) { return 3840, 2160, 60 }
+	t.Cleanup(func() { displayMode = original })
+	data := t.TempDir()
+	line := func(conf string) string { return windowLine(data, desktopDisplay(conf, "", "", displayMode)) }
+	for conf, want := range map[string]string{
+		"": "windowed 1920 1080", "resolution=1440": "windowed 2560 1440", "window_mode=exclusive": "windowed 1920 1080",
+		"window_mode=borderless\nresolution=720": "borderless 1280 720",
+	} {
+		if got := line(conf); got != want {
+			t.Errorf("new installation with %q: %q, not %q", conf, got, want)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(data, "window-size"), []byte("1438 778 0\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for conf, want := range map[string]string{"": "windowed", "resolution=1440": "windowed", "window_mode=borderless": "borderless"} {
+		if got := line(conf); got != want {
+			t.Errorf("with a saved size and %q: %q, not %q", conf, got, want)
+		}
+	}
+}
+
 func TestBunkerDisplay(t *testing.T) {
 	mode := func() (int, int, int) { return 3840, 2160, 120 }
 	for _, tc := range []struct{ conf, fps, size, wantFPS, wantSize, skip string }{

@@ -16,7 +16,7 @@ This release comes with [Bunker 2.12.0](https://github.com/veritr1x/bunker/relea
 ### Display settings
 
 - Most settings now apply as soon as you save, without a restart. For a new renderer or graphics card, **Display** offers to restart the game.
-- You can turn off **V-Sync**.
+- You can turn on **V-Sync** to prevent tearing.
 - A new installation starts in a 1080p window. The 1600 × 900 choice is gone.
 - Larger shadow maps no longer make lit surfaces flicker.
 - The frame rate overlay says HDR while HDR is on.
