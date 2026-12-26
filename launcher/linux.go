@@ -561,6 +561,9 @@ func linuxCommand(game, root, data, view, home string, window bool, display disp
 	cmd.Dir = filepath.Dir(game)
 	cmd.Env = append(os.Environ(), "REINCOMP_INSTALL_ROOT="+root, "REINCOMP_PLAYER_DATA="+data,
 		"REINCOMP_LAUNCHER_URL="+home, "REINCOMP_VIEW_STATE="+view, "REINCOMP_DISPLAY_FILE="+linuxDisplayFile(data), display.colorEnvironment())
+	if display.rgba32Textures {
+		cmd.Env = append(cmd.Env, "REINCOMP_TEXTURES=rgba32") // the player passes it to bundle_worker.py
+	}
 	// The camera hooks are selected once, when Unity registers its calls.
 	// Override any inherited choice, especially after switching to Software.
 	// On a graphics card the plugin is loaded with the upscaler off too: a

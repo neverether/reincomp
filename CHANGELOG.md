@@ -5,6 +5,11 @@ above the dated sections it holds.
 
 ## Unreleased
 
+### Graphics
+
+- 3D scenes use about half the graphics memory: converted world and model textures are stored compressed (DXT1/DXT5). The game converts them again as it loads, into a new cache next to the old one.
+- **Display → Texture compression** turns this off; a change applies the next time the game starts.
+
 ### Controls and menus
 
 - **Esc** goes back from Summons, the Menu and other pages that ignored it, and **B** does on a controller.

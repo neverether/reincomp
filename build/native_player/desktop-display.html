@@ -221,6 +221,8 @@
   <h2 class="bracket-header" data-toc>{{ t("pods.display.effects") }}</h2>
   <div class="panel">
     {{ choice("textures", "pods.display.textures", textures) }}
+    {{ choice("texture_compression", "Texture compression", texture_compressions) }}
+    <p>Texture compression roughly halves the graphics memory of 3D scenes. A change applies the next time the game starts, and scenes load more slowly the first time while their textures are converted again.</p>
     {% if linux %}<p>Idle frame rate, reflections and bloom switches are unavailable on Linux.</p>
     {% else %}{% for name in ("reflections", "bloom") %}{{ choice(name, "pods.display." + name, effects) }}{% endfor %}{% endif %}
   </div>

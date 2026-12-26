@@ -350,7 +350,7 @@ managed methods Unity invokes during scene loading.
 
 Keep the virtual environment active when starting the native player. The first
 game bundle opens a Python conversion worker. It reuses converted OpenGL bundles
-in `$XDG_CACHE_HOME/reincomp/linux-bundles-v1` (or `~/.cache/reincomp/linux-bundles-v1`).
+in `$XDG_CACHE_HOME/reincomp/linux-bundles-v2` (or `~/.cache/reincomp/linux-bundles-v2`; `linux-bundles-v1` with Display's Texture compression off).
 
 To include the offline server, pass `--server /path/to/bunker-server-1.12.23-linux-x86_64`
 to the staging command. To include its game-side gRPC client, also pass

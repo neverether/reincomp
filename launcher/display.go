@@ -32,6 +32,7 @@ type displaySettings struct {
 	frameStats                              int  // the corner of Bunker's frame rate overlay (frame_stats.h), 0 for off
 	shadersOff                              bool // the game starts without preparing its shaders (shaders.go)
 	vsync                                   bool // frames wait for the screen: no tearing, and no more than its refresh rate
+	rgba32Textures                          bool // converted textures stay uncompressed (desktop_bundles.py, texture-cache.h)
 	software                                bool // Mesa's llvmpipe on the CPU (renderer.go)
 	startCrashes                            int  // the crashes in a row before this start (renderer.go)
 }
@@ -158,7 +159,7 @@ func desktopDisplay(conf, fps, size string, mode func() (int, int, int)) display
 		hdrColor: integer("hdr_color", 100, 0, 200), hdrHue: integer("hdr_hue", 0, -180, 180),
 		hdrWarmth: integer("hdr_warmth", 0, -100, 100), hdrContrast: integer("hdr_contrast", 100, 50, 150),
 		hdrMidtones: integer("hdr_midtones", 100, 50, 150), shadersOff: settings["shaders"] == "off",
-		vsync: settings["vsync"] == "on"}
+		vsync: settings["vsync"] == "on", rgba32Textures: settings["texture_compression"] == "off"}
 }
 
 // The launcher and its save commands can also be built on a non-Windows host.
@@ -249,8 +250,8 @@ func (display displaySettings) upscaleMessage() uintptr {
 	return mode | uintptr(display.fsrQuality&7)<<2 | uintptr(display.sharpness&127)<<5 | scale<<12
 }
 
-// restartNeeded is a saved renderer or graphics card. A game process keeps the
-// graphics driver it started with, so the Display page offers to restart the
+// restartNeeded is a saved renderer, graphics card or texture compression. A game
+// process keeps the graphics driver and the converted cache it started with, so the Display page offers to restart the
 // game (the launcher's /restart).
 type restartNeeded string
 
@@ -264,6 +265,9 @@ func restartFor(asked, saved displaySettings) error {
 	}
 	if saved.gpu != asked.gpu {
 		return restartNeeded("The graphics card changes when the game restarts.")
+	}
+	if saved.rgba32Textures != asked.rgba32Textures {
+		return restartNeeded("Texture compression changes when the game restarts.")
 	}
 	return nil
 }
@@ -344,6 +348,9 @@ func desktopCommand(game, root, data string, display displaySettings, windowSize
 	}
 	if display.vsync {
 		cmd.Env = append(cmd.Env, "REINCOMP_VSYNC=1")
+	}
+	if display.rgba32Textures {
+		cmd.Env = append(cmd.Env, "REINCOMP_TEXTURES=rgba32") // texture-cache.h, desktop_bundles.py
 	}
 	if display.windowMode == "borderless" {
 		cmd.Env = append(cmd.Env, "REINCOMP_NATIVE_FULLSCREEN=1")

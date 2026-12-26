@@ -14,6 +14,9 @@ WINDOW_MODES = {"windowed": "Windowed", "borderless": "Borderless fullscreen", "
 # Off: frames go out as soon as they are drawn, above the screen's refresh rate too, and may tear.
 # On: every frame waits for the screen, so the frame rate stops at its refresh rate.
 VSYNC = {"off": "Off", "on": "On"}
+# On: the converted world and model textures are stored as DXT1/DXT5 (desktop_bundles.py). Off: as RGBA32,
+# four to eight times the graphics memory. Each has its own converted cache, filled as the game loads.
+TEXTURE_COMPRESSION = {"on": "On", "off": "Off (more graphics memory)"}
 SHADOW_MAPS = {"0": "Game default", "2048": "High (2048)", "4096": "Ultra (4096)"}
 SHADOW_LEVELS = (("shadow_strength", "Cast strength", 100, 0, 150),
                  ("shadow_detail", "Dark detail", 0, 0, 100))
@@ -275,6 +278,7 @@ def install(control, token):
         result["frame_stats"] = stored["frame_stats"] if stored.get("frame_stats") in dict(corners) else "off"
         result["shaders"] = "off" if stored.get("shaders") == "off" else "on"
         result["vsync"] = "on" if stored.get("vsync") == "on" else "off"
+        result["texture_compression"] = "off" if stored.get("texture_compression") == "off" else "on"
         # A file from before 1.11 may hold "default", the 1600 × 900 window that is no longer offered.
         if result.get("resolution") not in dict(display.RESOLUTIONS):
             result["resolution"] = display.DEFAULTS["resolution"]
@@ -301,7 +305,7 @@ def install(control, token):
             "active": "display", "settings": now, "fps": display.FPS, "upscalers": display.UPSCALE,
             "cards": [(value, name, runs_dlss(value)) for value, name in choices], "ran_on": ran[1] if ran else "",
             "runs_dlss": runs_dlss,
-            "window_modes": WINDOW_MODES.items(), "vsyncs": VSYNC.items(), "resolutions": display.RESOLUTIONS, "textures": display.TEXTURES, "idle": display.IDLE,
+            "window_modes": WINDOW_MODES.items(), "vsyncs": VSYNC.items(), "texture_compressions": TEXTURE_COMPRESSION.items(), "resolutions": display.RESOLUTIONS, "textures": display.TEXTURES, "idle": display.IDLE,
             "effects": display.EFFECT, "message": message, "error": error, "restart_waiting": restart["waiting"], "linux": linux, "renderers": offered,
             "supersampling": SUPERSAMPLE.items() if supersampling else (), "corners": corners, "shaders": prepares_shaders,
             "hdr_levels": HDR_LEVELS, "hdr_colors": HDR_COLORS,
@@ -340,7 +344,7 @@ def install(control, token):
              hdr_midtones: int | None = Form(None, ge=50, le=150),
              window_mode: str = Form(None), renderer: str = Form(None), supersample: str = Form(None),
              frame_stats: str = Form(None), gpu: str = Form(None), shaders: str = Form(None),
-             vsync: str = Form(None)):
+             vsync: str = Form(None), texture_compression: str = Form(None)):
         previous = settings()
         if gpu is None:
             gpu = previous["gpu"]
@@ -364,6 +368,10 @@ def install(control, token):
             vsync = previous["vsync"]
         if vsync not in VSYNC:
             return display.redirect(error="Choose a valid V-Sync setting.")
+        if texture_compression is None:
+            texture_compression = previous["texture_compression"]
+        if texture_compression not in TEXTURE_COMPRESSION:
+            return display.redirect(error="Choose a valid texture compression.")
         if fsr_quality is None:
             fsr_quality = previous["fsr_quality"]
         if fsr_sharpness is None:
@@ -404,6 +412,8 @@ def install(control, token):
                     target.write("shaders=off\n")
                 if vsync == "on":
                     target.write("vsync=on\n")
+                if texture_compression == "off":
+                    target.write("texture_compression=off\n")
                 target.write(f"shadow_map={shadow_map}\n")
                 for key, level in (("shadow_strength", shadow_strength), ("shadow_detail", shadow_detail)):
                     target.write(f"{key}={level if level is not None else previous[key]}\n")
@@ -441,6 +451,8 @@ def install(control, token):
             return display.redirect(message="Saved. The renderer changes the next time the game starts.")
         if gpu != previous["gpu"]:
             return display.redirect(message="Saved. The graphics card changes the next time the game starts.")
+        if texture_compression != previous["texture_compression"]:
+            return display.redirect(message="Saved. Texture compression changes the next time the game starts.")
         if note:
             return display.redirect(message="Saved. " + note)
         return display.redirect(message=bunker_text.t("pods.runtime.saved", next="").strip())

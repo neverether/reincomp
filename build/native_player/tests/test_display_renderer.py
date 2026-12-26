@@ -154,6 +154,22 @@ class RendererPage(unittest.TestCase):
         self.assertNotIn('id="shaders"', html)
         self.assertNotIn('pods.visual.display.power', html)
 
+    def test_texture_compression_can_be_switched_off(self):
+        client = self.page()
+        html = client.get("/display").text
+        self.assertIn('<option value="on" selected>On</option>', html)
+        self.assertIn('<option value="off">Off (more graphics memory)</option>', html)
+        answer = client.post("/display", data=self.form(texture_compression="off"), follow_redirects=False)
+        self.assertIn("Texture compression changes the next time the game starts.", unquote(answer.headers["location"]))
+        self.assertIn("texture_compression=off\n", self.conf.read_text())
+        self.assertIn('<option value="off" selected>Off (more graphics memory)</option>', client.get("/display").text)
+        client.post("/display", data=self.form())  # an older page, without the choice
+        self.assertIn("texture_compression=off\n", self.conf.read_text())
+        self.assertIn("error=", client.post("/display", data=self.form(texture_compression="bc7"),
+                                            follow_redirects=False).headers["location"])
+        client.post("/display", data=self.form(texture_compression="on"))
+        self.assertNotIn("texture_compression", self.conf.read_text())
+
     def test_unlimited_frame_rate(self):
         html = self.page("fps=144\n").get("/display").text
         self.assertIn('<option value="1000">Unlimited</option>', html)

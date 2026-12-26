@@ -101,12 +101,14 @@ func TestBunkerDisplay(t *testing.T) {
 	if word := desktopDisplay("", "game", "", mode).liveMessage(); word != 1<<16 {
 		t.Errorf("live message at the game's own rate %#x", word)
 	}
-	// A renderer or graphics card saved while the game runs needs the game restarted; nothing else does.
+	// A renderer, graphics card or texture compression saved while the game runs needs the game restarted; nothing else does.
 	gpu := desktopDisplay("renderer=gpu", "", "", mode)
 	for conf, want := range map[string]string{
 		"renderer=gpu": "", "renderer=gpu\nhdr=on\nupscale=dlss\nfps=30": "",
-		"renderer=software":           "The renderer changes when the game restarts.",
-		"renderer=gpu\ngpu=10de:2684": "The graphics card changes when the game restarts.",
+		"renderer=software":                     "The renderer changes when the game restarts.",
+		"renderer=gpu\ngpu=10de:2684":           "The graphics card changes when the game restarts.",
+		"renderer=gpu\ntexture_compression=off": "Texture compression changes when the game restarts.",
+		"renderer=gpu\ntexture_compression=on":  "",
 	} {
 		got := ""
 		if err := restartFor(gpu, desktopDisplay(conf, "", "", mode)); err != nil {

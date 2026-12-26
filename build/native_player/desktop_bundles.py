@@ -37,12 +37,15 @@ from desktop_shader import convert as convert_shader
 #           eighth of the GPU memory; textures without mips stay RGBA32
 #   rgba32  every texture is stored uncompressed, as before
 # Each mode keeps its own cache, so changing it never mixes the two. The
-# native loaders name the same directory (texture-cache.h).
+# native loaders name the same directory (texture-cache.h). The launcher sets
+# the variable for the player from Display's Texture compression; the Windows
+# converter serves both caches, so it needs no restart when that changes.
 TEXTURE_MODE = os.environ.get('REINCOMP_TEXTURES', 'bc').strip().lower() or 'bc'
 if TEXTURE_MODE not in ('bc', 'rgba32'):
     raise ValueError(f'REINCOMP_TEXTURES must be bc or rgba32, not {TEXTURE_MODE!r}')
 BLOCK_COMPRESS = TEXTURE_MODE == 'bc'
-CACHE_DIRECTORY = 'desktop-bundles-v3' if BLOCK_COMPRESS else 'desktop-bundles-v2'
+CACHE_DIRECTORIES = {True: 'desktop-bundles-v3', False: 'desktop-bundles-v2'}
+CACHE_DIRECTORY = CACHE_DIRECTORIES[BLOCK_COMPRESS]
 RGBA32, DXT1, DXT5 = 4, 10, 12
 WINDOWS64, LINUX64 = 19, 24
 CONVERSION_THREADS = max(1, min(4, (getattr(os, 'process_cpu_count', os.cpu_count)() or 1) - 1))
@@ -343,7 +346,7 @@ def collect_bundle_cycles(converted_bytes):
     return 0
 
 
-def serve(folder, stop):
+def serve(folder, stop, block_compress=None):
     folder.mkdir(exist_ok=True)
     # The cache can hold thousands of converted files. Watch only the small
     # queue, including requests that arrived before the converter started.
@@ -368,7 +371,7 @@ def serve(folder, stop):
                 converted_bytes += len(raw)
                 if hashlib.sha256(raw).hexdigest() != digest:
                     raise ValueError('Input stream digest differs')
-                out = convert_bundle(raw, int(crc, 16), shader_cache=shaders)
+                out = convert_bundle(raw, int(crc, 16), shader_cache=shaders, block_compress=block_compress)
                 converted_bytes += len(out)
                 temporary = destination.with_suffix('.writing')
                 retry_shared_file(temporary.write_bytes, out)
@@ -559,4 +562,7 @@ if __name__ == '__main__':
         sys.stdin.buffer.read()
         stop.set()
     threading.Thread(target=stop_on_parent_exit, daemon=True).start()
-    serve(Path(sys.argv[1]) / CACHE_DIRECTORY, stop)
+    # The player asks in the cache of the texture mode it was started with.
+    data = Path(sys.argv[1])
+    threading.Thread(target=serve, args=(data / CACHE_DIRECTORIES[False], stop, False), daemon=True).start()
+    serve(data / CACHE_DIRECTORIES[True], stop, True)
