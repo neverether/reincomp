@@ -1,5 +1,6 @@
 """Package RecompLauncher's two desktop installs from verified public release inputs."""
 import argparse
+import filecmp
 import gzip
 import hashlib
 import json
@@ -123,7 +124,37 @@ def japanese_profile(profile):
         entry["path"] = entry["path"].replace("{data}/.reincomp", "{data}/jp/.reincomp-jp")
 
 
+def combined_profile(platform):
+    """One installation with both editions: RecompLauncher shows each as a game of its own."""
+    profile, japanese = launcher_profile(platform, "global"), launcher_profile(platform, "jp")
+    # The Japanese edition is a whole installation in the jp folder of the Global one.
+    inside = lambda path: path.replace("{install}/", "{install}/jp/")
+    profile["games"] = []
+    for region, own in (("global", profile), ("jp", japanese)):
+        fields = [field for field in own["inputs"] if field["id"] != "resources"]
+        profile["games"].append({"id": region, "name": own["name"], "args": ["--edition=" + region],
+                                 "inputs": [field["id"] for field in fields],
+                                 "saves": own["saves"] if region == "global" else [inside(path) for path in own["saves"]]})
+    resources = profile["inputs"].pop()
+    profile["inputs"] += [field for field in japanese["inputs"] if field["id"] != "resources"] + [resources]
+    profile["name"] = "NieR Re[in]carnation"
+    setup = profile["prepare"]
+    setup["label"] = "Prepare the game files"
+    # Easy Setup for one game leaves out the arguments that name the other game's files.
+    setup["args"] = setup["args"][:-3] + [f"--{kind}-{game['id']}={{input:{field}}}" for game in profile["games"]
+                                           for kind, field in zip(("apk", "master"), game["inputs"])] + ["--resources={input:resources}"]
+    # RecompLauncher wants every file of this list for either game, and each edition leaves its own.
+    del setup["done"]
+    # A list has one entry per place: the Japanese folder is opened when Global was never set up.
+    logs = profile["folders"]["logs"]
+    logs[0]["if"] = logs[0]["path"]
+    logs += [{"path": inside(entry["path"])} for entry in japanese["folders"]["logs"]]
+    return profile
+
+
 def launcher_profile(platform, region):
+    if region == "both":
+        return combined_profile(platform)
     profile = json.loads((HERE / "recomplauncher.json").read_bytes())
     if platform == "linux":
         linux_profile(profile)
@@ -135,53 +166,95 @@ def launcher_profile(platform, region):
 def archive_name(platform, region):
     suffix = "zip" if platform == "windows" else "tar.gz"
     # RecompLauncher installs the release file its list names (reincomp-*-<platform>-x64.*), or the
-    # one whose name says most about this PC. Only Global carries x64, so JP is never that file.
+    # one whose name says most about this PC. Only that archive carries x64, so JP alone is never it.
     if region == "jp":
         return f"reincomp-jp-{VERSION}-{platform}.{suffix}"
     return f"reincomp-{VERSION}-{platform}-x64.{suffix}"
 
 
-def setup_recipe(platform, region, plan):
+def setup_recipe(platform, region, plan, combined=False):
     game = PROFILES[region]
     other = "global" if region == "jp" else "jp"
     # The bundled script runs in isolation. Include the other fingerprints for diagnostics only.
-    return {"version": VERSION, "region": region, "apkSHA256": plan["apkSHA256"],
-            "masterSHA256": game["masterSHA256"], "masterName": game["masterName"], "metadata": plan["metadata"],
-            "alternative": {"archive": archive_name(platform, other), "apkSHA256": PROFILES[other]["apkSHA256"],
-                            "masterSHA256": PROFILES[other]["masterSHA256"]}}
+    alternative = {"apkSHA256": PROFILES[other]["apkSHA256"], "masterSHA256": PROFILES[other]["masterSHA256"]}
+    recipe = {"version": VERSION, "region": region, "apkSHA256": plan["apkSHA256"],
+              "masterSHA256": game["masterSHA256"], "masterName": game["masterName"], "metadata": plan["metadata"],
+              "alternative": alternative}
+    if combined:
+        recipe["editions"] = ["global", "jp"]
+    else:
+        alternative["archive"] = archive_name(platform, other)
+    return recipe
 
 
-def package(args):
-    region = args.region
+def share(folder, other, name):
+    """Keep in FOLDER/NAME only what differs in OTHER, a second edition's installation.
+
+    The two differ in the launcher, the recompiled game and a few small files. Setup copies the
+    rest from FOLDER, so the download and each update carry them once.
+    """
+    shared = []
+    for file in sorted(other.rglob("*")):
+        if not file.is_file():
+            continue
+        rel = file.relative_to(other)
+        if file.is_symlink() or (folder / rel).is_symlink():
+            raise ValueError(f"Unexpected link in the installation: {rel}")
+        if (folder / rel).is_file() and filecmp.cmp(folder / rel, file, shallow=False):
+            shared.append(rel.as_posix())
+        else:
+            dest = folder / name / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            file.replace(dest)
+    if not shared or (folder / name / "setup/prepare.py").exists():
+        raise ValueError("The two editions must come from the same release")
+    (folder / name / "setup/shared.json").write_text(json.dumps(shared))
+
+
+def install(args, region, folder, cache, kit_path, linux_runtime, originals):
+    """One edition's installation, without its recomplauncher.json."""
     release = desktop_release(region, args.jp_lock)
-    args.cache.mkdir(parents=True, exist_ok=True)
-    args.out.mkdir(parents=True, exist_ok=True)
-    kit_path = public_file(args.cache, release["kit"], release["kitBase"], args.kit)
-    notices = public_file(args.cache, NOTICES, RELEASE, args.notices or (args.site and args.site / "bundles/notices.zip"))
-    with tempfile.TemporaryDirectory(dir=args.out) as tmp, ZipFile(kit_path) as kit:
-        work = Path(tmp)
-        folder = work / "install"
+    cache.mkdir(parents=True, exist_ok=True)
+    kit_path = public_file(cache, release["kit"], release["kitBase"], kit_path)
+    notices = public_file(cache, NOTICES, RELEASE, args.notices or (args.site and args.site / "bundles/notices.zip"))
+    with ZipFile(kit_path) as kit:
         setup = folder / "setup"
         setup.mkdir(parents=True)
         _, plan = check_region(kit, region)
-        recipe = setup_recipe(args.platform, region, plan)
+        recipe = setup_recipe(args.platform, region, plan, args.region == "both")
         (setup / "recipe.json").write_text(json.dumps(recipe))
         (setup / "patch_masterdata.py").write_bytes(kit.read("patch_masterdata.py"))
         shutil.copyfile(HERE / "prepare.py", setup / "prepare.py")
         shutil.copyfile(HERE.parent / "game_apk.py", setup / "game_apk.py")
         (setup / "originals").mkdir()
-        for name in ORIGINALS:
-            (setup / name).write_bytes(web_file(name, args.bunker))
-        profile = launcher_profile(args.platform, region)
+        for name, content in originals.items():
+            (setup / name).write_bytes(content)
         if args.platform == "windows":
-            windows(folder, kit, args.cache, args.site, release)
-            bootstrapper(folder / "pods", args.cache)
+            windows(folder, kit, cache, args.site, release)
+            bootstrapper(folder / "pods", cache)
             if args.offline_webview2:
-                bundle_webview2(folder, args.cache)
+                bundle_webview2(folder, cache)
             shutil.copyfile(notices, folder / "game/notices.zip")
         else:
-            linux(folder, args.cache, args.linux_runtime, release["linux"])
+            linux(folder, cache, linux_runtime, release["linux"])
             shutil.copyfile(notices, folder / "notices.zip")
+
+
+def package(args):
+    region = args.region
+    args.out.mkdir(parents=True, exist_ok=True)
+    originals = {name: web_file(name, args.bunker) for name in ORIGINALS}
+    with tempfile.TemporaryDirectory(dir=args.out) as tmp:
+        work = Path(tmp)
+        folder = work / "install"
+        if region == "both":
+            # The kits name their runtime parts alike, so each edition keeps its own downloads.
+            install(args, "global", folder, args.cache, args.kit, args.linux_runtime, originals)
+            install(args, "jp", work / "jp", args.cache / "jp", args.jp_kit, args.jp_linux_runtime, originals)
+            share(folder, work / "jp", "jp")
+        else:
+            install(args, region, folder, args.cache, args.kit, args.linux_runtime, originals)
+        profile = launcher_profile(args.platform, region)
         (folder / "recomplauncher.json").write_text(json.dumps(profile, indent=2) + "\n", encoding="utf-8")
         name = archive_name(args.platform, region)
         result = work / name
@@ -201,14 +274,17 @@ def package(args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("platform", choices=["windows", "linux"])
-    parser.add_argument("--region", choices=("global", "jp"), default="global")
+    parser.add_argument("--region", choices=("global", "jp", "both"), default="global",
+                        help="both: the Global installation with the Japanese edition in its jp folder")
     parser.add_argument("--jp-lock", type=Path, help="JP desktop pins for a local release candidate")
     parser.add_argument("--cache", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--kit", type=Path, help="local copy of the tagged public browser kit")
+    parser.add_argument("--jp-kit", type=Path, help="with --region both: local copy of the JP browser kit")
     parser.add_argument("--offline-webview2", action="store_true", help="also include the complete x64 Fixed Version runtime")
     parser.add_argument("--site", type=Path, help="local verified Bunker Pages build")
     parser.add_argument("--notices", type=Path, help="local copy of the pinned notice pack")
     parser.add_argument("--linux-runtime", type=Path, help="local copy of the released native runtime")
+    parser.add_argument("--jp-linux-runtime", type=Path, help="with --region both: local copy of the JP native runtime")
     parser.add_argument("--bunker", type=Path, help="Bunker checkout holding the pinned commit (default: read it from GitHub)")
     package(parser.parse_args())

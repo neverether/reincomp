@@ -18,6 +18,7 @@ DATA = Path(os.environ.get("RECOMPLAUNCHER_DATA", INSTALL / "recompdata")).resol
 # Lunar Tear's internal filename remains fixed for both editions.
 MASTER = "20240404193219.bin.e"
 WINDOWS = os.name == "nt"
+EDITIONS = {"global": "Global", "jp": "Japanese (JP)"}
 
 
 def digest(path):
@@ -32,14 +33,38 @@ def has_resources(assets):
                for base in (revision, revision / "android"))
 
 
+def home(region):
+    """Where an edition's Linux launcher runs: the folder with the player's files, as Play.sh's."""
+    return DATA / "jp" if region == "jp" else DATA
+
+
 def linux_play(args):
-    # The runtime's launcher runs the game from the folder with the player's files, as Play.sh does.
-    launcher = Path(sys.executable).resolve().parents[2] / "launcher"
+    recipe = json.loads((SETUP / "recipe.json").read_bytes())
+    region = recipe.get("region")
+    runtime = Path(sys.executable).resolve().parents[2]
+    # RecompLauncher adds the game the player chose. Without it, this installation's own edition.
+    chosen = [arg.partition("=")[2] for arg in args if arg.startswith("--edition=")]
+    if chosen and chosen[-1] != region:
+        if chosen[-1] not in recipe.get("editions", ()):
+            raise ValueError(f"This installation has no {chosen[-1]} edition.")
+        ports = home(region) / state_name(region) / "server-ports.json"
+        region = chosen[-1]
+        runtime = INSTALL / region / "runtime" / recipe["version"]
+        # RecompLauncher's Server ports setting is written for the first edition only.
+        if ports.is_file() and (home(region) / state_name(region)).is_dir():
+            shutil.copyfile(ports, home(region) / state_name(region) / "server-ports.json")
+    launcher = runtime / "launcher"
+    if not launcher.is_file() or not home(region).is_dir():
+        raise ValueError(f"Set up the {EDITIONS[region]} edition in RecompLauncher first.")
     # The profile puts Unity's options after --. Bunker's own flag goes before it.
     window = "--launcher" if "--launcher" in args else "--no-launcher"
-    args = [window, *(arg for arg in args if arg != "--launcher")]
-    os.chdir(DATA / "jp" if json.loads((SETUP / "recipe.json").read_bytes()).get("region") == "jp" else DATA)
+    args = [window, *(arg for arg in args if arg != "--launcher" and not arg.startswith("--edition="))]
+    os.chdir(home(region))
     os.execv(launcher, [str(launcher), *args])
+
+
+def state_name(region):
+    return ".reincomp-jp" if region == "jp" else ".reincomp"
 
 
 def prepare_windows(apk, master, patched, metadata, work, jp=False):
@@ -97,7 +122,13 @@ def check_inputs(recipe, apk, master):
     alternative = recipe.get("alternative", {})
     other_apk = apk_hash == alternative.get("apkSHA256")
     other_master = master_hash == alternative.get("masterSHA256")
-    message = f"This is the {edition} package. "
+    # An installation with both editions shows each as a game of its own.
+    both = "archive" not in alternative
+    message = f"This is the {edition} {'edition' if both else 'package'}. "
+    if other_apk and other_master and both:
+        game = "Global" if jp else "Japanese, JP"
+        raise ValueError(message + f"Both files are {other}. Open NieR Re[in]carnation ({game}) "
+                         "in RecompLauncher and choose them there.")
     if other_apk and other_master:
         raise ValueError(message + f"Both files are {other}. Extract {alternative['archive']} "
                          "into a separate folder and select it with Add a build in RecompLauncher.")
@@ -176,17 +207,83 @@ def prepare(apk, master, dump):
     print("progress 1 Game files are ready", flush=True)
 
 
+def same_file(source, copy):
+    # exFAT keeps a file's time to two seconds.
+    return (copy.is_file() and copy.stat().st_size == source.stat().st_size
+            and abs(copy.stat().st_mtime_ns - source.stat().st_mtime_ns) <= 2_000_000_000)
+
+
+def install_edition(region, version):
+    """Complete the other edition's installation in its folder and return it.
+
+    The download has only the files that differ from this edition's. The rest are copied, so
+    that an update which changes one edition's file never reaches into the other's.
+    """
+    tree = INSTALL / region
+    names = json.loads((tree / "setup/shared.json").read_bytes())
+    for index, name in enumerate(names):
+        if index % 200 == 0:
+            print(f"progress {0.01 * index / len(names):.4f} Copying the files both editions share", flush=True)
+        source, copy = INSTALL / name, tree / name
+        if not same_file(source, copy):
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, copy)
+    # Each release brings its own Linux runtime folder. Only this one's copy is used.
+    for old in (tree / "runtime").glob("*"):
+        if old.is_dir() and old.name != version:
+            shutil.rmtree(old)
+    return tree
+
+
+def chosen_files(arguments):
+    """The player's files by name. RecompLauncher leaves out the ones that were not chosen."""
+    files = {}
+    for argument in arguments:
+        name, _, path = argument.removeprefix("--").partition("=")
+        if not argument.startswith("--") or not path:
+            raise ValueError("Expected the original APK, master data and resource archive.")
+        files[name] = Path(path).resolve()
+    return files
+
+
+def prepare_editions(files):
+    recipe = json.loads((SETUP / "recipe.json").read_bytes())
+    editions = [region for region in recipe.get("editions", [recipe["region"]])
+                if f"apk-{region}" in files or f"master-{region}" in files]
+    if not editions or "resources" not in files:
+        raise ValueError("Choose the original APK and master data of the edition you own, and the Android resource dump.")
+    for region in editions:
+        apk, master = files.get(f"apk-{region}"), files.get(f"master-{region}")
+        if not apk or not master:
+            raise ValueError(f"Choose both the {EDITIONS[region]} APK and its master data.")
+        if region == recipe["region"]:
+            prepare_own(apk, master, files["resources"])
+            continue
+        tree = install_edition(region, recipe["version"])
+        python = tree / ("pods/python/python.exe" if WINDOWS else f"runtime/{recipe['version']}/python/bin/python3")
+        # That installation's own copy of this script prepares it and reports its own errors.
+        status = subprocess.run([python, "-I", "-B", tree / "setup/prepare.py", apk, master, files["resources"]]).returncode
+        if status:
+            sys.exit(status)
+
+
+def prepare_own(game, master_data, resources):
+    print("progress 0.01 Checking the APK and master data", flush=True)
+    DATA.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=DATA) as folder:
+        apk = complete_apk(game, Path(folder), lambda region: (SETUP / f"originals/{region}.bin").read_bytes())
+        prepare(apk, master_data, resources)
+
+
 if __name__ == "__main__":
     try:
         if not WINDOWS and sys.argv[1:2] == ["--play"]:
             linux_play(sys.argv[2:])
-        if len(sys.argv) != 4:
+        if any(arg.startswith("--") for arg in sys.argv[1:]):
+            prepare_editions(chosen_files(sys.argv[1:]))
+        elif len(sys.argv) != 4:
             sys.exit("Expected the original APK, master data and resource archive.")
-        game, master_data, resources = (Path(arg).resolve() for arg in sys.argv[1:])
-        print("progress 0.01 Checking the APK and master data", flush=True)
-        DATA.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=DATA) as folder:
-            apk = complete_apk(game, Path(folder), lambda region: (SETUP / f"originals/{region}.bin").read_bytes())
-            prepare(apk, master_data, resources)
+        else:
+            prepare_own(*(Path(arg).resolve() for arg in sys.argv[1:]))
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as error:
         sys.exit(str(error))

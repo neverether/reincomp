@@ -66,11 +66,14 @@ Chrome or Chromium installed, run the following from the extracted folder.
 ./reincomp-builder --apk game.apk --master 20240405123139.bin.e --platform linux
 ```
 
-For [RecompLauncher](setup.md#recomplauncher), use `reincomp-jp-<version>-windows.zip` or
+[RecompLauncher](setup.md#recomplauncher) installs both editions together: open
+**NieR Re[in]carnation (Japanese, JP)** in its Library and select the Japanese
+3.7.1 ARM64 APK and `20240405123139.bin.e` in **Easy Setup**.
+
+A Japanese-only installation remains available as `reincomp-jp-<version>-windows.zip` or
 `reincomp-jp-<version>-linux.tar.gz` (through 1.4.0 the names ended in
 `-windows-x64.zip` and `-linux-x64.tar.gz`). Extract the package in its own
-directory, add the build and select the Japanese 3.7.1 ARM64 APK and
-`20240405123139.bin.e` in **Easy Setup**.
+directory and add the build by hand. RecompLauncher does not update it.
 
 ## Saves and updates
 

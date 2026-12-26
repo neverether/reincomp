@@ -51,7 +51,9 @@ in reincomp's `release.lock.json` before tagging. The release workflow packages
 the Windows player and native Linux runtime for RecompLauncher once the matching
 Pages build and native runtime are public. If either is published later, run
 **RecompLauncher packages** with the release tag. Each archive includes its
-platform's `recomplauncher.json`. The packager takes its dependencies from
+platform's `recomplauncher.json`. With a JP pin the x64 archive, the one RecompLauncher
+installs, holds both editions: Global as before and what differs for the Japanese
+edition in `jp`, with the list of files setup copies from Global in `jp/setup/shared.json`. The packager takes its dependencies from
 the pinned public releases and accepts local copies for testing.
 
 ## Checking a kit before publishing

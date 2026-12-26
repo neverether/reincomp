@@ -80,29 +80,33 @@ Android and iOS use the [web builder](https://veritr1x.github.io/bunker/).
 
 ## RecompLauncher
 
-Choose the [release archive](https://github.com/veritr1x/reincomp/releases/latest)
-that matches your original 3.7.1 ARM64 APK. The toolchain ZIP contains developer tools.
+RecompLauncher's **Install** button downloads one installation with both editions.
+Each is a game of its own in the Library, with its own saves.
 
-| APK | Windows x64 | Linux x64 | Original master data |
-| --- | --- | --- | --- |
-| Global | `reincomp-<version>-windows-x64.zip` | `reincomp-<version>-linux-x64.tar.gz` | `20240404193219.bin.e` |
-| Japanese (JP) | `reincomp-jp-<version>-windows.zip` | `reincomp-jp-<version>-linux.tar.gz` | `20240405123139.bin.e` |
+| Game in RecompLauncher | Original 3.7.1 ARM64 APK | Original master data |
+| --- | --- | --- |
+| NieR Re[in]carnation (Global) | Global | `20240404193219.bin.e` |
+| NieR Re[in]carnation (Japanese, JP) | Japanese | `20240405123139.bin.e` |
 
-RecompLauncher's own **Install** button downloads the Global archive. For the Japanese
-edition, download its archive from the release page and add it as below.
-
-1. Extract each edition into its own writable folder. Linux requires the libraries listed in
+1. Install Re[in]comp from RecompLauncher. Linux requires the libraries listed in
    [Native Linux setup](linux-web-builder.md).
-2. In RecompLauncher, enable developer tools under **Settings → Developers**.
-   Choose **Add a build** and select the extracted folder containing `recomplauncher.json`.
-3. In **Easy Setup**, check the edition on the APK and master data prompts.
-   Select the matching files and your Android resource dump (7z or ZIP).
-   Once setup finishes, select **Play**.
+2. Open the game for the edition you own. In **Easy Setup**, select its APK and master data
+   and your Android resource dump (7z or ZIP). Once setup finishes, select **Play**.
+3. To play the other edition too, open its game and set it up the same way.
+   Both can use the same Android resource dump.
 
-If Easy Setup asks for the other edition, add the matching archive using the steps above.
-Keep your existing installation and saves. Older builds shared the **Used last time**
-selections between editions. You may need to select the APK and master data once more
-for each edition. Both can use the same Android resource dump.
+If Easy Setup says the files belong to the other edition, open that edition's game and
+select them there. An existing Global installation keeps its files, settings
+and saves. Setting up the Japanese edition copies the files it shares with Global
+into the installation's `jp` folder: about 600 MB on Windows and 900 MB on Linux.
+
+To install by hand, extract `reincomp-<version>-windows-x64.zip` or
+`reincomp-<version>-linux-x64.tar.gz` from the
+[release](https://github.com/veritr1x/reincomp/releases/latest) into a writable folder.
+Enable developer tools under **Settings → Developers**, choose **Add a build** and
+select the folder containing `recomplauncher.json`. A
+[Japanese-only archive](japanese-desktop.md#offline-builder-and-recomplauncher) is
+published too.
 
 Setup runs locally. RecompLauncher can back up and restore the Bunker save.
 Its game settings include frame rate and sound on Windows and window mode on Linux.

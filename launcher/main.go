@@ -97,11 +97,17 @@ func main() {
 	var autostart autostartFlag
 	flag.Var(&autostart, "autostart", "with -server: start it now and each time you sign in to Windows, without a window; -autostart=off ends that")
 	update := flag.Bool("update", false, "install the newest release, then stop")
+	edition := flag.String("edition", "", "in an installation with both editions, the one to play: global or jp")
 	flag.Parse()
 	sound = !*silent
 	serving := hosting != "" && hosting != "false"
 	self, e := os.Executable()
-	if word := flag.Arg(0); e == nil && word != "" && (serving || autostart != "" || *update) {
+	if e == nil && *edition != "" && *edition != gameRegion {
+		var code int
+		if code, e = playEdition(self, *edition, os.Args[1:]); e == nil {
+			os.Exit(code)
+		}
+	} else if word := flag.Arg(0); e == nil && word != "" && (serving || autostart != "" || *update) {
 		e = strayWord(word)
 	} else if e == nil && autostart == "off" {
 		e = stopWithWindows()

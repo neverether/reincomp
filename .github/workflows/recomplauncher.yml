@@ -50,12 +50,15 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y cabextract
           python3 build/webview2.py --cache cache --out dist
-          python3 build/recomplauncher/package.py windows --cache cache --out dist
-          python3 build/recomplauncher/package.py linux --cache cache --out dist
+          # RecompLauncher installs the x64 archive: with a JP pin it holds both editions.
+          region=global
           if jq -e '.jp' release.lock.json >/dev/null; then
+            region=both
             python3 build/recomplauncher/package.py windows --region jp --cache cache/jp --out dist
             python3 build/recomplauncher/package.py linux --region jp --cache cache/jp --out dist
           fi
+          python3 build/recomplauncher/package.py windows --region "$region" --cache cache --out dist
+          python3 build/recomplauncher/package.py linux --region "$region" --cache cache --out dist
       - uses: actions/setup-go@v5
         with:
           go-version: "1.25.8"

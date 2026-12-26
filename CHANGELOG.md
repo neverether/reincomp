@@ -30,6 +30,7 @@ above the dated sections it holds.
 
 ### RecompLauncher
 
+- **Both editions in one installation.** Install adds NieR Re[in]carnation (Global) and NieR Re[in]carnation (Japanese, JP) to the Library, each with its own setup and saves. An existing Global installation keeps its files and saves.
 - Started from RecompLauncher, Bunker no longer checks for or offers a release: RecompLauncher installs them, and Options says so.
 
 ## 1.11.0 (2026-12-25)
