@@ -39,7 +39,7 @@ if((Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash -ne $sha){throw 'S
 $kept="$R/../cache/test-data/$Region"
 if(!(Test-Path "$kept/octo")){
  $root="$slot/$layout/data"
- foreach($pair in @(@("$root/storage/files/octo","$kept.new/octo"),@("$root/desktop-bundles-v2","$kept.new/desktop-bundles-v2"))){
+ foreach($pair in @(@("$root/storage/files/octo","$kept.new/octo"),@("$root/desktop-bundles-v3","$kept.new/desktop-bundles-v3"))){
   robocopy $pair[0] $pair[1] /E /MT:16 /NFL /NDL /NJH /NJS /NP |Out-Null
   if($LASTEXITCODE -ge 8){throw "Could not keep the game data"}
  }

@@ -1,6 +1,7 @@
 // Run in a temporary directory. Simulate a managed stream whose Read calls
 // can split the UnityFS header and return fewer bytes than requested.
 #include "../asset_bundles.h"
+#include "../../native_player/texture-cache.h"
 #include <algorithm>
 #include <cassert>
 #include <cstdio>
@@ -63,7 +64,7 @@ static P loadStream(P stream, uint32_t, uint32_t) { return stream; }
 
 int main() {
     const auto root = fs::current_path();
-    const auto cache = root / "reincomp/linux-bundles-v1";
+    const auto cache = root / "reincomp" / texture_cache::linuxDirectory();
     fs::create_directories(cache);
     setenv("XDG_CACHE_HOME", root.c_str(), 1);
     setenv("PATH", "", 1); // A hit must work even without a Python worker.

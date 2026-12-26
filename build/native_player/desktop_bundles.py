@@ -22,6 +22,8 @@ if extra_packages := os.environ.get('REINCOMP_ASSET_PYTHON'):
     sys.path.append(extra_packages)
 import UnityPy
 import astc_encoder
+import etcpak
+from PIL import Image
 from UnityPy.export.Texture2DConverter import get_astc_context, parse_image_data
 from UnityPy.files import SerializedFile
 from UnityPy.enums.BundleFile import CompressionFlags
@@ -30,7 +32,18 @@ from UnityPy.helpers.TypeTreeNode import TypeTreeNode
 from UnityPy.streams import EndianBinaryReader, EndianBinaryWriter
 from desktop_shader import convert as convert_shader
 
-CACHE_DIRECTORY = 'desktop-bundles-v2'
+# REINCOMP_TEXTURES selects how converted bundles store their textures:
+#   bc      (default) mip-mapped textures become DXT1 or DXT5, a quarter or an
+#           eighth of the GPU memory; textures without mips stay RGBA32
+#   rgba32  every texture is stored uncompressed, as before
+# Each mode keeps its own cache, so changing it never mixes the two. The
+# native loaders name the same directory (texture-cache.h).
+TEXTURE_MODE = os.environ.get('REINCOMP_TEXTURES', 'bc').strip().lower() or 'bc'
+if TEXTURE_MODE not in ('bc', 'rgba32'):
+    raise ValueError(f'REINCOMP_TEXTURES must be bc or rgba32, not {TEXTURE_MODE!r}')
+BLOCK_COMPRESS = TEXTURE_MODE == 'bc'
+CACHE_DIRECTORY = 'desktop-bundles-v3' if BLOCK_COMPRESS else 'desktop-bundles-v2'
+RGBA32, DXT1, DXT5 = 4, 10, 12
 WINDOWS64, LINUX64 = 19, 24
 CONVERSION_THREADS = max(1, min(4, (getattr(os, 'process_cpu_count', os.cpu_count)() or 1) - 1))
 unity_compress_blocks = getattr(CompressionHelper.chunk_based_compress, '__wrapped__',
@@ -82,7 +95,36 @@ def parallel_astc_context(thread_id, block, threads):
     return astc_encoder.ASTCContext(config, threads)
 
 
-def convert_texture(texture):
+def block_edges(pixels, width, height):
+    # A block-compressed level stores whole 4x4 blocks. Repeat the last column
+    # and row into the unused part, so the visible edge keeps its own colours.
+    wide, tall = (width + 3) & ~3, (height + 3) & ~3
+    if (wide, tall) == (width, height):
+        return pixels, width, height
+    image = Image.frombuffer('RGBA', (width, height), pixels, 'raw', 'RGBA', 0, 1)
+    canvas = Image.new('RGBA', (wide, tall))
+    canvas.paste(image, (0, 0))
+    if wide > width:
+        canvas.paste(image.crop((width - 1, 0, width, height)).resize((wide - width, height), Image.NEAREST), (width, 0))
+    if tall > height:
+        canvas.paste(canvas.crop((0, height - 1, wide, height)).resize((wide, tall - height), Image.NEAREST), (0, height))
+    return canvas.tobytes(), wide, tall
+
+
+def block_compress_levels(texture, levels, sizes):
+    """DXT1 or DXT5 data for decoded RGBA levels, or None when the texture stays RGBA32."""
+    # Textures without a mip chain are interface art, illustrations, ramps and
+    # lookup tables: they are drawn at their own size or read as data, where
+    # DXT's 4x4 blocks and 5:6:5 colours show. World and model textures are
+    # filtered and minified, and they hold nearly all of a scene's GPU memory.
+    if texture.m_MipCount < 2 or texture.m_Width % 4 or texture.m_Height % 4:
+        return None
+    opaque = all(level[3::4].count(b'\xff') == len(level) // 4 for level in levels)
+    encode = etcpak.compress_bc1 if opaque else etcpak.compress_bc3
+    return (DXT1 if opaque else DXT5), [encode(*block_edges(level, w, h)) for level, (w, h) in zip(levels, sizes)]
+
+
+def convert_texture(texture, block_compress=False):
     # Unity stores each face's complete mip chain before the next face.
     formats = {34: (4, 8), 45: (4, 8), 46: (4, 8), 47: (4, 16)}
     formats.update({i: (block, 16) for i, block in enumerate((4, 5, 6, 8, 10, 12), 48)})
@@ -108,7 +150,7 @@ def convert_texture(texture):
         else:
             context = get_astc_context((block, block))
         swizzle = astc_encoder.ASTCSwizzle.from_str('RGBA')
-    levels = []
+    levels, sizes = [], []
     cursor = 0
     for _ in range(faces):
         for i in range(texture.m_MipCount):
@@ -127,10 +169,13 @@ def convert_texture(texture):
                 if pixels.mode != 'RGBA':
                     pixels = pixels.convert('RGBA')
                 levels.append(pixels.tobytes())
+            sizes.append((w, h))
             cursor += n
     if cursor != len(original):
         raise ValueError(f'Unexpected mip payload for {texture.m_Name} ({cursor}/{len(original)})')
-    texture.m_TextureFormat = 4
+    texture.m_TextureFormat = RGBA32
+    if block_compress and (compressed := block_compress_levels(texture, levels, sizes)):
+        texture.m_TextureFormat, levels = compressed
     texture.image_data = b''.join(levels)
     texture.m_CompleteImageSize = len(texture.image_data) // faces
     if texture.m_StreamData:
@@ -206,7 +251,9 @@ def convert_shader_object(obj, cache):
         raise ValueError(f'No desktop shader for {shader.m_ParsedForm.m_Name}')
 
 
-def convert_bundle(raw, crc=0, *, target=WINDOWS64, shader_cache=None):
+def convert_bundle(raw, crc=0, *, target=WINDOWS64, shader_cache=None, block_compress=None):
+    if block_compress is None:
+        block_compress = BLOCK_COMPRESS
     if target not in (WINDOWS64, LINUX64):
         raise ValueError(f'Unsupported desktop bundle platform {target}')
     if not raw.startswith(b'UnityFS\0'):
@@ -234,7 +281,7 @@ def convert_bundle(raw, crc=0, *, target=WINDOWS64, shader_cache=None):
             raise ValueError(f'{name} targets platform {asset._m_target_platform}')
         for obj in asset.objects.values():
             if obj.type.name in ('Texture2D', 'Cubemap'):
-                convert_texture(obj.read())
+                convert_texture(obj.read(), block_compress)
             elif obj.type.name == 'Shader':
                 convert_shader_object(obj, shader_cache)
         asset._m_target_platform = target

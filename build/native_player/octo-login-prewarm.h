@@ -13,6 +13,7 @@
 #include <unordered_set>
 #include <utility>
 #include <vector>
+#include "texture-cache.h"
 
 namespace octo_login_prewarm {
 namespace fs = std::filesystem;
@@ -153,7 +154,7 @@ inline void prepare(Session &session) {
     if (!ReadFile(input.value,contents.data(),static_cast<DWORD>(contents.size()),&got,nullptr) || got != contents.size()) return;
     std::istringstream rows(contents);
     auto octo = data / L"storage/files/octo/v1/301";
-    auto desktop = data / L"desktop-bundles-v2";
+    auto desktop = data / texture_cache::windowsDirectory();
     std::string line;
     while (session.files.size() < maxEntries*3 && std::getline(rows,line)) {
         auto a = line.find('\t'), b = a == line.npos ? a : line.find('\t',a+1);

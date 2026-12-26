@@ -41,7 +41,7 @@ The cost sits in three places:
 | 14 | Player data files (`globalgamemanagers`, scenes, `resources.assets`, `unity_builtin_extra`) | SerializedFile version 21, engine string `2019.4.29f1`, no type trees (`stage.py:37`, `desktop_bundles.py:159`) | data format | Rewrite. Must be re-serialized, or given 2019.4 type trees so the new player can upgrade them on load. |
 | 15 | Asset bundles | converted on demand; type trees present (`desktop_bundles.py:190`) | data format | Likely survives for non-shader objects. Unity documents old bundles with type trees as generally loadable. |
 | 16 | Shaders | blob version 201806140; platform 9 to 15, program type to 8, `#version 300 es` to `#version 450` (`desktop_shader.py:146-193`) | data format and graphics API | Rewrite. See risk 1. |
-| 17 | Textures | ASTC decoded to RGBA32 (`desktop_bundles.py:85-133`) | data format | Survives. |
+| 17 | Textures | ASTC and ETC decoded, then stored as DXT1/DXT5 or RGBA32 (`desktop_bundles.py`, `convert_texture`) | data format | Survives. |
 | 18 | `unity default resources` | 1 file, hash-pinned (`stage.py:24`) | data format, shipped with the player | Survives. Take it from the new player. |
 | 19 | Collector thread scanning | 5 translated collector entry points and fixed globals (`native-gc.h:5-9`, `:75`) | address in the game image | Survives. Engine-independent. |
 | 20 | Liveness walkers | ARM code range `0x8257d5ac`-`0x8257dfa4` recompiled as a group (`liveness.py:9`) | address in the game image | Game side survives. The engine side is 4 `il2cpp_unity_liveness_*` exports under row 10. |

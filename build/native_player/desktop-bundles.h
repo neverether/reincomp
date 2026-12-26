@@ -2,7 +2,6 @@ template<class T> static T bundleApi(const char *name){
     return reinterpret_cast<T>(GetProcAddress(GetModuleHandleW(L"GameAssembly.dll"),name));
 }
 static std::filesystem::path storagePath(const std::wstring &name);
-static constexpr char desktopBundleDirectory[] = "desktop-bundles-v2";
 struct VerifiedBundle {
     std::filesystem::path destination;
     uint64_t fileId=0,size=0,lastWrite=0,header=0;
@@ -31,7 +30,7 @@ static bool readBundleIdentity(const std::filesystem::path &path,VerifiedBundle 
 static auto &bundleIndex(){
     static auto index=[]{
         std::unordered_map<std::wstring,VerifiedBundle> result;
-        auto folder=privateClient()/desktopBundleDirectory;
+        auto folder=privateClient()/texture_cache::windowsDirectory();
         for(bool learned:{false,true}){
             std::ifstream input(folder/(learned?"verified-streams.tsv":"verified-files.tsv"));
             std::string line;
@@ -154,7 +153,7 @@ static std::filesystem::path prepareDesktopBundle(DesktopBundle bytes,unsigned c
        BCryptHashData(hash.value,bytes.data.get(),static_cast<ULONG>(bytes.size),0)<0||
        BCryptFinishHash(hash.value,digest,sizeof digest,0)<0)throw std::runtime_error("bundle SHA-256");
     auto key=desktopBundleKey(digest,crc);
-    auto folder=privateClient()/desktopBundleDirectory;
+    auto folder=privateClient()/texture_cache::windowsDirectory();
     auto destination=folder/(convertedBundleKey(key)+".winbundle");
     if(!std::filesystem::is_regular_file(destination)){
         auto inbox=folder/"pending";

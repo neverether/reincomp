@@ -21,7 +21,7 @@ int main() {
     assert(fs::create_directory(dir));
     auto session = std::make_shared<warm::Session>(dir);
     auto raw = dir / "storage/files/octo/v1/301/0" / entry.directory / id;
-    auto converted = dir / "desktop-bundles-v2" / bundle;
+    auto converted = dir / texture_cache::windowsDirectory() / bundle;
     warm::current = session;
     session->enabled = session->titleTapped = true;
     warm::capturing = true;

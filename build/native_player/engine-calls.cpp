@@ -36,6 +36,7 @@
 #include "../../host/bunker_ports.h"
 #include "../../host/web_controller.h"
 #include "octo-login-prewarm.h"
+#include "texture-cache.h"
 #include "desktop-bundle.h"
 #include "scene-shadows.h"
 namespace {

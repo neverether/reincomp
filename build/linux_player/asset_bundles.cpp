@@ -1,6 +1,7 @@
 #include "asset_bundles.h"
 #include "bridge.h"
 #include "../native_player/desktop-bundle.h"
+#include "../native_player/texture-cache.h"
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
@@ -102,7 +103,7 @@ static std::filesystem::path bundleCache() {
     const char *xdg = std::getenv("XDG_CACHE_HOME"), *home = std::getenv("HOME");
     if ((!xdg || !*xdg) && (!home || !*home)) throw std::runtime_error("Linux bundle cache directory is unavailable");
     auto base = xdg && *xdg ? std::filesystem::path(xdg) : std::filesystem::path(home) / ".cache";
-    return std::filesystem::absolute(base / "reincomp/linux-bundles-v1");
+    return std::filesystem::absolute(base / "reincomp" / texture_cache::linuxDirectory());
 }
 void LinuxAssetBundles::start(const std::filesystem::path &cache) {
     int pair[2];
