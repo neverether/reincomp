@@ -17,11 +17,40 @@ constexpr int windup = 44, invulnerable = 21, dodgeRecovery = 36, dashDuration =
 constexpr int cueLead = 13, basicCueDelay = 31-cueLead, skillCueDelay = 47-cueLead;
 constexpr int perfectTicks = 4, counterWindow = 30, breakDuration = 75;
 constexpr int manualRecovery = 24, allyRecovery = 150, enemyRecovery = 166;
-constexpr int startGap = 16, warningGap = 22, inputBuffer = 9;
+constexpr int startGap = 16, warningGap = 22, inputBuffer = 12;
+// A switch this close to the dodge cue covers the fighter who leaves.
+constexpr int assistLead = 6, assistGuard = 26, chainExtend = 20;
+constexpr int comboGap = 90, supportWindow = 75;
 constexpr int handoffTicks = 9;
 constexpr int maxActions = 3;
 
 enum class SkillShot : uint8_t { None, First, Second, Ultimate };
+
+// An enemy's regular attack comes in three kinds. A quick one plays faster
+// and hurts less. A heavy one plays slower, hurts more and rests longer.
+enum class Strike : uint8_t { Normal, Quick, Heavy };
+constexpr int tempo(Strike kind) { return kind==Strike::Quick ? 125 : kind==Strike::Heavy ? 80 : 100; }
+constexpr int force(Strike kind,int damage) {
+    return kind==Strike::Quick ? damage-damage/4 : kind==Strike::Heavy ?
+        int(std::min<int64_t>(INT32_MAX,int64_t(damage)+damage/2)) : damage;
+}
+constexpr Strike strike(Id id,int attacks) {
+    // Every enemy opens with a plain attack, then follows its own order.
+    const int turn=attacks ? int((id+attacks)%3) : 0;
+    return turn==2 ? Strike::Heavy : turn==1 ? Strike::Quick : Strike::Normal;
+}
+
+// Dark.Generated.Type.AttributeType and WeaponType, as the game numbers them.
+enum class Affinity : uint8_t { Unknown, Dark, Fire, Light, None, Water, Wind };
+constexpr int advantage(Affinity mine,Affinity theirs) {
+    constexpr auto beats=[](Affinity a,Affinity b) {
+        return (a==Affinity::Fire && b==Affinity::Wind) || (a==Affinity::Wind && b==Affinity::Water) ||
+               (a==Affinity::Water && b==Affinity::Fire) || (a==Affinity::Light && b==Affinity::Dark) ||
+               (a==Affinity::Dark && b==Affinity::Light);
+    };
+    return beats(mine,theirs) ? 1 : beats(theirs,mine) ? -1 : 0;
+}
+enum class Weapon : uint8_t { Unknown, Sword, Spear, Greatsword, Fist, Staff, Gun };
 
 // QuestSetupBattleSkill creates one-based SkillHash orders. Only the two
 // active slots and the costume skill have player camera moves.
@@ -62,6 +91,9 @@ struct MotionSample {
     Vec3 goal{};
     float distance = 0;
     bool stepping = false;
+    // The fighter's main weapon and how its affinity meets the target's.
+    int8_t edge = 0;
+    Weapon weapon = Weapon::Unknown;
 };
 
 struct Footwork {
@@ -124,6 +156,11 @@ struct Display {
     bool takingOver = false, startMoving = false;
     int basicEndedAt = -1;
     QuickBar bar{};
+    // An enemy basic attack in flight that plays at its own speed.
+    Id paced = 0;
+    Strike pacedKind = Strike::Normal, threatKind = Strike::Normal;
+    int combo = 0, chain = 0, edge = 0;
+    bool assist = false;
 };
 
 struct Actor {
@@ -194,7 +231,12 @@ struct Clock {
     bool ally = false, basic = false;
     int readyAt = 0, manualAt = 0, dodgeAt = -dodgeRecovery, evadedAt = -60;
     int perfectAt = -60, counterUntil = 0, stagger = 0, brokenUntil = 0;
-    bool tagUsed = false, riposte = false;
+    bool riposte = false;
+    // Each fighter may answer one break with a switch attack.
+    std::array<Id,3> tags{};
+    int attacks = 0, guardUntil = 0;
+    Strike kind = Strike::Normal;
+    bool rolling = false;
     int stage = 0, lastContact = -1, playAt = 0;
     int basicEndedAt = -1;
     bool takingOver = false;
@@ -215,6 +257,13 @@ struct Battle {
     int tagWait = 0;
     int impactAt = -60, impactStrength = 0;
     unsigned capacity = 0;
+    // Later waves press harder: 0, 1 or 2.
+    int pace = 0;
+    Id focus = 0;
+    int edge = 0;
+    Weapon weapon = Weapon::Unknown;
+    int combo = 0, comboAt = -comboGap, surges = 0;
+    int actedAt = -supportWindow, assistAt = -dodgeRecovery;
     SkillShot shot = SkillShot::None;
     int shotAt = 0;
     std::array<Clock,maxActors> clocks{};
@@ -223,6 +272,8 @@ struct Battle {
         Id from = 0, to = 0;
         int damage = 0, cueAt = 0;
         int ordinal = 0;
+        // An assist switch took its target out of the way.
+        bool spared = false;
     };
     std::array<Hit,32> hits{};
     // Keep outbound contacts separate. Their damage has already been applied
@@ -253,19 +304,33 @@ struct Battle {
             impactStrength=c->skill==SkillShot::Ultimate ? 3 :
                 (c->riposte || c->stage==3 || !c->basic) ? 2 : 1;
             c->lastContact=tick;
+            // Every fifth hit in a row charges the fighter's skills. A
+            // staff or a gun needs only four.
+            if (tick-comboAt>comboGap) combo=0;
+            comboAt=tick;
+            const int step=weapon==Weapon::Staff || weapon==Weapon::Gun ? 4 : 5;
+            if (++combo%step==0) ++surges;
             // Award once per target on its final strike, even for an area skill.
             for (auto &other:outgoing)
                 if (other.token && other.from==from && other.to==to) return true;
             if (enemy->brokenUntil>tick) return true;
-            enemy->stagger+=c->skill==SkillShot::Ultimate ? 70 : c->riposte ? 40 :
+            int gain=c->skill==SkillShot::Ultimate ? 70 : c->riposte ? 40 :
                 !c->basic ? 30 : c->stage==3 ? 60 : c->stage==2 ? 25 : 15;
+            // The game's own affinities and weapons shape the stagger.
+            if (to==focus && edge) gain=edge>0 ? gain*3/2 : gain*3/4;
+            if (weapon==Weapon::Greatsword) gain=gain*13/10;
+            enemy->stagger+=gain;
             if (enemy->stagger>=100) {
                 enemy->stagger=0;
-                enemy->brokenUntil=tick+breakDuration;
+                enemy->brokenUntil=tick+breakDuration+(weapon==Weapon::Spear ? 15 : 0);
                 enemy->readyAt=std::max(enemy->readyAt,enemy->brokenUntil);
-                enemy->tagUsed=false;
+                enemy->tags={};
                 if (incoming==to) incoming=0;
                 impactStrength=3;
+                // Companions pile onto the opening.
+                int order=0;
+                for (auto &ally:clocks) if (ally.id && ally.ally && ally.id!=control)
+                    ally.readyAt=std::min(ally.readyAt,tick+6+10*order++);
             }
             return true;
         }
@@ -273,20 +338,60 @@ struct Battle {
     }
     bool tagged(Id target) {
         auto *c=clock(control), *enemy=clock(target);
-        if (!c || !enemy || enemy->ally || enemy->brokenUntil<=tick || enemy->tagUsed) return false;
-        enemy->tagUsed=true;
+        if (!c || !enemy || enemy->ally || enemy->brokenUntil<=tick) return false;
+        int used=0;
+        for (Id id:enemy->tags) {
+            if (id==control) return false;
+            if (id) ++used;
+        }
+        if (used>=int(enemy->tags.size())) return false;
+        enemy->tags[used]=control;
+        // Keep the opening long enough for the next fighter in the chain.
+        if (used) {
+            enemy->brokenUntil+=chainExtend;
+            enemy->readyAt=std::max(enemy->readyAt,enemy->brokenUntil);
+        }
         followUp=target;
         tagWait=90;
         bufferedUntil=std::min(enemy->brokenUntil,tick+counterWindow);
         return true;
     }
-    bool perfectEvade(Id id) {
+    // A switch just before a hit lands takes the fighter out of its way
+    // and gives the one who steps in a counter.
+    bool assist(Id from) {
+        auto *old=clock(from), *c=clock(control);
+        if (!old || !c || from==control || tick-assistAt<dodgeRecovery) return false;
+        bool threatened=false;
+        // Spare the strike itself: a first-seen move can land later than estimated.
+        for (auto &h:hits)
+            if (h.token && h.to==from && h.from!=preparing && h.cueAt-tick<=assistLead)
+                threatened=h.spared=true;
+        if (!threatened) return false;
+        assistAt=tick;
+        old->guardUntil=tick+assistGuard;
+        c->perfectAt=tick;
+        c->counterUntil=tick+counterWindow+handoffTicks;
+        return true;
+    }
+    // A hit on the controlled fighter ends the run of hits.
+    void struck(Id id) { if (id==control) combo=0; }
+    int chained(Id target) {
+        auto *enemy=clock(target);
+        int used=0;
+        if (enemy && enemy->brokenUntil>tick) for (Id id:enemy->tags) if (id) ++used;
+        return used;
+    }
+    int lead() const { return windup-7*pace; }
+    bool perfectEvade(Id id,Id from=0) {
         auto *c=clock(id);
         if (!c || !evading(id)) return false;
         c->evadedAt=tick;
         if (tick-c->dodgeAt>perfectTicks || c->perfectAt>=c->dodgeAt) return false;
         c->perfectAt=tick;
         c->counterUntil=tick+counterWindow;
+        // Slipping a heavy blow at the last moment leaves its owner reeling.
+        if (auto *enemy=clock(from); enemy && !enemy->ally && enemy->kind==Strike::Heavy &&
+            enemy->brokenUntil<=tick) enemy->stagger=std::min(99,enemy->stagger+35);
         return true;
     }
     static int bonus(int damage) {
@@ -295,11 +400,13 @@ struct Battle {
     void learn(const Hit &h) {
         const auto *c=clock(h.from);
         if (!c || !c->move || tick<=c->playAt || tick-c->playAt>180) return;
+        // Keep the delay at the clip's own speed.
+        const int delay=(tick-c->playAt)*tempo(c->kind)/100;
         for (auto &t:timings) if (t.move==c->move && t.ordinal==h.ordinal) {
-            t.delay=tick-c->playAt;
+            t.delay=delay;
             return;
         }
-        timings[timingIndex++%timings.size()]={c->move,h.ordinal,tick-c->playAt};
+        timings[timingIndex++%timings.size()]={c->move,h.ordinal,delay};
     }
 
     bool defer(uintptr_t token,Id from,Id to,int damage) {
@@ -309,7 +416,8 @@ struct Battle {
         int ordinal=0;
         for (const auto &h:hits) if (h.token && h.from==from) ++ordinal;
         for (auto &h:hits) if (!h.token) {
-            h={token,from,to,damage,tick+(attacker->basic ? basicCueDelay : skillCueDelay),ordinal};
+            h={token,from,to,force(attacker->kind,damage),
+               tick+(attacker->basic ? basicCueDelay*100/tempo(attacker->kind) : skillCueDelay),ordinal};
             return true;
         }
         return false;
@@ -361,6 +469,8 @@ struct Battle {
             c->move=0;
             c->skill=SkillShot::None;
             c->riposte=false;
+            c->kind=Strike::Normal;
+            c->rolling=false;
             ++c->flows;
         }
         preparing = id;
@@ -376,12 +486,13 @@ struct Battle {
         if (id == preparing) preparing = 0;
         if (auto *c=clock(id)) {
             c->playAt=tick;
+            c->rolling=true;
             c->skill=skill;
             c->move=move;
             for (auto &h:hits) if (h.token && h.from==id) {
-                h.cueAt=tick+(c->basic ? basicCueDelay : skillCueDelay);
+                h.cueAt=tick+(c->basic ? basicCueDelay*100/tempo(c->kind) : skillCueDelay);
                 for (auto &t:timings) if (move && t.move==move && t.ordinal==h.ordinal)
-                    h.cueAt=tick+std::max(0,t.delay-cueLead);
+                    h.cueAt=tick+std::max(0,t.delay*100/tempo(c->kind)-cueLead);
             }
         }
         if (id == control) {
@@ -413,7 +524,7 @@ struct Battle {
 
     bool evading(Id id) {
         auto *c = clock(id);
-        return c && tick - c->dodgeAt < invulnerable;
+        return c && (tick - c->dodgeAt < invulnerable || tick < c->guardUntil);
     }
 
     void advance(const Roster &roster, Id selected, int elapsed) {
@@ -457,7 +568,7 @@ struct Battle {
         const auto *enemy = roster.find(incoming);
         if (!enemy || !enemy->active) incoming = 0;
         if (!incoming && tick >= nextWarning) {
-            int earliest = tick + windup + 1;
+            int earliest = tick + lead() + 1;
             for (int i=0; i<roster.count; ++i) {
                 const auto &a = roster.members[i];
                 if (!a.active || a.ally || a.busy) continue;
@@ -465,7 +576,7 @@ struct Battle {
                 if (!c.flows && c.readyAt < earliest) {
                     incoming = a.id;
                     earliest = c.readyAt;
-                    strikeAt = tick + windup;
+                    strikeAt = tick + lead();
                 }
             }
         }
@@ -475,7 +586,7 @@ struct Battle {
     // visible warning. Dodge timing starts during actual playback.
     void announce(Id id) {
         if (incoming == id) return;
-        if (!incoming) strikeAt = tick + windup;
+        if (!incoming) strikeAt = tick + lead();
         incoming = id;
     }
 
@@ -561,7 +672,21 @@ struct Battle {
         auto *c = clock(a.id);
         if (!c) return;
         c->basic = basic;
-        const int base = a.id == control ? manualRecovery : (a.ally ? allyRecovery : enemyRecovery);
+        int base = a.id == control ? manualRecovery : (a.ally ? allyRecovery : enemyRecovery);
+        if (a.id==control) {
+            actedAt=tick;
+            if (weapon==Weapon::Fist) base=base*85/100;
+        } else if (a.ally) {
+            // Companions hold back while the player is on the attack.
+            if (tick-actedAt<supportWindow) base=base*14/10;
+        } else {
+            c->kind=basic ? strike(a.id,c->attacks++) : Strike::Normal;
+            base=base*(100-14*pace)/100;
+            // The enemy the player has locked on to answers sooner.
+            base=a.id==focus ? base*85/100 : base*11/10;
+            if (c->kind==Strike::Heavy) base=base*5/4;
+            else if (c->kind==Strike::Quick) base=base*4/5;
+        }
         const int agility = std::clamp(a.agility,700,1500);
         c->readyAt = tick + base*1000/agility;
         c->manualAt = tick + manualRecovery*1000/agility;
@@ -576,7 +701,7 @@ struct Battle {
         }
         if (a.id == incoming) {
             incoming = 0;
-            nextWarning = tick + warningGap;
+            nextWarning = tick + warningGap - 5*pace;
         }
     }
 
@@ -600,8 +725,19 @@ struct Battle {
                 d.threat=h.from;
                 d.warning=left;
                 d.dodgeCue=left==0;
+                if (const auto *from=clock(h.from)) d.threatKind=from->kind;
             }
         }
+        for (const auto &enemy:clocks)
+            if (enemy.id && !enemy.ally && enemy.flows==1 && enemy.basic && enemy.id!=preparing &&
+                enemy.kind!=Strike::Normal && enemy.rolling && !d.paced) {
+                d.paced=enemy.id;
+                d.pacedKind=enemy.kind;
+            }
+        d.combo=tick-comboAt<=comboGap ? combo : 0;
+        d.chain=chained(target);
+        d.edge=target && target==focus ? edge : 0;
+        d.assist=tick-assistAt<18;
         d.portrait = r.presenter(control);
         d.attacking = c->flows != 0;
         d.steerable=a->active && !d.attacking && preparing!=control && queued!=control;

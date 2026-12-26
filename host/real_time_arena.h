@@ -81,7 +81,17 @@ struct Arena {
     bool saved = false, cleared = false, spread = false;
     uint32_t accelerated = 0;
     Id attacker = 0;
-    float appliedSpeed = 1;
+    float appliedSpeed = 1, cruise = 1;
+    bool opening = false;
+    // An enemy's quick or heavy attack plays at its own speed.
+    uint32_t slowed = 0;
+    Id pacedEnemy = 0;
+    float enemySpeed = 1;
+    // The controlled fighter's weapon and affinity, read once per pairing.
+    Object attribute{}, mainWeapon{}, weaponStatus{}, weaponKind{};
+    Id traitsOf = 0, traitsAgainst = 0;
+    int8_t edgeNow = 0;
+    Weapon weaponNow = Weapon::Unknown;
     uint32_t bar = 0;
     Vec3 originalScale{};
     Point originalPos{};
@@ -158,6 +168,19 @@ struct Arena {
         start = u.method(path,"get_StartBoxCollider");
         end = u.method(path,"get_EndBoxCollider");
         colliderOn = u.method(col,"get_enabled");
+        // Optional: without them every fighter is neutral.
+        auto optional=[&](const char *ns,const char *name,const char *call,int arity) -> Object {
+            size_t n=0;
+            auto assemblies=u.domain_get_assemblies(u.domain_get(),&n);
+            for (size_t i=0;i<n;++i)
+                if (auto k=u.class_from_name(u.assembly_get_image(assemblies[i]),ns,name))
+                    return u.class_get_method_from_name(k,call,arity);
+            return nullptr;
+        };
+        attribute=optional(tb,"CalculatorActor","GetActorAttribute",1);
+        mainWeapon=optional(tb,"FieldActor","FieldTurnBattleActorDataMainWeapon",1);
+        weaponStatus=optional("Dark","DataBattleWeapon","get_WeaponStatus",0);
+        weaponKind=optional("Dark.Status","DataWeaponStatus","get_WeaponType",0);
         setCollider = u.method(col,"set_enabled",1);
         partyViews = u.type(u.klass("Dark.View.HeadUpDisplay","BattleAllyStatusView"));
         componentTr = u.method(u.klass("UnityEngine","Component"),"get_transform");
@@ -208,6 +231,83 @@ struct Arena {
         if (!std::isfinite(duration)) return 1.f;
         return float(std::clamp(duration/.82,1.,2.85));
     }
+    // Reach the first contact sooner, then let the swing read at its own pace.
+    static float openingSpeed(float speed) { return std::min(5.f,speed*1.6f); }
+    static Weapon weaponOf(int type) {
+        return type>=1 && type<=6 ? Weapon(type) : Weapon::Unknown;
+    }
+    // A failed optional read must not switch the arena off.
+    Object ask(Object method,Object self,Object argument=nullptr) {
+        if (!method || u.failed) return nullptr;
+        Object ex=nullptr;
+        Object args[]{argument};
+        auto value=u.runtime_invoke(method,self,argument ? args : nullptr,&ex);
+        return ex ? nullptr : value;
+    }
+    void traits(Id player,Id target) {
+        if (player==traitsOf && target==traitsAgainst) return;
+        traitsOf=player;
+        traitsAgainst=target;
+        edgeNow=0;
+        weaponNow=Weapon::Unknown;
+        auto map=u.call(manager);
+        auto mine=map ? u.call(lookup,map,{&player}) : nullptr;
+        auto theirs=map && target ? u.call(lookup,map,{&target}) : nullptr;
+        if (!mine) return;
+        int own=0, other=0, type=0;
+        if (auto box=ask(attribute,nullptr,mine)) own=u.value<int>(box);
+        if (auto box=theirs ? ask(attribute,nullptr,theirs) : nullptr) other=u.value<int>(box);
+        if (auto weapon=ask(mainWeapon,nullptr,mine))
+            if (auto stats=ask(weaponStatus,weapon))
+                if (auto box=ask(weaponKind,stats)) type=u.value<int>(box);
+        if (own>0 && own<=6 && other>0 && other<=6)
+            edgeNow=int8_t(advantage(Affinity(own),Affinity(other)));
+        weaponNow=weaponOf(type);
+        if (u.report && std::getenv("REINCOMP_TRACE_REAL_TIME")) {
+            char msg[128];
+            std::snprintf(msg,sizeof msg,"Real-time battles: fighter %u weapon %d affinity %d against %u affinity %d",
+                          player,type,own,target,other);
+            u.report(msg);
+        }
+    }
+    void stopPaced() {
+        if (auto ctrl=slowed ? get(slowed) : nullptr)
+            if (Unity::read<float>(ctrl,speedOffset)==enemySpeed) {
+                float normal=1.f;
+                Object ex=nullptr;
+                Object args[]{&normal};
+                u.runtime_invoke(setSpeed,ctrl,args,&ex);
+            }
+        drop(slowed);
+        pacedEnemy=0;
+    }
+    void enemyPace(const Display &d) {
+        if (d.paced==pacedEnemy) return;
+        stopPaced();
+        if (!d.paced) return;
+        auto output=basicDirector(d.paced);
+        if (!Unity::read<Object>(output,16)) return;
+        auto ctrl=u.call(component,output,{rateType});
+        if (!Unity::read<Object>(ctrl,16) || Unity::read<float>(ctrl,speedOffset)!=1.f) {
+            if (u.report && std::getenv("REINCOMP_TRACE_REAL_TIME")) {
+                char msg[96];
+                std::snprintf(msg,sizeof msg,"Real-time battles: enemy %u keeps its speed (%.2f)",d.paced,
+                              Unity::read<Object>(ctrl,16) ? Unity::read<float>(ctrl,speedOffset) : -1.f);
+                u.report(msg);
+            }
+            return;
+        }
+        slowed=u.gchandle_new(ctrl,0);
+        if (!slowed) return;
+        pacedEnemy=d.paced;
+        enemySpeed=tempo(d.pacedKind)/100.f;
+        u.set(setSpeed,ctrl,enemySpeed);
+        if (u.report && !u.failed && std::getenv("REINCOMP_TRACE_REAL_TIME")) {
+            char msg[96];
+            std::snprintf(msg,sizeof msg,"Real-time battles: enemy %u attack at %.2fx",d.paced,enemySpeed);
+            u.report(msg);
+        }
+    }
     static float attackSpeed(const Display &d,double duration,double elapsed) {
         if (!std::isfinite(duration) || duration<=0) return 1.f;
         // On a swap, run the remaining automatic attack through its native
@@ -246,6 +346,14 @@ struct Arena {
         // completes. Keep the same playback speed through that return.
         Id next=d.quickBasic ? d.player : 0;
         if (next==attacker) {
+            if (next && opening && d.contactAt>=0) {
+                opening=false;
+                auto ctrl=get(accelerated);
+                if (ctrl && Unity::read<float>(ctrl,speedOffset)==appliedSpeed) {
+                    appliedSpeed=cruise;
+                    u.set(setSpeed,ctrl,appliedSpeed);
+                }
+            }
             if (!next || !d.recover || returning) return;
             auto ctrl=get(accelerated);
             if (!ctrl || Unity::read<float>(ctrl,speedOffset)!=appliedSpeed) return;
@@ -272,7 +380,9 @@ struct Arena {
         if (Unity::read<float>(ctrl,speedOffset)!=1.f) return;
         const double duration=u.value<double>(u.call(clipLength,output));
         const double elapsed=d.takingOver ? u.value<double>(u.call(clipTime,output)) : 0.;
-        appliedSpeed=attackSpeed(d,duration,elapsed);
+        cruise=attackSpeed(d,duration,elapsed);
+        opening=!d.takingOver && d.contactAt<0;
+        appliedSpeed=opening ? openingSpeed(cruise) : cruise;
         accelerated=u.gchandle_new(ctrl,0);
         if (!accelerated) return;
         attacker=next;
@@ -286,6 +396,8 @@ struct Arena {
 
     void restore() {
         stopBasic();
+        stopPaced();
+        traitsOf=traitsAgainst=0;
         stopStep();
         motion={};
         stepped=0;
@@ -445,6 +557,9 @@ struct Arena {
         float distance=std::hypot(toward.x,toward.z);
         if (!(distance>.01f && distance<100.f) || !std::isfinite(goal.y)) return;
         motion={wave,d.player,d.target,goal,distance,false};
+        traits(d.player,d.target);
+        motion.edge=edgeNow;
+        motion.weapon=weaponNow;
         if (!d.steerable || stepped!=d.player || started!=d.dodgeAt) dodging=false;
         if (d.quickBasic && d.contactAt<0) {
             // Off-type attacks and short adjustments can use a native run
@@ -730,6 +845,7 @@ struct Arena {
         cleared |= state.cleared;
         carryFormation = state.transitioning;
         basic(state);
+        enemyPace(state);
         // A party switch can re-enable the rail's two contact meshes.
         for (const auto &lane : lanes) if (lane.field)
             for (auto h : lane.edges) {

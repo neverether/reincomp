@@ -79,6 +79,7 @@ struct Scene {
         if (now>=tempo.until || (!active(now) && !(bridgeUntil>now && tempo.applied>1))) tempo.release();
         if (!active(now)) {
             arena.stopBasic();
+            arena.stopPaced();
             arena.stopStep();
             if (!state.wave) {
                 arena.restore();
@@ -100,7 +101,9 @@ struct Scene {
         } else if (!ending && !tempo.applied && state.contactAt>=0 &&
                    state.contactAt!=impact && state.impactAge<=1 && state.warning<0) {
             impact=state.contactAt;
-            tempo.pulse(api,log,now,.18f,state.impactStrength>1 ? 54 : 26);
+            // The pause grows with the blow: a tap, a finisher, a break.
+            const int strength=state.impactStrength;
+            tempo.pulse(api,log,now,strength>2 ? .12f : .18f,strength>2 ? 96 : strength>1 ? 58 : 26);
         }
         if (arena.init(api,log)) arena.frame(state);
         if (view.init(api,log) && now-lateAt>250) view.render(state,touch);

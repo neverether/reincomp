@@ -15,7 +15,7 @@ struct CameraRig {
     float distance = 0, tilt = 0, yaw = 0, focus = 0;
     Vec3 lastEye{}, lastLook{};
     bool posed=false;
-    int lastImpact=-1;
+    int lastImpact=-1, lastPerfect=-1;
     float recoil=0;
     bool init(Resolve resolve,Log log) {
         if (prepared) return !u.failed;
@@ -98,10 +98,16 @@ struct CameraRig {
         const float sweep=ultimate ? .34f+.58f*travel :
                           second ? -.56f+.34f*travel : .24f+.32f*travel;
         const float blend=1-std::exp(-seconds*13.f);
-        if (start) { focus=yaw=recoil=0; lastImpact=-1; }
+        if (start) { focus=yaw=recoil=0; lastImpact=lastPerfect=-1; }
         if (d.contactAt>=0 && d.contactAt!=lastImpact && d.impactAge<=2) {
             lastImpact=d.contactAt;
-            recoil=.048f*d.impactStrength;
+            // A break kicks harder than any single blow.
+            recoil=d.impactStrength>2 ? .19f : .048f*d.impactStrength;
+        }
+        // A perfect dodge or an assist switch pulls the camera in for a beat.
+        if (d.perfect && d.perfectAt!=lastPerfect) {
+            lastPerfect=d.perfectAt;
+            recoil=std::max(recoil,.11f);
         }
         recoil*=std::exp(-seconds*14.f);
         yaw+=(sweep*intensity-yaw)*blend;
@@ -188,7 +194,7 @@ struct CameraRig {
         if (!root || !valid(me) || !valid(target)) return false;
         const bool continuing=posed && wave && wave+1==d.wave && length(add(me,centre,-1))<12.f;
         const bool start = !wave || (wave!=d.wave && !continuing);
-        if (continuing) { wave=d.wave; lastImpact=-1; recoil=0; }
+        if (continuing) { wave=d.wave; lastImpact=lastPerfect=-1; recoil=0; }
         if (start) {
             auto axis = u.value<Vec3>(u.call(forward,root));
             axis.y=0;

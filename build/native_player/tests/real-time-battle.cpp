@@ -123,7 +123,8 @@ static void commands() {
     // A due enemy attack precedes a held attack and spends its own clock.
     assert(b.choose(r,1)==97);
     b.started(r.members[3]);
-    assert(b.clock(97)->readyAt==b.tick+166000/900);
+    // An enemy the player has not locked on to rests a little longer.
+    assert(b.clock(97)->kind==Strike::Normal && b.clock(97)->readyAt==b.tick+(166*11/10)*1000/900);
     // A manual input does not wait for the AI's inter-start interval
     // once its preparation has completed.
     assert(b.choose(r,1)==17 && b.display(r,1,1).ready);
@@ -132,9 +133,10 @@ static void commands() {
     assert(b.choose(r,1)==17);
     b.release(18);
     b.started(r.members[1]);
-    assert(b.clock(18)->readyAt==b.tick+150000/1300);
+    // Companions rest longer while the player has attacked lately.
+    assert(b.tick-b.actedAt<supportWindow && b.clock(18)->readyAt==b.tick+210000/1300);
     b.started(r.members[2]);
-    assert(b.clock(19)->readyAt==b.tick+150000/700);
+    assert(b.clock(19)->readyAt==b.tick+210000/700);
     assert(b.display(r,1).partyMask==7);
     b.select(18);
     assert(b.clock(18)->readyAt==b.tick+24000/1300);
@@ -246,6 +248,150 @@ static void chains() {
     assert(b.choose(r,0,0,97)==17);
 }
 
+static void pressure() {
+    auto r=party();
+    // Affinities as the game numbers them, and the triangle it uses.
+    assert(advantage(Affinity::Fire,Affinity::Wind)==1 && advantage(Affinity::Wind,Affinity::Fire)==-1);
+    assert(advantage(Affinity::Water,Affinity::Fire)==1 && advantage(Affinity::Wind,Affinity::Water)==1);
+    assert(advantage(Affinity::Light,Affinity::Dark)==1 && advantage(Affinity::Dark,Affinity::Light)==1);
+    assert(!advantage(Affinity::Fire,Affinity::Fire) && !advantage(Affinity::None,Affinity::Dark));
+    // Each enemy opens plainly and then mixes quick and heavy attacks.
+    assert(strike(97,0)==Strike::Normal && strike(98,0)==Strike::Normal);
+    assert(strike(97,1)==Strike::Heavy && strike(97,2)==Strike::Normal && strike(97,3)==Strike::Quick);
+    assert(strike(98,2)==Strike::Quick && strike(98,3)==Strike::Heavy);
+    assert(force(Strike::Heavy,100)==150 && force(Strike::Quick,100)==75 && force(Strike::Normal,7)==7);
+    assert(force(Strike::Heavy,INT32_MAX)==INT32_MAX);
+
+    // Later waves shorten the enemies' rests and the wait before a strike.
+    Battle calm, late;
+    late.pace=2;
+    calm.advance(r,17,1);
+    late.advance(r,17,1);
+    assert(late.lead()<calm.lead() && calm.lead()==windup);
+    calm.incoming=late.incoming=97;
+    calm.reserve(97);
+    late.reserve(97);
+    calm.started(*r.find(97));
+    late.started(*r.find(97));
+    assert(late.clock(97)->readyAt<calm.clock(97)->readyAt && late.nextWarning<calm.nextWarning);
+    // The locked target answers sooner than the others.
+    Battle duel;
+    duel.focus=97;
+    duel.advance(r,17,1);
+    duel.reserve(97);
+    duel.started(*r.find(97));
+    assert(duel.clock(97)->readyAt<calm.clock(97)->readyAt);
+
+    // A quick attack warns earlier and a heavy one later than the plain move.
+    Battle b;
+    b.advance(r,17,1);
+    b.clock(98)->attacks=2;
+    b.reserve(98);
+    b.started(*r.find(98));
+    assert(b.clock(98)->kind==Strike::Quick && b.defer(1,98,17,100) && b.hits[0].damage==75);
+    assert(!b.display(r,1).paced);
+    b.playing(98);
+    assert(b.display(r,1).paced==98 && b.display(r,1).pacedKind==Strike::Quick);
+    assert(b.display(r,1).warning==basicCueDelay*100/125);
+    // Slipping a heavy blow at the last moment staggers its owner.
+    b.release(98);
+    assert(!b.display(r,1).paced);
+    b.reserve(98);
+    b.started(*r.find(98));
+    assert(b.clock(98)->kind==Strike::Heavy && b.defer(2,98,17,100) && b.hits[0].damage==150);
+    b.playing(98);
+    assert(b.input({false,false,true}));
+    b.advance(r,17,2);
+    b.take(2);
+    assert(b.perfectEvade(17,98) && b.clock(98)->stagger==35);
+    b.release(98);
+
+    // A run of hits charges skills on every fifth and ends when struck.
+    Battle run;
+    run.advance(r,17,1);
+    run.reserve(17);
+    run.started(*r.find(17));
+    run.playing(17);
+    for (uintptr_t i=1;i<=5;++i) {
+        run.track(i,17,97);
+        assert(run.contact(i,17,97) && run.combo==int(i));
+    }
+    assert(run.surges==1 && run.display(r,1).combo==5);
+    run.struck(18);
+    assert(run.combo==5);
+    run.struck(17);
+    assert(!run.combo);
+    run.track(9,17,97);
+    run.contact(9,17,97);
+    run.advance(r,17,comboGap+1);
+    assert(!run.display(r,1).combo);
+    run.track(10,17,97);
+    run.contact(10,17,97);
+    assert(run.combo==1);
+
+    // Affinity and weapon change how fast an enemy staggers.
+    auto gain=[&](int affinity,Weapon weapon) {
+        Battle f;
+        f.focus=97;
+        f.edge=affinity;
+        f.weapon=weapon;
+        f.advance(r,17,1);
+        f.reserve(17);
+        f.started(*r.find(17));
+        f.playing(17);
+        f.track(1,17,97);
+        f.contact(1,17,97);
+        return f.clock(97)->stagger;
+    };
+    assert(gain(0,Weapon::Sword)==15 && gain(1,Weapon::Sword)==22 && gain(-1,Weapon::Sword)==11);
+    assert(gain(0,Weapon::Greatsword)==19);
+
+    // A switch just before the hit lands covers the fighter who leaves
+    // and readies a counter for the one who steps in.
+    Battle a;
+    a.advance(r,17,1);
+    a.reserve(97);
+    a.started(*r.find(97));
+    assert(a.defer(1,97,17,40));
+    a.playing(97);
+    a.select(18);
+    assert(!a.assist(17)); // too early
+    a.select(17);
+    a.advance(r,17,basicCueDelay-assistLead);
+    a.select(18);
+    assert(a.assist(17) && !a.assist(17));
+    auto d=a.display(r,1);
+    assert(d.assist && d.perfect && d.counterReady && d.warning<0);
+    a.advance(r,18,cueLead+assistLead);
+    assert(a.evading(17) && !a.evading(18));
+    a.advance(r,18,assistGuard);
+    assert(!a.evading(17) && a.take(1).spared);
+
+    // Every fighter may answer a break once, and each answer keeps it open.
+    Battle c;
+    c.weapon=Weapon::Spear;
+    c.advance(r,17,1);
+    c.reserve(17);
+    c.started(*r.find(17),false);
+    c.playing(17,SkillShot::Ultimate);
+    c.track(1,17,97);
+    c.clock(97)->stagger=40;
+    c.clock(18)->readyAt=c.clock(19)->readyAt=c.tick+500;
+    assert(c.contact(1,17,97) && c.clock(97)->brokenUntil==c.tick+breakDuration+15);
+    // Companions pile onto the opening.
+    assert(c.clock(18)->readyAt<=c.tick+16 && c.clock(19)->readyAt<=c.tick+16);
+    c.release(17);
+    const int open=c.clock(97)->brokenUntil;
+    c.select(18);
+    assert(c.tagged(97) && c.chained(97)==1 && c.clock(97)->brokenUntil==open);
+    c.select(19);
+    assert(c.tagged(97) && c.chained(97)==2 && c.clock(97)->brokenUntil==open+chainExtend);
+    c.select(18);
+    assert(!c.tagged(97));
+    c.select(17);
+    assert(c.tagged(97) && !c.tagged(97) && c.display(r,1,0,0,97).chain==3);
+}
+
 static void combatFeel() {
     auto r=party();
     // The two recorded field specials reached the player on frame 47.
@@ -290,7 +436,9 @@ static void combatFeel() {
     b.started(*r.find(97));
     assert(b.defer(3,97,17,25));
     b.playing(97,SkillShot::None,55);
-    assert(b.display(r,1).warning==32-cueLead);
+    // Its second attack is a heavy one: the same move, played slower.
+    assert(b.clock(97)->kind==Strike::Heavy && b.display(r,1).threatKind==Strike::Heavy);
+    assert(b.display(r,1).warning==32*100/80-cueLead && b.hits[0].damage==37);
     b.release(97);
     b.advance(r,17,1);
     b.input({true});
@@ -550,7 +698,11 @@ static void timelineSpeed() {
     assert(!refs && rate==1.f);
     clip.next=&clip;
     a.basic(d); a.basic(d);
+    // The swing hurries to its first contact, then plays at its usual pace.
+    assert(rate==Arena::openingSpeed(Arena::basicSpeed(duration)) && rate>Arena::basicSpeed(duration) && refs==1);
+    d.contactAt=5; a.basic(d); a.basic(d);
     assert(rate==Arena::basicSpeed(duration) && refs==1);
+    assert(Arena::openingSpeed(4.f)==5.f);
     d.quickBasic=false; a.basic(d);
     assert(rate==1.f && refs==0);
     d.quickBasic=true; a.basic(d);
@@ -566,6 +718,21 @@ static void timelineSpeed() {
     a.cleared=true;
     a.restore();
     assert(!refs && !positionWrites && rate==1.f);
+    // A heavy enemy attack plays slower, a quick one faster, and each
+    // gives the clip back at its own speed.
+    Display foe{1,1}; foe.player=17; foe.paced=97; foe.pacedKind=Strike::Heavy;
+    a.enemyPace(foe); a.enemyPace(foe);
+    assert(rate==.8f && refs==1);
+    foe.paced=98; foe.pacedKind=Strike::Quick; a.enemyPace(foe);
+    assert(rate==1.25f && refs==1);
+    rate=2.f; // a scripted change wins
+    foe.paced=0; a.enemyPace(foe);
+    assert(rate==2.f && !refs);
+    rate=1.f; foe.paced=97; a.enemyPace(foe);
+    a.restore();
+    assert(rate==1.f && !refs);
+    assert(Arena::weaponOf(0)==Weapon::Unknown && Arena::weaponOf(9)==Weapon::Unknown);
+    assert(Arena::weaponOf(2)==Weapon::Spear && Arena::weaponOf(3)==Weapon::Greatsword && Arena::weaponOf(6)==Weapon::Gun);
     a.stepSpeed=(Object)10;
     a.setStepSpeed=(Object)5;
     a.pace(&clip,4);
@@ -902,6 +1069,7 @@ int main() {
     timelineSpeed();
     dodges();
     chains();
+    pressure();
     combatFeel();
     feedback();
     cinematics();

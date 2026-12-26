@@ -27,15 +27,27 @@ Left-click in the open arena to attack the selected enemy. The party bar, left-h
 
 On open battlefields, hold a direction to start walking and break into a run. Within 3.6 units of your target, movement switches to an eight-direction combat walk. You can circle the enemy with A and D, retreat with S, or change who you face with T. Move beyond 4.5 units to run freely again. The gap between those distances keeps the gait steady near the boundary.
 
-Tap for a quick opener. Hold for a three-stage combo that loops back to the opener. Fighters with fewer moves reuse their last available variant. A tap recovers quickly after the last hit. Release and steer to shorten recovery during a combo. You can queue one tap near the end of an attack.
+Tap for a quick opener. Hold for a three-stage combo that loops back to the opener. Fighters with fewer moves reuse their last available variant. Every swing hurries to its first contact and then plays at its usual pace. A tap recovers quickly after the last hit. Release and steer to shorten recovery during a combo. You can queue one tap in the last 0.4 seconds of an attack.
 
 Switching or dodging clears the queue. If you were holding attack, release it and press again to resume. Keep steering through a switch to start moving as soon as the incoming fighter is free. A teammate finishing a basic attack completes it at a faster rate. Skills keep their usual timing.
 
 **INCOMING** means a strike is aimed at your fighter. **ATTACK** marks its source, even if you have another target selected. Wait for **DODGE** during the swing. Steer and dodge to step in that direction, or dodge without steering to backstep away from the selected enemy. At an edge the step shortens. If there is no room, the fighter can evade in place when the animation is available. Protection starts immediately even if a skill is still finishing and the fighter cannot move. **EVADED** confirms a miss.
 
-Dodge just before contact for **PERFECT**. This adds 10% of a full charge to your active skills and opens a one-second counter window at normal speed. Press attack to counter. One dodge earns the bonus once, even if it avoids several hits.
+Each enemy opens with a plain attack and then mixes in two other kinds. A **QUICK** attack plays a quarter faster, deals a quarter less damage to your fighter and lets the enemy act again sooner. A **HEAVY** attack plays a fifth slower, deals half again as much damage to your fighter and leaves the enemy resting longer. The enemy you have locked on to attacks a little more often than the others. In a quest with several waves, enemies rest less and strike sooner in the second wave, and again in the third.
 
-The second bar below the target tracks stagger. Focus all three stages on one enemy to fill it. Counters and skills also build stagger. **BREAK** delays the enemy's next basic attack and increases your fighter's damage against that enemy by 25% for 2.5 seconds at normal speed. Switch once during the opening to queue a fast follow-up from the incoming character. If another action blocks the switch attack, the opening can extend by up to three seconds. A manually queued skill can take the place of the follow-up.
+Dodge just before contact for **PERFECT**. This adds 10% of a full charge to your active skills and opens a one-second counter window at normal speed. Press attack to counter. One dodge earns the bonus once, even if it avoids several hits. A perfect dodge of a heavy attack also fills a third of that enemy's stagger bar.
+
+Switching fighters just as a strike is about to land is an **ASSIST**. The fighter who leaves takes no damage from that strike. The one who steps in gains the same 10% charge and a counter window. The window to do it opens 0.2 seconds before **DODGE** appears and lasts until the hit. An assist recharges in 1.2 seconds.
+
+The second bar below the target tracks stagger. Focus all three stages on one enemy to fill it. Counters and skills also build stagger. **BREAK** delays the enemy's next basic attack and increases your fighter's damage against that enemy by 25% for 2.5 seconds at normal speed. Switch during the opening to queue a fast follow-up from the incoming character. Every fighter can answer one break this way, and the target's label counts the **CHAIN**. From the second answer on, each one keeps the opening going for another 0.7 seconds. Your companions also attack as soon as an enemy breaks. If another action blocks the switch attack, the opening can extend by up to three seconds. A manually queued skill can take the place of the follow-up.
+
+The game's affinities and weapons shape the stagger. **WEAK** on the target means your fighter's affinity beats it: fire over wind, wind over water, water over fire, and light and dark over each other. Your hits then fill the bar half again as fast. **RESIST** means the reverse, and they fill it a quarter slower. A greatsword adds 30% stagger. A spear holds a break half a second longer. Fists recover from each attack sooner. A staff or a gun charges skills on every fourth hit of a run.
+
+The counter at the right shows your run of hits. Every fifth hit adds 5% of a full charge to your active skills. The run ends when your fighter is hit or lands nothing for three seconds.
+
+Your companions wait longer between attacks while you are attacking yourself, and return to their usual pace when you stop for 2.5 seconds.
+
+A short sound plays when **DODGE** appears, on an assist and when an enemy breaks. A stronger blow pauses the picture longer, and a break pushes the camera hardest.
 
 Your two weapon skills sweep the camera in opposite directions. The ultimate starts with a closer, lower shot and pulls back to show the impact. The camera eases out for incoming hits and dodges. Switching characters or ending the skill returns you to the arena view. Free camera keeps priority.
 
@@ -43,7 +55,7 @@ On Bunker for Android and iOS, drag on the left to steer. Tap or hold **Attack**
 
 ## Implementation
 
-[The scheduler](../host/real_time_battle.h) uses the battle clock and each fighter’s agility. At normal speed a dodge protects you for 0.7 seconds and recharges in 1.2 seconds. Enemy attacks against the controlled fighter use the animation's impact event to resolve each hit. Up to three actions can play together. The game shares target data during skill preparation, so only one action enters preparation at a time.
+[The scheduler](../host/real_time_battle.h) uses the battle clock and each fighter’s agility. At normal speed a dodge protects you for 0.7 seconds and recharges in 1.2 seconds. Enemy attacks against the controlled fighter use the animation's impact event to resolve each hit. Up to three actions can play together. An enemy's quick or heavy attack is its ordinary move with the timeline played faster or slower, and the dodge prompt follows that speed. The game shares target data during skill preparation, so only one action enters preparation at a time.
 
 The controlled fighter's basic attacks use the game's own moves in order of hit count. Recovery targets 175 ms after a tap. Playback completes through the original animation so the engine can process all hits and release the action. On open fields the fighter stays at the end of the attack when the ground there is safe. The camera keeps its heading across nearby waves and yields to the normal victory view on the final wave.
 

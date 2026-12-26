@@ -21,6 +21,14 @@ above the dated sections it holds.
 
 ### Real-time battles
 
+- Attacks reach their first hit sooner, and a press up to 0.4 seconds early still counts.
+- Enemies mix **QUICK** and **HEAVY** attacks with plain ones, the locked target attacks more often, and later waves press harder.
+- Switching fighters just before a hit lands is an **ASSIST**: the hit misses and the new fighter can counter.
+- Every fighter can answer a **BREAK** with a switch attack, shown as a **CHAIN**, and companions attack when an enemy breaks.
+- Affinity and weapon type change how fast enemies stagger: the target shows **WEAK** or **RESIST**.
+- A hit counter charges skills on every fifth hit in a row.
+- Companions attack less often while you are attacking.
+- Sounds for the dodge prompt, an assist and a break, longer pauses on strong hits and a harder camera kick on a break.
 - The second and third waves no longer stand on top of the party in quests whose waves lie far apart, such as main story quests ([#55](https://github.com/veritr1x/reincomp/issues/55)).
 
 ### Controls and menus

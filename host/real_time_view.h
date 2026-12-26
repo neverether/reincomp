@@ -8,6 +8,7 @@
 #include "real_time_touch.h"
 #include "mod_quick_view.h"
 #include <cmath>
+#include <string_view>
 
 namespace bunker::battle {
 struct Point { float x, y; };
@@ -15,6 +16,10 @@ struct Colour { float r,g,b,a; };
 constexpr Colour paper{.96f,.93f,.84f,1.f}, ivory{.91f,.87f,.74f,1.f};
 constexpr Colour brass{.83f,.75f,.56f,1.f}, soot{.13f,.12f,.10f,1.f};
 constexpr Colour grey{.73f,.70f,.64f,1.f}, neutral{1,1,1,1};
+// The game's own battle sounds for the dodge prompt, an assist switch and
+// a break. Each falls back to the hit accent if its clip isn't loaded.
+enum Chime { Warn, Slip, Crack, Chimes };
+constexpr std::u16string_view chimeClips[Chimes]{u"se_bt_warning_01",u"se_bt_avoid_01",u"se_bt_break_01"};
 
 struct View {
     // The native players refresh these labels when controller.conf changes.
@@ -124,7 +129,9 @@ struct View {
         Object root{}, face{}, rect{};
         Tag self{}, lock{};
         Piece strip{}, alert{}, cue{}, countdown{};
-        Piece threat{}, threatText{}, stagger{};
+        Piece threat{}, threatText{}, stagger{}, combo{};
+        int cueSound=0, breakSound=0;
+        uint32_t chime[Chimes]{};
         Id counting=0;
         int warningSpan=1;
         Object playAccent{};
@@ -345,6 +352,9 @@ struct View {
         show(v.threat,false);
         v.stagger=piece(v.lock.group.rect,0,-16,76,2,ivory);
         show(v.stagger,false);
+        // Below the game's own combo and damage panel at the right edge.
+        v.combo=piece(v.rect,halfX-112,18,150,30,ivory,"2 HITS",19);
+        show(v.combo,false);
         v.portrait=motif(v.rect,0,0,148,148,Inlay::Portrait);
         show(v.portrait,false);
         if (touch) touchStrip(w,h,party);
@@ -365,7 +375,8 @@ struct View {
         auto clips=audio.call(all,nullptr,{audio.type(audio.klass("UnityEngine","AudioClip"))});
         const auto count=Unity::read<uintptr_t>(clips,24);
         if (!instance || !count || count>8192) return;
-        Object chosen=nullptr;
+        Object chosen=nullptr, bells[Chimes]{};
+        bool rung=false, weak=false;
         for (uintptr_t i=0;i<count;++i) {
             auto clip=Unity::read<Object>(clips,32+i*sizeof(Object));
             if (!Unity::read<Object>(clip,16)) continue;
@@ -373,18 +384,36 @@ struct View {
             const int length=Unity::read<int>(label,16);
             if (length<11) continue;
             auto chars=static_cast<char *>(label)+20;
-            if (length>=14 && !std::memcmp(chars,u"se_sk_weakhit_",28)) { chosen=clip; break; }
+            for (int b=0;b<Chimes;++b)
+                if (!bells[b] && length==int(chimeClips[b].size()) &&
+                    !std::memcmp(chars,chimeClips[b].data(),length*2)) { bells[b]=clip; rung=true; }
+            if (!weak && length>=14 && !std::memcmp(chars,u"se_sk_weakhit_",28)) { chosen=clip; weak=true; }
             const auto suffix=Unity::read<char16_t>(label,40);
-            if (suffix>=u'0' && suffix<=u'9' && !std::memcmp(chars,u"se_sk_hit_",20)) chosen=clip;
+            if (!weak && suffix>=u'0' && suffix<=u'9' && !std::memcmp(chars,u"se_sk_hit_",20)) chosen=clip;
         }
         v.playAccent=audio.method(manager,"PlayOneShotSe",2);
         if (chosen && !audio.failed) {
             v.audioManager=u.gchandle_new(instance,0);
             v.accent=u.gchandle_new(chosen,0);
-            if (u.report) u.report("Real-time battles: finisher accent ready");
+            for (int b=0;b<Chimes;++b) if (bells[b]) v.chime[b]=u.gchandle_new(bells[b],0);
+            if (u.report) u.report(rung ? "Real-time battles: finisher accent and battle sounds ready" :
+                                          "Real-time battles: finisher accent ready");
         }
     }
+    // The cue sound falls back to the hit accent if its clip isn't loaded.
+    void sound(Chime which,float volume) {
+        if (!v.accent || !v.audioManager) return;
+        auto manager=u.gchandle_get_target(v.audioManager);
+        auto clip=u.gchandle_get_target(v.chime[which] ? v.chime[which] : v.accent);
+        if (!Unity::read<Object>(manager,16) || !Unity::read<Object>(clip,16)) return;
+        Unity audio=u;
+        audio.call(v.playAccent,manager,{clip,&volume});
+    }
     void dropAccent() {
+        for (auto &chime:v.chime) {
+            if (chime) u.gchandle_free(chime);
+            chime=0;
+        }
         if (v.accent) u.gchandle_free(v.accent);
         if (v.audioManager) u.gchandle_free(v.audioManager);
         v.accent=v.audioManager=0;
@@ -445,6 +474,9 @@ struct View {
         if (handle && visible && Unity::read<Object>(u.gchandle_get_target(handle),16))
             u.set(active,v.root,false);
         visible = false;
+    }
+    static const char *strikeName(Strike kind) {
+        return kind==Strike::Heavy ? "HEAVY" : kind==Strike::Quick ? "QUICK" : "ATTACK";
     }
     struct Mark {
         bool valid = false;
@@ -524,6 +556,14 @@ struct View {
             }
         }
         if (d.stage!=3) v.soundedAt=-1;
+        // One sound when the dodge prompt lights up or a switch covers a
+        // fighter, and one when an enemy breaks.
+        const int cueKey=d.assist ? -2-d.perfectAt : d.dodgeCue && !d.guarded && !d.dodgeLeft ? int(d.threat) : 0;
+        if (cueKey && cueKey!=v.cueSound) sound(d.assist ? Slip : Warn,d.assist ? .55f : .4f);
+        v.cueSound=cueKey;
+        const int breakKey=d.broken && d.impactStrength>2 && d.impactAge<=2 ? int(d.target) : 0;
+        if (breakKey && breakKey!=v.breakSound) sound(Crack,.62f);
+        if (!d.broken) v.breakSound=0; else if (breakKey) v.breakSound=breakKey;
         v.quick.render(*this,d.bar,touch);
         if (!touch && (d.pad!=v.pad || promptsChanged)) {
             v.pad=d.pad;
@@ -544,7 +584,7 @@ struct View {
         auto camera = u.call(main), map = u.call(actorMap);
         Mark me = locate(camera,map,d.player,true), enemy = locate(camera,map,d.target,false);
         const bool cue = d.dodgeCue && !d.guarded && !d.dodgeLeft;
-        const bool warning=d.warning>=0 || d.evadeLeft || d.guarded || d.dashLeft;
+        const bool warning=d.warning>=0 || d.evadeLeft || d.guarded || d.dashLeft || d.assist;
         if (me.valid && enemy.valid && std::abs(me.at.x-enemy.at.x)<110 &&
             std::abs(me.at.y-enemy.at.y)<(warning ? 75.f : 50.f)) {
             float above=me.at.y+(warning ? 80.f : 60.f);
@@ -553,9 +593,10 @@ struct View {
         marker(v.self,me,d.health,true);
         show(v.alert,me.valid && warning);
         if (v.alert.on) {
-            const bool success=d.evadeLeft || d.guarded || d.dashLeft;
+            const bool success=d.evadeLeft || d.guarded || d.dashLeft || d.assist;
             paint(v.alert,success ? ivory : cue ? neutral : brass);
-            write(v.cue,d.perfect ? "PERFECT" : d.evadeLeft ? "EVADED" : success ? "DODGING" : !cue ? "INCOMING" :
+            write(v.cue,d.assist ? "ASSIST" : d.perfect ? "PERFECT" : d.evadeLeft ? "EVADED" :
+                  success ? "DODGING" : !cue ? (d.threatKind==Strike::Heavy ? "HEAVY" : "INCOMING") :
                   !touch && d.pad ? padPrompts.cue : "DODGE");
             // Only prompt a dodge once it can actually cover the strike.
             show(v.countdown,!success && d.warning>0);
@@ -578,9 +619,19 @@ struct View {
                 y=enemy.at.y+28;
             move(v.threat,source.at.x,std::min(y,halfY-50));
             paint(v.threat,cue ? neutral : brass);
+            write(v.threatText,strikeName(d.threatKind));
         }
         marker(v.lock,enemy,d.targetHealth,false);
-        write(v.lock.label,marked && d.threat==d.target ? "ATTACK" : d.broken ? "BREAK" : "TARGET");
+        static const char *const chains[]{"BREAK","CHAIN 1","CHAIN 2","CHAIN 3"};
+        write(v.lock.label,marked && d.threat==d.target ? strikeName(d.threatKind) :
+              d.broken ? chains[std::clamp(d.chain,0,3)] : d.edge>0 ? "WEAK" : d.edge<0 ? "RESIST" : "TARGET");
+        show(v.combo,d.combo>=2);
+        if (v.combo.on) {
+            static char hits[100][12];
+            const int n=std::min(d.combo,99);
+            if (!hits[n][0]) std::snprintf(hits[n],sizeof hits[n],"%d HITS",n);
+            write(v.combo,hits[n]);
+        }
         show(v.stagger,d.broken || d.stagger);
         if (v.stagger.on) {
             const float width=76.f*(d.broken ? float(d.broken)/breakDuration : d.stagger*.01f);

@@ -159,12 +159,13 @@ static void land(const Battle::Hit &hit) {
     if (hp<=0) return;
     auto amount=addr_t(std::min(hit.damage,hp));
     threads->Run(GAME_PC(832478e4),{status,actor,amount,amount,0,1,0});
+    fight.struck(hit.to);
     trace("land",hit.from,hit.to,hp,field(GAME_PC(83e7608c),actor));
 }
 
 // Use the same bounded, pause-aware advance as the cooltime dispatcher.
 // Its next update handles ready events, the HUD and queued casts.
-static void rewardEvade(Id player) {
+static void rewardEvade(Id player,int share=10) {
     const auto manager=get(GAME_PC(8327e464));
     const auto list=manager ? field(GAME_PC(8328983c),manager) : 0;
     if (!list) return;
@@ -176,7 +177,7 @@ static void rewardEvade(Id player) {
         if (!skill || Id(field(GAME_PC(83b11b1c),skill))!=player) continue;
         const int maximum=int(field(GAME_PC(83b11d5c),skill));
         if (maximum<=0 || maximum>100000000) continue;
-        const int advance=std::max(1,maximum/10);
+        const int advance=std::max(1,maximum/share);
         threads->Run(GAME_PC(82c8aa08),{skill,addr_t(advance),0});
         trace("charge",player,advance,maximum);
     }
@@ -197,13 +198,14 @@ static void impactList(addr_t action) {
         const Id from=field_metadata::read<Id>(info+0x10),to=field_metadata::read<Id>(info+0x14);
         if (fight.contact(info,from,to)) {
             auto *enemy=fight.clock(to);
-            trace("contact",from,to,enemy->stagger,enemy->brokenUntil,fight.impactStrength);
+            trace("contact",from,to,enemy->stagger,enemy->brokenUntil,fight.impactStrength,fight.combo);
+            for (;fight.surges>0;--fight.surges) rewardEvade(fight.control,20);
             continue;
         }
         const auto hit=fight.take(info);
         if (!hit.token) continue;
         fight.learn(hit);
-        if (!fight.evading(hit.to) || field_metadata::read<Id>(info+0x10)!=hit.from ||
+        if ((!hit.spared && !fight.evading(hit.to)) || field_metadata::read<Id>(info+0x10)!=hit.from ||
             field_metadata::read<Id>(info+0x14)!=hit.to || field_metadata::read<int>(info+0x1c)!=2) {
             land(hit);
             continue;
@@ -213,7 +215,7 @@ static void impactList(addr_t action) {
         std::memset(reinterpret_cast<void *>(info+0x18),0,1); // IsHit
         // Power, UnClampedPower, RatioOfDamageToMaxHp and IsCritical.
         std::memset(reinterpret_cast<void *>(info+0x28),0,3*sizeof(int32_t)+1);
-        if (fight.perfectEvade(hit.to)) {
+        if (fight.perfectEvade(hit.to,hit.from)) {
             trace("perfect",hit.to,hit.from);
             rewardEvade(hit.to);
         }
@@ -477,7 +479,10 @@ static void begin(addr_t instance, addr_t battle, unsigned number, int frame) {
     // the viewer, tutorials and automatic repeat runs on the original path.
     enabled = supported(Story(story),unsigned(type),field(GAME_PC(83e80250),battle),
                         get(GAME_PC(832806fc)),tutorial());
-    if (enabled) fight.capacity=unsigned(field(GAME_PC(83e806fc),battle));
+    if (enabled) {
+        fight.capacity=unsigned(field(GAME_PC(83e806fc),battle));
+        if (fight.capacity>1) fight.pace=std::clamp(int(number)-1,0,2);
+    }
     sceneId=unsigned(field(GAME_PC(83e81dc4),battle));
     trace(enabled?"begin":"stock",sceneId,story,type,frame,fight.capacity);
     if (enabled && (tactics().size || tactics().techniques.enabled)) {
@@ -541,6 +546,10 @@ static Memory *update(State &s,addr_t pc,Memory *memory) {
     const auto *clock = fight.clock(source);
     const bool hostile = caster && caster->active && !caster->ally;
     if (hostile && !clock->flows) tactics().announce(fight,*caster);
+    fight.focus=lastTarget;
+    const bool sampled=feet.sample.player && feet.sample.player==fight.control;
+    fight.weapon=sampled ? feet.sample.weapon : Weapon::Unknown;
+    fight.edge=sampled && feet.sample.target==lastTarget ? feet.sample.edge : 0;
     auto display = fight.display(r,wave,running,source,lastTarget);
     display.cleared = !r.livingEnemy;
     tactics().techniques.populate(display,fight.tick);
@@ -558,7 +567,12 @@ static Memory *update(State &s,addr_t pc,Memory *memory) {
             field(GAME_PC(82c962a0),current);
             switchTo = 0;
             fight.select(hash(controlled()));
-            if (focus!=fight.control && fight.tagged(lastTarget)) trace("tag",fight.control,lastTarget);
+            if (focus!=fight.control && fight.assist(focus)) {
+                trace("assist",focus,fight.control);
+                rewardEvade(fight.control);
+            }
+            if (focus!=fight.control && fight.tagged(lastTarget))
+                trace("tag",fight.control,lastTarget,fight.chained(lastTarget));
             trace("switch",focus,next,fight.control);
         }
     }
@@ -617,7 +631,7 @@ static Memory *update(State &s,addr_t pc,Memory *memory) {
     scheduled = 0;
     if (dequeued) {
         tactics().started(fight,*r.find(choice));
-        trace("attack",choice,fight.control,running,request);
+        trace("attack",choice,fight.control,running,request,int(fight.clock(choice)->kind));
     }
     return memory;
 }
