@@ -253,6 +253,11 @@ func runLinux(root string, options linuxOptions) error {
 		}
 	}
 	if options.server != nil {
+		if options.autostart == "on" {
+			if err := linuxServiceReady(); err != nil {
+				return err
+			}
+		}
 		assets, err := linuxLibrary(root, kind, path)
 		if err != nil {
 			return err

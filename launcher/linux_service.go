@@ -79,15 +79,27 @@ func linuxServiceHint() string {
 	return "Stop that server first with systemctl --user stop " + linuxService + ", and start it again after."
 }
 
-// linger lets the user's services run without a login. It may ask for a password.
+// linuxServiceReady checks what the service needs, before anything is imported or made.
+func linuxServiceReady() error {
+	if _, err := systemctl("show-environment"); err != nil {
+		return fmt.Errorf("Starting with this computer needs systemd's user services, and they do not answer. "+
+			"Log in as the user who runs the server, not through su or sudo.\n%w", err)
+	}
+	return linger()
+}
+
+// linger lets the user's services run without a login. Where polkit is not
+// installed, only root may allow that.
 func linger() error {
 	user := fmt.Sprint(os.Getuid())
 	if on, _ := exec.Command("loginctl", "show-user", user, "--property=Linger", "--value").Output(); string(on) == "yes\n" {
 		return nil
 	}
-	enable := exec.Command("loginctl", "enable-linger", user)
-	enable.Stdin, enable.Stdout, enable.Stderr = os.Stdin, os.Stdout, os.Stderr
-	return enable.Run()
+	if exec.Command("loginctl", "--no-ask-password", "enable-linger", user).Run() == nil {
+		return nil
+	}
+	return fmt.Errorf("Unable to automatically enable linger, which keeps the server running after you log out and starts it with the computer.\n"+
+		"Enable it manually, then try again:\n  sudo loginctl enable-linger %s", user)
 }
 
 // installLinuxService makes the service, starts it and says where it answers.
@@ -95,10 +107,6 @@ func installLinuxService(root string, options linuxOptions) error {
 	listen, assetPort, err := hostAddress(*options.server)
 	if err != nil {
 		return err
-	}
-	if _, err := systemctl("show-environment"); err != nil {
-		return fmt.Errorf("Starting with this computer needs systemd's user services, and they do not answer. "+
-			"Log in as the user who runs the server, not through su or sudo.\n%w", err)
 	}
 	data := at(root).data
 	args := []string{"--server"}
@@ -126,7 +134,6 @@ func installLinuxService(root string, options linuxOptions) error {
 			return err
 		}
 	}
-	lingers := linger()
 	fmt.Println("Starting the server…")
 	releaseInstallation() // the service takes it
 	if _, err = systemctl("restart", linuxService); err == nil {
@@ -138,11 +145,7 @@ func installLinuxService(root string, options linuxOptions) error {
 			err, linuxService, filepath.Join(data, "host"))
 	}
 	fmt.Println(hostingText(listen, assetPort))
-	if lingers != nil {
-		fmt.Printf("It starts when you log in. To start it with the computer, run:\n  sudo loginctl enable-linger %d\n", os.Getuid())
-	} else {
-		fmt.Println("It starts with this computer.")
-	}
+	fmt.Println("It starts with this computer.")
 	fmt.Println("To stop that: ./Play.sh --server --autostart off")
 	return nil
 }

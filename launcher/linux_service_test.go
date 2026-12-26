@@ -45,7 +45,9 @@ func TestServerAutostart(t *testing.T) {
 	// The server's note comes with it, unless it fails.
 	state, note := filepath.Join(bin, "state"), hostedFile(l.data)
 	write(t, filepath.Join(bin, "answer"), hosting(t), 0644)
-	write(t, filepath.Join(bin, "loginctl"), "#!/bin/sh\n", 0755)
+	// loginctl may enable linger once allowed is there.
+	allowed := filepath.Join(bin, "allowed")
+	write(t, filepath.Join(bin, "loginctl"), "#!/bin/sh\n[ \"$1\" = show-user ] || [ -e '"+allowed+"' ]\n", 0755)
 	write(t, filepath.Join(bin, "systemctl"), `#!/bin/sh
 case "$2" in
 enable) echo enabled > '`+state+`';;
@@ -61,6 +63,15 @@ esac
 		}
 	}
 	port := "192.168.1.5:9080"
+	// Without linger nothing is imported, made or started.
+	err := runLinux(root, linuxOptions{server: &port, autostart: "on", dump: "missing.7z"})
+	if want := fmt.Sprintf("sudo loginctl enable-linger %d", os.Getuid()); err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("no %q in %v", want, err)
+	}
+	if regularFile(linuxServiceFile()) || regularFile(state) {
+		t.Fatal("a service was made without linger")
+	}
+	write(t, allowed, "", 0644)
 	if err := runLinux(root, linuxOptions{server: &port, serverNames: []string{"studio.example"}, autostart: "on"}); err != nil {
 		t.Fatal(err)
 	}

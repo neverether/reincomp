@@ -191,8 +191,8 @@ account port 6865. Saved changes apply the next time Lunar Tear starts.
     in, it tries again a few times and then shows why.
   - **Linux** — `./Play.sh --server --autostart`. The first time, add
     `--dump "/path/to/archive"` to import the game files. This makes a systemd
-    service for your user, without root. If it says that it only starts when
-    you log in, run the `loginctl` command it shows.
+    service for your user. If it cannot enable linger, run the `sudo` command
+    it shows, then the `./Play.sh` command again.
     `./Play.sh --autostart off` stops the server and removes the service.
     `systemctl --user stop reincomp-global-server` stops it until the next start
     of the computer or `systemctl --user start reincomp-global-server`
