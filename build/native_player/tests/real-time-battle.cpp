@@ -633,6 +633,16 @@ static void cinematics() {
         Vec3 one[]{{0,0,1}};
         Formation::spread(one,1,{0,0,0});
         assert(one[0].x==0 && std::abs(one[0].z-1-Formation::maxBack)<.01f);
+        // A main quest's three stages lie 22 units apart, and the scene
+        // lists them in no order: here wave 2's, wave 3's, then wave 1's.
+        const Vec3 stages[]{{1.4f,0,9.36f},{-.02f,0,30.71f},{1.3f,0,-13.46f}};
+        const float reach[]{10.03f,10.03f,10.03f};
+        assert(Formation::stage(stages,reach,3,{.67f,0,-14.03f})==2); // wave 1's fighters
+        assert(Formation::stage(stages,reach,3,{.82f,0,8.78f})==0);
+        assert(Formation::stage(stages,reach,3,{-.61f,0,30.14f})==1);
+        assert(Formation::stage(stages,reach,1,{.82f,0,8.78f})==0); // only wave 2's is ready
+        assert(Formation::stage(stages+2,reach,1,{.82f,0,8.78f})==-1); // wave 1's alone: not theirs
+        assert(Formation::stage(stages,reach,0,{})==-1);
     }
     for (int fps : {30,60,120}) {
         CameraRig transition;

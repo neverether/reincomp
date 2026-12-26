@@ -32,6 +32,18 @@ struct Formation {
         const float back=std::clamp(minFront-front,0.f,maxBack);
         for (int i=0;i<n;++i) { p[i].x+=ax*back; p[i].z+=az*back; }
     }
+    // Every wave of a quest has a stage of its own, and the earlier ones
+    // stay in the scene. The wave's stage is the nearest disk that holds
+    // the centre of its fighters; -1 when they stand on none.
+    static int stage(const Vec3 *centres,const float *radii,int n,Vec3 fighters) {
+        int best=-1;
+        float nearest=1e9f;
+        for (int i=0;i<n;++i) {
+            const float away=std::hypot(centres[i].x-fighters.x,centres[i].z-fighters.z);
+            if (away<=radii[i] && away<nearest) { nearest=away; best=i; }
+        }
+        return best;
+    }
 };
 
 struct Arena {
@@ -330,17 +342,39 @@ struct Arena {
     // The floor can extend through open gates, ending in empty space. Use
     // the existing path's two world-space endpoints to centre a wider disk.
     // Only unlock stages where the centre is actually over the level floor.
-    bool measure(Object a,Object b) {
+    bool measure(Object a,Object b,Vec3 &mid,float &reach) {
         struct Bounds { Vec3 centre,extents; };
         auto p=u.value<Bounds>(u.call(bounds,a)).centre;
         auto q=u.value<Bounds>(u.call(bounds,b)).centre;
         float dx=p.x-q.x, dz=p.z-q.z;
         float span=std::sqrt(dx*dx+dz*dz);
         if (!(span>=3.f && span<=30.f)) return false;
-        Vec3 mid{(p.x+q.x)*.5f,(p.y+q.y)*.5f,(p.z+q.z)*.5f};
+        mid={(p.x+q.x)*.5f,(p.y+q.y)*.5f,(p.z+q.z)*.5f};
         if (!ground(mid,mid.y)) return false;
-        centre=mid;
-        radius=span*.5f+3.f;
+        reach=span*.5f+3.f;
+        return true;
+    }
+
+    // Where the current wave stands: the centre of all its formation anchors.
+    bool fighters(Vec3 &mean) {
+        auto map=u.call(manager);
+        auto actors=map ? u.call(list,map) : nullptr;
+        auto array=Unity::read<Object>(actors,16);
+        auto count=Unity::read<int>(actors,24);
+        if (count<=0 || count>maxActors || Unity::read<uintptr_t>(array,24)<unsigned(count)) return false;
+        int found=0;
+        mean={};
+        for (int i=0;i<count;++i) {
+            auto actor=Unity::read<Object>(array,32+i*sizeof(Object));
+            auto data=actor ? u.call(root,nullptr,{actor}) : nullptr;
+            auto anchor=Unity::read<Object>(data,anchorOffset);
+            if (!Unity::read<Object>(anchor,16) || u.object_get_class(anchor)!=transformClass) continue;
+            const auto p=u.value<Vec3>(u.call(position,anchor));
+            mean={mean.x+p.x,mean.y+p.y,mean.z+p.z};
+            ++found;
+        }
+        if (!found || u.failed) return false;
+        mean={mean.x/found,mean.y/found,mean.z/found};
         return true;
     }
 
@@ -631,25 +665,40 @@ struct Arena {
         if (writeRef && areaOffset) {
             auto locators = u.call(find,nullptr,{field});
             auto count = Unity::read<uintptr_t>(locators,24);
-            for (size_t i=0; i<count && i<lanes.size(); ++i) {
+            // One locator per wave. Those of the waves already fought keep
+            // their paths, in no fixed order: take this wave's own.
+            struct Stage { Object owner{}, area{}, edges[2]{}; } stages[8];
+            Vec3 centres[8]{};
+            float reach[8]{};
+            int found=0;
+            for (size_t i=0; i<count && found<8; ++i) {
                 auto owner = Unity::read<Object>(locators,32+i*sizeof(Object));
                 auto area = owner ? Unity::read<Object>(owner,areaOffset) : nullptr;
                 if (!area) continue;
                 auto route = u.call(freeArea,owner);
                 if (!route || u.object_get_class(route)!=path) continue;
                 Object edges[]{u.call(start,route),u.call(end,route)};
-                if (!edges[0] || !edges[1]) continue; // a different wave, still being set up
-                if (!measure(edges[0],edges[1])) continue;
-                auto &lane = lanes[i];
-                lane.field = u.gchandle_new(owner,0);
-                lane.area = u.gchandle_new(area,0);
+                if (!edges[0] || !edges[1]) continue; // a later wave, still being set up
+                if (!measure(edges[0],edges[1],centres[found],reach[found])) continue;
+                stages[found++]={owner,area,{edges[0],edges[1]}};
+            }
+            Vec3 here{};
+            const int own = found && fighters(here) ? Formation::stage(centres,reach,found,here) : -1;
+            if (own>=0) {
+                const auto &stage = stages[own];
+                centre=centres[own];
+                radius=reach[own];
+                auto &lane = lanes[0];
+                lane.field = u.gchandle_new(stage.owner,0);
+                lane.area = u.gchandle_new(stage.area,0);
                 for (int j=0; j<2; ++j) {
-                    lane.initial[j] = u.value<bool>(u.call(colliderOn,edges[j]));
-                    lane.edges[j] = u.gchandle_new(edges[j],0);
+                    lane.initial[j] = u.value<bool>(u.call(colliderOn,stage.edges[j]));
+                    lane.edges[j] = u.gchandle_new(stage.edges[j],0);
                 }
-                if (u.failed || !lane.field || !lane.area || !lane.edges[0] || !lane.edges[1]) continue;
-                writeRef(owner,reference(owner),nullptr);
-                if (u.report) u.report("Real-time battles: free movement on NPC field");
+                if (!u.failed && lane.field && lane.area && lane.edges[0] && lane.edges[1]) {
+                    writeRef(stage.owner,reference(stage.owner),nullptr);
+                    if (u.report) u.report("Real-time battles: free movement on NPC field");
+                }
             }
         }
         // Scale just the shared ally group, keeping all portraits, HP,

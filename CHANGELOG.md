@@ -19,6 +19,10 @@ above the dated sections it holds.
 - The **MODS** button now shows in every battle: quests, the story and Subjugation as well as the Arena. No Death, One Hit and Zero Cooldown apply there once you turn them on.
 - The **Story Battles** row is gone from BATTLE MODS, and a pack's `storyBattles` control no longer changes anything.
 
+### Real-time battles
+
+- The second and third waves no longer stand on top of the party in quests whose waves lie far apart, such as main story quests ([#55](https://github.com/veritr1x/reincomp/issues/55)).
+
 ### Controls and menus
 
 - **Esc** goes back from Summons, the Menu and other pages that ignored it, and **B** does on a controller.
