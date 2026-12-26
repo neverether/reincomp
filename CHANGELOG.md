@@ -3,7 +3,9 @@
 What changed, newest first, by date and area. A release's heading comes
 above the dated sections it holds.
 
-## Unreleased
+## 1.12.0 (2026-12-27)
+
+This release comes with [Bunker 2.13.0](https://github.com/veritr1x/bunker/releases/tag/v2.13.0), which lets you hear and read the Archive in English, Japanese or Korean and makes Deck Builder faster and closer to the game.
 
 ### Graphics
 
