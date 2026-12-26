@@ -87,6 +87,23 @@ struct Fullscreen {
         if (!(pos.flags&SWP_NOSIZE)) {pos.cx=r.right-r.left;pos.cy=r.bottom-r.top;}
     }
 
+    // Borderless keeps a one-pixel frame so that the client is smaller than the
+    // monitor. Windows paints that frame in a light color: paint it black.
+    bool paintFrame(HWND window) const {
+        if (presented==Mode::Windowed) return false;
+        RECT outer{},client{};
+        POINT origin{};
+        if (!GetWindowRect(window,&outer) || !GetClientRect(window,&client) || !ClientToScreen(window,&origin)) return false;
+        const HDC dc=GetWindowDC(window);
+        if (!dc) return false;
+        origin.x-=outer.left; origin.y-=outer.top;
+        OffsetRect(&outer,-outer.left,-outer.top);
+        ExcludeClipRect(dc,origin.x,origin.y,origin.x+client.right,origin.y+client.bottom);
+        FillRect(dc,&outer,static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+        ReleaseDC(window,dc);
+        return true;
+    }
+
     void chooseResolution(LPARAM size) {
         requested=desktop;
         if (!size) return;

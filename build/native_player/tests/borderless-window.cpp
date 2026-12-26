@@ -28,6 +28,11 @@ int main() {
     // A monitor-sized OpenGL client can bypass the desktop compositor.
     assert(GetClientRect(window,&client));
     assert(client.right<bounds.right-bounds.left && client.bottom<bounds.bottom-bounds.top);
+    // The frame is black, not the system's light frame color.
+    assert(fullscreen.paintFrame(window));
+    const HDC frame=GetWindowDC(window);
+    assert(GetPixel(frame,0,0)==RGB(0,0,0) && GetPixel(frame,bounds.right-bounds.left-1,client.bottom/2)==RGB(0,0,0));
+    ReleaseDC(window,frame);
     WINDOWPOS lateResize{window,nullptr,bounds.left-1,bounds.top-1,client.right+4,client.bottom+4,0};
     fullscreen.constrain(window,lateResize);
     assert(lateResize.x==bounds.left && lateResize.y==bounds.top &&

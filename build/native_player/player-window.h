@@ -117,6 +117,9 @@ static LRESULT CALLBACK events(HWND window,UINT message,WPARAM w,LPARAM l,UINT_P
         hdr::toggle();
         return 0;
     }
+    if(message==WM_NCPAINT && fullscreen.paintFrame(window))return 0;
+    // -1: activation does not repaint the frame in the system's color.
+    if(message==WM_NCACTIVATE && fullscreen.presented!=Mode::Windowed)l=-1;
     if(message==WM_WINDOWPOSCHANGING && fullscreen.mode!=Mode::Windowed){
         const auto result=DefSubclassProc(window,message,w,l);
         fullscreen.constrain(window,*reinterpret_cast<WINDOWPOS *>(l));

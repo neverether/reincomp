@@ -150,6 +150,9 @@ LRESULT CALLBACK events(HWND w,UINT message,WPARAM wp,LPARAM lp) {
         first.save(w,install/"data");
     if (dashboard && dashboard->Message(w,message,wp,lp)) return 0;
     switch (message) {
+    case WM_NCPAINT: if (fullscreen.paintFrame(w)) return 0; break;
+    // -1: activation does not repaint the frame in the system's color.
+    case WM_NCACTIVATE: if (fullscreen.presented!=Mode::Windowed) lp=-1; break;
     case WM_WINDOWPOSCHANGING: {
         const auto result=DefWindowProcW(w,message,wp,lp);
         fullscreen.constrain(w,*reinterpret_cast<WINDOWPOS *>(lp));
