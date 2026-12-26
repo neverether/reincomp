@@ -135,6 +135,37 @@ def use_key_in_field(folder):
         encoding='utf-8', newline='\n')
 
 
+def mods_in_every_battle(folder):
+    """The battle mods work in every battle and BATTLE MODS has no Story Battles row, as in the Bunker
+    after 2.12.0. A pinned Bunker that still asks for Story Battles outside the Arena is changed here;
+    its settings keep their story line, which nothing reads any more."""
+    battle, ui = folder/'battle_mods.c', folder/'battle_mods_ui.c'
+    source = battle.read_text(encoding='utf-8')
+    if 'battle_mods_effective(&mods, arena)' not in source:
+        return
+    changes = {
+        battle: {
+            'active = battle_mods_effective(&mods, arena);': 'active = mods;',
+            'return battle && !refused && (arena == 1 || (arena == 0 && (offered || mods.story))); }':
+                'return battle && !refused && arena >= 0; }',
+            ': mods.story ? "Battle mods: not an Arena battle; Story battles is on"\n'
+            '                               : "Battle mods: not an Arena battle; left as it is");':
+                ': "Battle mods: not an Arena battle");',
+        },
+        ui: {
+            '#define ROWS 4  // No Death, One Hit, Zero Cooldown, Story Battles': '#define ROWS 3  // No Death, One Hit, Zero Cooldown',
+            '* height * 1.2f, margin': '* height * 1.5f, margin',
+        },
+    }
+    for path, pairs in changes.items():
+        source = path.read_text(encoding='utf-8')
+        for old, new in pairs.items():
+            if source.count(old) != 1:
+                raise ValueError(f'Bunker {path.name} changed at {old!r}')
+            source = source.replace(old, new)
+        path.write_text(source, encoding='utf-8', newline='\n')
+
+
 def stage_desktop(mobile, work):
     from header_button import adapted_source
     from startup_backport import apply, stage_controller
@@ -146,6 +177,7 @@ def stage_desktop(mobile, work):
                  'battle_mods.c', 'battle_mods_ui.c'):
         (work/name).write_text((mobile/name).read_text(encoding='utf-8'), encoding='utf-8', newline='\n')
     add_player_support(work)
+    mods_in_every_battle(work)
     skip_destroyed_badges(work)
     back_closes_menu(work)
     use_key_in_field(work)

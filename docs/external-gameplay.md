@@ -1,6 +1,6 @@
 # Gameplay packs and camera profiles
 
-A local pack can configure **all 23 controls on the Mods page and the four Battle Mods controls**. The player implements the underlying switches. A pack can also describe independent numeric edits, incoming item conversions, challenge bonuses and a third-person camera. This gives authors two ways to build Weakness Only, for example. They can set the existing switch or write their own damage curve and bonus.
+A local pack can configure **all 23 controls on the Mods page and the three Battle Mods controls**. The player implements the underlying switches. A pack can also describe independent numeric edits, incoming item conversions, challenge bonuses and a third-person camera. This gives authors two ways to build Weakness Only, for example. They can set the existing switch or write their own damage curve and bonus.
 
 ## Try a pack
 
@@ -63,7 +63,7 @@ Use a literal value, a compatible toggle or integer slider, or a select with a t
 | Challenges | `hardEnemies`, `weaknessOnly`, `slowSkills` | Enemy strength 1, 1.5, 2, 3 or 5. The others are booleans |
 | Combat and camera | `realTimeBattles`, `freeCamera` | Boolean |
 | Startup and interface | `skipStartup`, `skipMamaNews`, `hideRewardCounts`, `hideRoulette` | Boolean |
-| Battle Mods | `noDeath`, `oneHit`, `zeroCooldown`, `storyBattles` | Boolean. The last switch extends the first three beyond the Arena |
+| Battle Mods | `noDeath`, `oneHit`, `zeroCooldown` | Boolean. They apply in every battle. `storyBattles` from older packs is accepted and changes nothing |
 
 ### Story casting
 

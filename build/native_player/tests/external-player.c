@@ -25,7 +25,7 @@ static void load_config(void) {
 }
 
 int main(void) {
-    write_config("battle_mods.conf","no_death=off\none_hit=on\nstory=off\nzero_cooldown=off\n");
+    write_config("battle_mods.conf","no_death=off\none_hit=on\nzero_cooldown=off\n");
     write_config("external-player.conf",
         "skipStartup=1\nskipMamaNews=1\nhideRewardCounts=1\nhideRoulette=1\n"
         "noDeath=1\noneHit=0\nstoryBattles=1\nfreeCamera=1\nfollow.distance=425\n");
@@ -33,18 +33,19 @@ int main(void) {
     assert(startup.splash && startup.movies && startup.news && startup.hide_counts && startup.hide_roulette);
     assert(external_follow_available());
     BattleMods now=battle_mods_get();
-    assert(now.no_death && !now.one_hit && now.story && !now.zero_cooldown);
+    assert(now.no_death && !now.one_hit && !now.zero_cooldown);
     now.zero_cooldown=1;
     battle_mods_set(now);
     // The player changed a switch the pack did not own.
     BattleMods own;
     battle_mods_load("./battle_mods.conf",&own);
-    assert(!own.no_death && own.one_hit && !own.story && own.zero_cooldown);
-    now.story=0;
+    assert(!own.no_death && own.one_hit && own.zero_cooldown);
+    // A tap on the switch the pack owns lasts for the session only.
+    now.no_death=0;
     battle_mods_set(now);
-    assert(!battle_mods_get().story);
+    assert(!battle_mods_get().no_death);
     load_config();
-    assert(battle_mods_get().story);
+    assert(battle_mods_get().no_death);
     write_config("skip_startup.conf","enabled=on\nhide_roulette=on\n");
     write_config("external-player.conf","skipStartup=0\nhideRewardCounts=1\n");
     load_config();
@@ -53,7 +54,7 @@ int main(void) {
     assert(!remove("external-player.conf"));
     load_config();
     now=battle_mods_get();
-    assert(!now.no_death && now.one_hit && !now.story && now.zero_cooldown);
+    assert(!now.no_death && now.one_hit && now.zero_cooldown);
     assert(startup.splash && startup.movies && !startup.news && !startup.hide_counts && startup.hide_roulette);
     puts("PASS startup, optional profile and battle menu preference isolation");
 }

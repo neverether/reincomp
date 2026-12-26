@@ -10,6 +10,11 @@ above the dated sections it holds.
 - 3D scenes use about half the graphics memory: converted world and model textures are stored compressed (DXT1/DXT5). The game converts them again as it loads, into a new cache next to the old one.
 - **Display → Texture compression** turns this off; a change applies the next time the game starts.
 
+### Battle mods
+
+- The **MODS** button now shows in every battle: quests, the story and Subjugation as well as the Arena. No Death, One Hit and Zero Cooldown apply there once you turn them on.
+- The **Story Battles** row is gone from BATTLE MODS, and a pack's `storyBattles` control no longer changes anything.
+
 ### Controls and menus
 
 - **Esc** goes back from Summons, the Menu and other pages that ignored it, and **B** does on a controller.

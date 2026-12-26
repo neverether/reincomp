@@ -33,10 +33,10 @@ HELP = {
     "hideRewardCounts": "Hide reward counts on the screens covered by the startup setting.",
     "hideRoulette": "Hide the roulette button. Restart the game after applying.",
     "freeCamera": "In a field, select CAM, press F6 or click both sticks to fly the camera.",
-    "noDeath": "Keep the party alive in supported battles. Enable Story Battles for fights outside the Arena.",
-    "oneHit": "Finish eligible opponents in one hit. Enable Story Battles for fights outside the Arena.",
-    "zeroCooldown": "Ready the party's skills without waiting. Enable Story Battles for fights outside the Arena.",
-    "storyBattles": "Extend No Death, One Hit and Zero Cooldown beyond the Arena. Pick at least one of those effects separately.",
+    "noDeath": "Keep the party alive in battles.",
+    "oneHit": "Finish eligible opponents in one hit.",
+    "zeroCooldown": "Ready the party's skills without waiting.",
+    "storyBattles": "Kept for older packs. The battle mods work in every battle, so this changes nothing.",
 }
 
 
