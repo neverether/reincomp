@@ -3,6 +3,14 @@
 What changed, newest first, by date and area. A release's heading comes
 above the dated sections it holds.
 
+## 1.12.1 (2026-12-27)
+
+This release comes with [Bunker 2.13.1](https://github.com/veritr1x/bunker/releases/tag/v2.13.1), which lets the Android app update itself again.
+
+### Controls
+
+- A controller's X turns auto-run on and off in the field while the AUTO button is hidden.
+
 ## 1.12.0 (2026-12-27)
 
 This release comes with [Bunker 2.13.0](https://github.com/veritr1x/bunker/releases/tag/v2.13.0), which lets you hear and read the Archive in English, Japanese or Korean and makes Deck Builder faster and closer to the game.
