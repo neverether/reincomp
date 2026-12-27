@@ -1,43 +1,17 @@
-"""Desktop choices for Pod Programs' authenticated Display page."""
+"""Pod Programs' Display page for this computer: Bunker's settings for this player (SETTINGS in its android_display.py),
+less what this computer cannot use, plus its graphics cards and preparing shaders."""
 from itertools import islice
 import os
 from pathlib import Path
 import sys
-from tempfile import NamedTemporaryFile
 from typing import NamedTuple
 from urllib.error import HTTPError
 from urllib.request import Request as ControlRequest, urlopen
 
 from fastapi import APIRouter, Form, Request
 
-WINDOW_MODES = {"windowed": "Windowed", "borderless": "Borderless fullscreen", "exclusive": "Exclusive fullscreen"}
-# Off: frames go out as soon as they are drawn, above the screen's refresh rate too, and may tear.
-# On: every frame waits for the screen, so the frame rate stops at its refresh rate.
-VSYNC = {"off": "Off", "on": "On"}
-# On: the converted world and model textures are stored as DXT1/DXT5 (desktop_bundles.py). Off: as RGBA32,
-# four to eight times the graphics memory. Each has its own converted cache, filled as the game loads.
-TEXTURE_COMPRESSION = {"on": "On", "off": "Off (more graphics memory)"}
-SHADOW_MAPS = {"0": "Game default", "2048": "High (2048)", "4096": "Ultra (4096)"}
-SHADOW_LEVELS = (("shadow_strength", "Cast strength", 100, 0, 150),
-                 ("shadow_detail", "Dark detail", 0, 0, 100))
-# Software draws with Mesa's llvmpipe on the CPU, for a GPU driver that crashes the game or leaves it
-# black. The launcher reads renderer= from display.conf (launcher/renderer.go).
-RENDERERS = {"gpu": "GPU", "software": "Software (slow)"}
 # Shown instead of GPU while the launcher draws with Software after crashes. It keeps count in data/start-crashes.
 FOR_NOW = "for_now"
-# The scene drawn larger than the window and shrunk to it (the plugin's REINCOMP_SUPERSAMPLE on Windows, the display
-# file's supersample on Linux; launcher/display.go, launcher/linux.go):
-# the game has no anti-aliasing, and this smooths its edges for that many more pixels every frame.
-SUPERSAMPLE = {"off": "Off", "150": "1.5× the window", "200": "2× the window"}
-HDR_LEVELS = (("hdr_peak", "Peak brightness", 400, 400, 4000),
-              ("hdr_paper", "Paper white", 160, 80, 400),
-              ("hdr_ui", "UI brightness", 140, 80, 400))
-# Keep the original hdr_color key so existing saturation settings survive upgrades.
-HDR_COLORS = (("hdr_color", "Saturation", 100, 0, 200),
-              ("hdr_hue", "Hue", 0, -180, 180),
-              ("hdr_warmth", "Warmth", 0, -100, 100),
-              ("hdr_contrast", "Contrast", 100, 50, 150),
-              ("hdr_midtones", "Midtones", 100, 50, 150))
 # Mesa's DLLs, which the Windows launcher places beside the player for a Software start.
 SOFTWARE_DLLS = ("opengl32.dll", "libgallium_wgl.dll")
 # Windows' class of display adapters: one subkey per adapter with a driver.
@@ -192,35 +166,27 @@ def install(control, token):
     import android_display as display
     import bunker_text
 
-    display.DEFAULTS.update(fps="144", resolution="1080", idle="off", heat="off")
+    linux = sys.platform == "linux"
+    platform = "linux" if linux else "windows"
+    offered, defaults = display.options(platform), display.defaults(platform)
     if (os.getenv("REINCOMP_DECK") or os.getenv("SteamDeck")) == "1":
-        display.DEFAULTS.update(fps="max", resolution="720")
-    # The most the players take (they stop at 1000). Bunker 2.10.2 has no word for it.
-    unlimited = "pods.display.option.fps_unlimited"
-    display.FPS = [(str(rate), f"{rate} FPS") for rate in (30, 60, 90, 120, 144, 165)] + [
-        ("max", "pods.display.option.fps_max"),
-        ("1000", unlimited if bunker_text.t(unlimited) != unlimited else "Unlimited")]
-    display.RESOLUTIONS = [
-        *[(str(edge), f"{edge}p") for edge in (540, 640, 720, 900, 1080, 1440, 2160)],
-        ("native", "pods.display.option.res_native")]
+        defaults.update(fps="max", resolution="720")
     def present(*names):
         return all(Path(__file__).with_name(name).is_file() for name in names)
-    linux = sys.platform == "linux"
-    display.UPSCALE = [("off", "pods.display.option.upscale_off")]
     if linux:
         fsr = present("Fsr31.so", "libffx_backend_vk_x64.so")
         dlss = any(path.is_file() for path in Path(__file__).parent.glob("libnvidia-ngx-dlss.so.*"))
     else:
         fsr = present("Fsr31.dll", "amd_fidelityfx_loader_vk.dll", "amd_fidelityfx_upscaler_vk.dll")
         dlss = present("DlssBridge.dll", "nvngx_dlss.dll")
-    if fsr:
-        display.UPSCALE.append(("fsr31", "AMD FSR 3.1"))
-        if not linux:
-            display.UPSCALE.append(("fsr4", "AMD FSR 4"))
     cards = graphics_cards()
     dlss = fsr and dlss and (any(card.dlss for card in cards) if cards else offer_dlss(gpu_ids()))
+    works = {"off"}
+    if fsr:
+        works |= {"fsr31", "fsr4"}
     if dlss:
-        display.UPSCALE.append(("dlss", "NVIDIA DLSS"))
+        works.add("dlss")
+    offered["upscale"] = [choice for choice in offered["upscale"] if choice[0] in works]
     game_log = display.conf_path().parent.parent/"player.log"
     crash_file = game_log.with_name("start-crashes")
 
@@ -233,12 +199,16 @@ def install(control, token):
         ran = game_gpu(game_log)
         return not ran or "NVIDIA" in ran[0]
     # On Windows the plugin sets the render scale; the Linux player does it itself (linux_player/supersample.cpp).
-    supersampling = linux or present("Fsr31.dll")
-    renderers = RENDERERS if offer_software(Path(__file__).parent, linux) else {"gpu": RENDERERS["gpu"]}
+    if not linux and not present("Fsr31.dll"):
+        del offered["supersample"]
+    if not offer_software(Path(__file__).parent, linux):
+        offered["renderer"] = [choice for choice in offered["renderer"] if choice[0] == "gpu"]
+    # What the page also shows, from outside Bunker's SETTINGS.
+    more = {"hdr": [(value, f"pods.display.option.hdr_{value}") for value in display.SCENE_CHOICES["hdr"]],
+            "shadow_map": [(value, f"pods.display.option.shadow_{value}") for value in display.SCENE_CHOICES["shadow_map"]]}
     # The launcher builds the game's shaders before it starts (launcher/shaders.go).
-    prepares_shaders = present("shader_library.py", "shader-bundles.txt")
-    # The frame rate overlay came with Bunker 2.9; an older one has no choices to offer.
-    corners = getattr(display, "FRAME_STATS", [])
+    if present("shader_library.py", "shader-bundles.txt"):
+        more["shaders"] = [("on", "Before the game starts"), ("off", "Off")]
     router = APIRouter()
 
     def start_crashes():
@@ -253,7 +223,7 @@ def install(control, token):
             lines = display.conf_path().read_text().splitlines()
         except OSError:
             lines = []
-        result = display.parse_settings(lines)
+        result = {**display.parse(lines, offered, defaults), **display.scene_options(display.conf_path())["scene"]}
         stored = {}
         for line in lines:
             key, separator, value = line.partition("=")
@@ -265,51 +235,28 @@ def install(control, token):
         result["gpu_reason"] = stored.get("gpu_reason", "")
         if result["upscale"] == "dlss" and not runs_dlss(result["gpu"]):
             result["upscale"] = "off"
-        mode = stored.get("window_mode")
-        result["window_mode"] = mode if mode in WINDOW_MODES else "windowed"
-        renderer = stored.get("renderer")
         # A reason means that reincomp 1.9.1 or older chose Software after a crash. The next start undoes that.
-        result["renderer"] = renderer if renderer in renderers and not stored.get("renderer_reason") else "gpu"
+        if stored.get("renderer_reason"):
+            result["renderer"] = "gpu"
         result["start_crashes"] = start_crashes()
-        if result["renderer"] == "gpu" and "software" in renderers and result["start_crashes"] >= 2:
+        if result["renderer"] == "gpu" and len(offered["renderer"]) > 1 and result["start_crashes"] >= 2:
             result["renderer"] = FOR_NOW
-        supersample = stored.get("supersample")
-        result["supersample"] = supersample if supersample in SUPERSAMPLE else "off"
-        result["frame_stats"] = stored["frame_stats"] if stored.get("frame_stats") in dict(corners) else "off"
         result["shaders"] = "off" if stored.get("shaders") == "off" else "on"
-        result["vsync"] = "on" if stored.get("vsync") == "on" else "off"
-        result["texture_compression"] = "off" if stored.get("texture_compression") == "off" else "on"
-        # A file from before 1.11 may hold "default", the 1600 × 900 window that is no longer offered.
-        if result.get("resolution") not in dict(display.RESOLUTIONS):
-            result["resolution"] = display.DEFAULTS["resolution"]
-        result["hdr"] = "on" if stored.get("hdr") == "on" else "off"
-        size = stored.get("shadow_map")
-        result["shadow_map"] = size if size in SHADOW_MAPS else "0"
-        for key, _, default, minimum, maximum in (("fsr_quality", "", 1, 0, 4), ("fsr_sharpness", "", 20, 0, 100),
-                                                  *HDR_LEVELS, *HDR_COLORS, *SHADOW_LEVELS):
-            try:
-                value = int(stored.get(key, default))
-            except ValueError:
-                value = default
-            result[key] = value if minimum <= value <= maximum else default
         return result
 
     @router.get("/display")
     def view(request: Request, message: str = "", error: str = ""):
         choices = [("auto", "Automatic"), *((card.id, card.name) for card in cards)] if len(cards) > 1 else []
         ran, now = game_gpu(game_log), settings()
-        offered = [*renderers.items()]
+        renderers = [*offered["renderer"]]
         if now["renderer"] == FOR_NOW:
-            offered.insert(1, (FOR_NOW, "Software (temporary)"))
+            renderers.insert(1, (FOR_NOW, "Software (temporary)"))
         return display.templates.TemplateResponse(request, "desktop-display.html", {
-            "active": "display", "settings": now, "fps": display.FPS, "upscalers": display.UPSCALE,
+            "active": "display", "settings": now, "offered": {**offered, **more, "renderer": renderers},
             "cards": [(value, name, runs_dlss(value)) for value, name in choices], "ran_on": ran[1] if ran else "",
-            "runs_dlss": runs_dlss,
-            "window_modes": WINDOW_MODES.items(), "vsyncs": VSYNC.items(), "texture_compressions": TEXTURE_COMPRESSION.items(), "resolutions": display.RESOLUTIONS, "textures": display.TEXTURES, "idle": display.IDLE,
-            "effects": display.EFFECT, "message": message, "error": error, "restart_waiting": restart["waiting"], "linux": linux, "renderers": offered,
-            "supersampling": SUPERSAMPLE.items() if supersampling else (), "corners": corners, "shaders": prepares_shaders,
-            "hdr_levels": HDR_LEVELS, "hdr_colors": HDR_COLORS,
-            "shadow_maps": SHADOW_MAPS.items(), "shadow_levels": SHADOW_LEVELS})
+            "runs_dlss": runs_dlss, "message": message, "error": error, "restart_waiting": restart["waiting"],
+            "linux": linux, "fsr_modes": [bunker_text.t(words) for _, words in offered["fsr_quality"]],
+            "scene_levels": display.SCENE_LEVELS})
 
     # A saved renderer or graphics card that the running game cannot take: the page offers to restart it.
     restart = {"waiting": ""}
@@ -330,110 +277,39 @@ def install(control, token):
         return display.redirect(message="The game is restarting.")
 
     @router.post("/display")
-    def save(fps: str = Form(...), resolution: str = Form(...), textures: str = Form("full"),
-             idle: str = Form("off"), shadows: str = Form("on"), reflections: str = Form("on"), bloom: str = Form("on"),
-             upscale: str = Form("off"), fsr_quality: int | None = Form(None, ge=0, le=4),
-             fsr_sharpness: int | None = Form(None, ge=0, le=100),
-             shadow_map: str | None = Form(None), shadow_strength: int | None = Form(None, ge=0, le=150),
-             shadow_detail: int | None = Form(None, ge=0, le=100),
-             hdr: str | None = Form(None), hdr_peak: int | None = Form(None, ge=400, le=4000),
-             hdr_paper: int | None = Form(None, ge=80, le=400), hdr_ui: int | None = Form(None, ge=80, le=400),
-             hdr_color: int | None = Form(None, ge=0, le=200), hdr_hue: int | None = Form(None, ge=-180, le=180),
-             hdr_warmth: int | None = Form(None, ge=-100, le=100),
-             hdr_contrast: int | None = Form(None, ge=50, le=150),
-             hdr_midtones: int | None = Form(None, ge=50, le=150),
-             window_mode: str = Form(None), renderer: str = Form(None), supersample: str = Form(None),
-             frame_stats: str = Form(None), gpu: str = Form(None), shaders: str = Form(None),
-             vsync: str = Form(None), texture_compression: str = Form(None)):
+    def save(choices: display.DisplayForm, scene: display.SceneForm, gpu: str = Form(None), shaders: str = Form(None)):
         previous = settings()
+        chosen = {**previous, **choices}
         if gpu is None:
             gpu = previous["gpu"]
         if gpu != "auto" and (len(cards) < 2 or gpu not in [card.id for card in cards]):
             return display.redirect(error="Choose a valid graphics card.")
-        if upscale == "dlss" and not runs_dlss(gpu):
+        if chosen["upscale"] == "dlss" and not runs_dlss(gpu):
             return display.redirect(error="DLSS needs an NVIDIA card.")
-        if shadow_map is None:
-            shadow_map = previous["shadow_map"]
-        if shadow_map not in SHADOW_MAPS:
-            return display.redirect(error="Choose a valid shadow resolution.")
-        if hdr is None:
-            hdr = previous["hdr"]
-        if hdr not in ("on", "off"):
-            return display.redirect(error="Choose a valid HDR mode.")
         if shaders is None:
             shaders = previous["shaders"]
         if shaders not in ("on", "off"):
             return display.redirect(error="Choose when to prepare shaders.")
-        if vsync is None:
-            vsync = previous["vsync"]
-        if vsync not in VSYNC:
-            return display.redirect(error="Choose a valid V-Sync setting.")
-        if texture_compression is None:
-            texture_compression = previous["texture_compression"]
-        if texture_compression not in TEXTURE_COMPRESSION:
-            return display.redirect(error="Choose a valid texture compression.")
-        if fsr_quality is None:
-            fsr_quality = previous["fsr_quality"]
-        if fsr_sharpness is None:
-            fsr_sharpness = previous["fsr_sharpness"]
-        if window_mode is None:
-            window_mode = previous["window_mode"]
-        if renderer in (None, FOR_NOW):  # for now: whatever holds by the time the form is sent
+        renderer = choices.pop("renderer", FOR_NOW)
+        if renderer == FOR_NOW:  # for now: whatever holds by the time the form is sent
             renderer = previous["renderer"]
-        if supersample is None:
-            supersample = previous["supersample"]
-        if frame_stats is None:
-            frame_stats = previous["frame_stats"]
-        if frame_stats != "off" and frame_stats not in dict(corners):
-            return display.redirect(error="Choose a valid corner for the frame rate overlay.")
-        if supersample not in SUPERSAMPLE:
-            return display.redirect(error="Choose a valid supersampling.")
-        if window_mode not in WINDOW_MODES:
-            return display.redirect(error="Choose a valid window mode.")
-        if renderer not in (*renderers, previous["renderer"]):
-            return display.redirect(error="Choose a valid renderer.")
         path = display.conf_path()
-        stage = None
+        pending = path.with_name(path.name + ".tmp")
         try:
-            with NamedTemporaryFile(dir=path.parent, delete=False) as temp:
-                stage = Path(temp.name)
-            display.write_settings(fps, resolution, "full", path=stage, textures=textures, idle=idle, heat="off",
-                                   shadows=shadows, reflections=reflections, bloom=bloom, upscale=upscale)
-            with stage.open("a") as target:
-                target.write(f"fsr_quality={fsr_quality}\nfsr_sharpness={fsr_sharpness}\n")
-                target.write(f"window_mode={window_mode}\nrenderer={renderer if renderer in renderers else 'gpu'}\n")
-                if gpu != "auto":
-                    target.write(f"gpu={gpu}\n")
-                if supersample != "off":
-                    target.write(f"supersample={supersample}\n")
-                if frame_stats != "off":
-                    target.write(f"frame_stats={frame_stats}\n")
-                if shaders == "off":
-                    target.write("shaders=off\n")
-                if vsync == "on":
-                    target.write("vsync=on\n")
-                if texture_compression == "off":
-                    target.write("texture_compression=off\n")
-                target.write(f"shadow_map={shadow_map}\n")
-                for key, level in (("shadow_strength", shadow_strength), ("shadow_detail", shadow_detail)):
-                    target.write(f"{key}={level if level is not None else previous[key]}\n")
-                target.write(f"hdr={hdr}\n")
-                for key, level in (("hdr_peak", hdr_peak), ("hdr_paper", hdr_paper), ("hdr_ui", hdr_ui),
-                                   ("hdr_color", hdr_color), ("hdr_hue", hdr_hue), ("hdr_warmth", hdr_warmth),
-                                   ("hdr_contrast", hdr_contrast), ("hdr_midtones", hdr_midtones)):
-                    target.write(f"{key}={level if level is not None else previous[key]}\n")
+            lines = display.conf_lines(previous, offered, {**choices, "renderer": "gpu" if renderer == FOR_NOW else renderer})
+            if gpu != "auto":
+                lines += f"gpu={gpu}\n"
+            if shaders == "off":
+                lines += "shaders=off\n"
+            pending.write_text(lines + display.scene_lines(path, scene))
             if renderer != FOR_NOW:
                 crash_file.unlink(missing_ok=True)  # the choice made here counts from now on
-            os.replace(stage, path)
+            os.replace(pending, path)
         except (ValueError, OSError) as exc:
             return display.redirect(error=str(exc))
-        finally:
-            if stage is not None:
-                stage.unlink(missing_ok=True)
-                stage.with_name(stage.name+".tmp").unlink(missing_ok=True)
         note = ""
         if control:
-            resize = int(previous["resolution"] != resolution)
+            resize = int(previous["resolution"] != chosen["resolution"])
             request = ControlRequest(f"{control}/display?resize={resize}", data=b"", headers={"X-Bunker-Token": token})
             try:
                 # The running game takes the save at once. The launcher answers with what waits for the next start.
@@ -451,7 +327,7 @@ def install(control, token):
             return display.redirect(message="Saved. The renderer changes the next time the game starts.")
         if gpu != previous["gpu"]:
             return display.redirect(message="Saved. The graphics card changes the next time the game starts.")
-        if texture_compression != previous["texture_compression"]:
+        if chosen["texture_compression"] != previous["texture_compression"]:
             return display.redirect(message="Saved. Texture compression changes the next time the game starts.")
         if note:
             return display.redirect(message="Saved. " + note)
