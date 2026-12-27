@@ -1,14 +1,14 @@
 {
   "portable": {
-    "bunkerVersion": "2.13.0",
-    "runtimeManifestSHA256": "d9b2acdf9e439da522e6e12728cabc028fdc1bf1ebf2136ce34769dae62bcd5c",
-    "sha256": "e69f92577c92a82c0d021059f7a7c334ee80b2affeed264241b7f31bd456baf4",
-    "size": 1316333404,
+    "bunkerVersion": "2.13.1",
+    "runtimeManifestSHA256": "46031c7d4606b60a68ca55d1499b0e44d1bf1ff2dc630c856f5937156a8480ac",
+    "sha256": "e0a18bf2619de2a4935bcf722e582306ff7c8c1d27985cb3d9260407e97b6de9",
+    "size": 1316337992,
     "playerMembers": {
       "game/DlssBridge.dll": "b2dfcdf8628755c7a7460a18053c2743e7d18bec2190931ea3b6f8af135390e0",
       "game/EngineCalls.dll": "05d26d1a4bc9fe9ad020ddcad98c75c8f16ca2ed447b43a87a5a4f6cf13560f5",
       "game/Fsr31.dll": "de2098f459d8a2ef2560f0b53d9c37e75daf614ac5c7fc4647effb4570c4264a",
-      "game/GameAssembly.dll": "b4437a25a9e5298db169f5e2487e8daa429abc6137408b35ab707a3d87ff1660",
+      "game/GameAssembly.dll": "d3bb9cc615f9b52d6520d723713e68cd307084db60b490ef9d2821c2cbc7e972",
       "game/WindowsPlayer.exe": "8aa5e2d261a618e79f9c53539e56d5eb5b8a83fccc74bb822996ddd36906dd8f",
       "game/amd_fidelityfx_loader_vk.dll": "38a56a01fb3565c0757d9f5c1e4e69de4b65e5f2e5769b323b200dc1f142bab9",
       "game/amd_fidelityfx_upscaler_vk.dll": "4a7e895af6e0b615d40a84d59eb8c2b1054ad91cdd0c739567940270d51bdab7",
@@ -21,7 +21,7 @@
       "game/nvngx_dlss.dll": "d00b5b0ab29c3ca101b70c3a5ecb3a01b7ef33766a3383a28a18623083e6123e",
       "game/octo_cache.py": "dfb9b88e05adb5681738991ca46767c1379cdfa80b98d6b57e83642fe10eea2f",
       "game/package_assets.py": "318cd3dd0d6887b028822b057b714b13f3819bf8c7c55c939941908a04f5817c",
-      "game/portable-emblem.json": "bac0c1ef795d10bedb80be1c366ec88a2b181143ccc60113f8f0243e7fbe78fc",
+      "game/portable-emblem.json": "688bf69864688debde11fb28491caed5e5452f4527cea467f453bfca99671b34",
       "game/resource-setup.css": "fe99eefae4e33ad6e012edd0928b9d0e6a7daf1f46464085fe1989b04ec4fdc5",
       "game/resource-setup.html": "c9ebcbe4493eee9ade4992363f65d95335ab3ced88a3892817921c9fd8ff6d8e",
       "game/resource-window.exe": "864dd6759357c26350b9124d2cd0aee4684a56affabb909fd1c8c639f89d303c",
@@ -31,7 +31,7 @@
       "game/software/libgallium_wgl.dll": "8f6a0670aaf73604ea0ad8241af583a4ebc21d8a0c112102fafe2bf7695ef6c4",
       "game/software/opengl32.dll": "2ae2472a335b400bbc0d16b99981feacb3a7653eb4add6f694ac0e6d6351bbb3",
       "game/unity-common-strings.json": "95e341b96c4980f351359cd2cf93321a26a7547c138de6621e0d3317c894cec0",
-      "launcher.exe": "482352e14ab183a1a3eb17195cf0e42231e9c027a7375dd6a95bd97b11b33d65",
+      "launcher.exe": "71fec372559fbe8f53bad8c1bbe5534944a8881eb8acc79e2c7411f095656176",
       "licenses/LICENSE.fidelityfx-api.txt": "82cf74fc23885107c7f69249ac3f1dac55898ff68320eb2c753984cae6b2d78a",
       "licenses/LICENSE.fidelityfx-runtime.txt": "f13474151393423cc5bd8c2c63355878bca9a42b66d90503066350b03763af30",
       "licenses/LICENSE.mesa.txt": "cdf8a3e6292f1a83ed82309e606d9052aa3d5bc4f6c51664748bb94c43d7bd51",
@@ -39,7 +39,7 @@
       "licenses/LICENSE.vulkan-headers.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
       "licenses/THIRD-PARTY.md": "e3bc84e58a9546d3ba558c5a60a0eed5763cc293f4b4b2e46e9b799c88987fea",
       "pods/MicrosoftEdgeWebview2Setup.exe": "aa0d34bc63ae42c4f6164c2ee6ecfdf573004a2d073234ef23394a8d8ada2577",
-      "pods/VERSION": "7e1e374e3b9869287ae271536eddb763345e994250581d84c01b574d8ab94074",
+      "pods/VERSION": "dead1821f334bc50b70b261fd236a0d66c272e4a75a51bbe70ee8a9badd74bd7",
       "pods/app/android_archive.py": "ee92cb4f2750ba69e1f134c07aceb4995aec1081b5ca4fd3d13555c448e1b4cb",
       "pods/app/android_arena.py": "0cf0b8644fad8e4d8f2174f94825d709fe480a7759d4a71bd3172c09bbc1edfa",
       "pods/app/android_calendar.py": "daba92dd2097d7bada830864fd70a5ec7cb4c1f2b0f60be3b28cfffbfc8309bc",
@@ -245,7 +245,7 @@
       "pods/app/bunker_plurals.py": "182e346206d80e3a66c22badabc6431d41e4ad4ad748705e9d00eff689ed7473",
       "pods/app/bunker_text.py": "58bdf4e0a879eee8d7bd5756eb2707dd62105447db11dfcb10225b12d88929c8",
       "pods/app/bunker_ui.py": "8a95b7159416bcefe80b966e7ae385a5c3bed0758d0f4da19e319753d962e259",
-      "pods/app/bunker_update.py": "b8e98fc903229389251a302136d568ac2b6f74c984a66fb2d94edb1afabab72c",
+      "pods/app/bunker_update.py": "1bd2bdc873ea26ef535650b8633ec150e5c6f5a8028e16c587c179d73e93382b",
       "pods/app/calendar_history.json": "34617bdfcf7ef7376c781b72cf119954fcd21baed43a637f65681fcc8e0edda3",
       "pods/app/calendar_history_jp.json": "68c0fb37345548805ff1d33c45835a21082931c82bdb15f9165f62f805d7cfb8",
       "pods/app/calendar_summons.json": "607a4698de071fb4c2b813877d31015a91789cde9f1cefb3e059674399fe9226",
@@ -458,15 +458,15 @@
       "pods/app/tower_floors_jp.json": "95eab9412ac769212553555179a3ad32011693d900059fec8630b804e5ea0c14",
       "pods/app/variation_levels.json": "6a9e896a43c303fdd3e8d3d40a8a2fc159b3c33002dc25cb2067535c0f0c17ca",
       "pods/app/variation_runs.json": "28dc0899520fb1bb2440a333abbfb71adde2f862f118c0807e2fc63abebef534",
-      "server/bunker-server.exe": "ff190b1372a2872c4e42e113cc5d31375f0b5485618fc38e799aa137aaeb9b15"
+      "server/bunker-server.exe": "98abd19ea0056806e232f3edb23b1798369635cd9cf05c322d36cf942d53da98"
     },
     "hostObjects": {}
   },
   "linuxRuntime": {
-    "bunkerVersion": "2.13.0",
-    "asset": "reincomp-linux-x86_64-1.12.0.tar.gz",
-    "sha256": "d2679792b80615da2e9a3c210c5f9488d23706274464509298a5926937458361",
-    "size": 518629232
+    "bunkerVersion": "2.13.1",
+    "asset": "reincomp-linux-x86_64-1.12.1.tar.gz",
+    "sha256": "90ae4cd91c8adf34fd26fd1d11e39856925aded1519aad24bed4737e2602d8bb",
+    "size": 518632954
   },
   "toolchain": {
     "url": "https://github.com/veritr1x/reincomp/releases/download/v0.1.0/reincomp-toolchain-0.1.0-windows-x86_64.zip",
@@ -538,20 +538,20 @@
   },
   "jp": {
     "portable": {
-      "bunkerVersion": "2.13.0",
-      "runtimeManifestSHA256": "f16d8e66ce6b2e64dc7be046822f2736b53e4ba66f08e4040dc47939ccdefb27",
-      "sha256": "cfec1996f7623b400b339e46254cf27dc8f05d8ca2e96447569e9db621b09155"
+      "bunkerVersion": "2.13.1",
+      "runtimeManifestSHA256": "e2910873a856f8313b42eb280ef8309fc528c70982cbe765698df5f8d4b889d5",
+      "sha256": "e2c2047fce84dfceaa95a022daadb77a109bfdbbc12ac0ad46229e580630ee9e"
     },
     "linuxRuntime": {
-      "reincompVersion": "1.12.0",
-      "bunkerVersion": "2.13.0",
-      "asset": "reincomp-linux-jp-x86_64-1.12.0.tar.gz",
-      "sha256": "d9311160560f93a743157e2177316ca6deb92f0a2d3d93b13a1ca3cc46d7f0a2",
-      "size": 516548501
+      "reincompVersion": "1.12.1",
+      "bunkerVersion": "2.13.1",
+      "asset": "reincomp-linux-jp-x86_64-1.12.1.tar.gz",
+      "sha256": "948755defeeefea320bf01386f1fbc6a4f800085b6dd8c4bddf0ccb3c6f53dc0",
+      "size": 516548663
     },
     "browserKit": {
-      "file": "bunker-windows-jp-browser-2.13.0-reincomp-1.12.0.zip",
-      "sha256": "1c58f1228799d33839c78200a9a705fb49d0d172764e3b8e7eddafe6ab0ab462"
+      "file": "bunker-windows-jp-browser-2.13.1-reincomp-1.12.1.zip",
+      "sha256": "fba3a514394b307d3bf7bccab7981d59a25bb6bb9c2b14b0c545f70b489af945"
     },
     "workers": {
       "windows-worker.js": "634c4b9e528d6014bf3024929d19660d55f7556f3eb544a779663b9822888975",
@@ -563,8 +563,8 @@
       "originals/jp.bin": "99c04c28449f913f22e2c12af53dc8878659c4154647b012ccbfa0581953b552"
     },
     "offline": {
-      "file": "reincomp-builder-jp-1.12.0.zip",
-      "sha256": "76172b6bed653d78ebb24690f23fc7ead23dd12f76f1902edd8a1c42607c340b"
+      "file": "reincomp-builder-jp-1.12.1.zip",
+      "sha256": "8179352be55e19c90d3ef51bf71fd20950fd878a2bec50eb8f1c0adf296fce8e"
     }
   }
 }
