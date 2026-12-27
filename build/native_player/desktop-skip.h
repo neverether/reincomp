@@ -146,7 +146,8 @@ static int openDialogs(){
 }
 #ifdef _WIN32
 enum class Action { Skip, AutoRun };
-static void press(Action action,int width,int height){
+// Whether a control took the press.
+static bool press(Action action,int width,int height){
     struct Binding {const char *ns,*owner,*field;};
     static constexpr Binding skipButtons[]={
         {"Dark.View.MoviePlay","MoviePlayer","_closeButtonForCage"},
@@ -238,6 +239,7 @@ static void press(Action action,int width,int height){
         std::fprintf(trace,"%s control=%s\n",actionName,selected);
         std::fclose(trace);
     }
+    return std::strcmp(selected,"none")!=0;
 }
 #endif
 }

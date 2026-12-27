@@ -650,8 +650,12 @@ static void observePlayerFrame(){
     if(skip)desktop_skip::press(desktop_skip::Action::Skip,width(),height());
     static auto autoRunPressed=reinterpret_cast<bool(*)()>(GetProcAddress(GetModuleHandleW(L"EngineCalls.dll"),"ConsumeDesktopAutoRun"));
     const bool autoRun=autoRunPressed && autoRunPressed();
-    if(autoRun)desktop_skip::press(desktop_skip::Action::AutoRun,width(),height());
+    const bool autoRunLeft=autoRun && !desktop_skip::press(desktop_skip::Action::AutoRun,width(),height());
+    (void)autoRunLeft;
 #ifdef REINCOMP_BUNKER_MODULES
+    // The field hides its AUTO button while nothing is touched, and the press finds nothing: Bunker's
+    // game side then switches auto-run itself where the button would work.
+    if(autoRunLeft)bunker_pad_request(PAD_BTN_X);
     desktop_pacing::rate=requestedRate;
     desktop_pacing::controller(desktopPadFrame,log);
     battle_hud::render();
