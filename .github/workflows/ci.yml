@@ -52,13 +52,23 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $suites = @(
             "external_mods", "gameplay_packs", "workshop", "mod_mesh", "mod_server",
-            "shared_packs", "fields", "picturebook", "display_dlss", "display_renderer", "version_resource"
+            "shared_packs", "fields", "picturebook", "display_dlss", "version_resource"
           )
           foreach ($suite in $suites) {
             python "build/native_player/tests/test_$suite.py"
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
           python build/mod_kit.py "$env:RUNNER_TEMP/creator-kit"
+      # Its settings are those of the pinned Bunker.
+      - name: Test the Display page
+        run: |
+          $pin = (Get-Content bunker.lock.json -Raw | ConvertFrom-Json).bunker
+          git init -q "$env:RUNNER_TEMP/bunker"
+          git -C "$env:RUNNER_TEMP/bunker" fetch -q --depth=1 $pin.repository $pin.commit
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git -C "$env:RUNNER_TEMP/bunker" checkout -q FETCH_HEAD
+          $env:BUNKER_CHECKOUT = "$env:RUNNER_TEMP/bunker"
+          python build/native_player/tests/test_display_renderer.py
       - uses: msys2/setup-msys2@v2
         id: msys2
         with:

@@ -1,18 +1,19 @@
 {% extends "base.html" %}
 {% block title %}{{ t("pods.display.title") }}{% endblock %}
-{% macro choice(name, label, options, unavailable=(), note=()) %}
-<div class="setting">
+{#- A setting is on the page where this player has more than one choice for it (Bunker's android_display.SETTINGS). #}
+{% macro choice(name, label, unavailable=(), note=()) %}
+{% if offered[name]|length > 1 %}<div class="setting">
   <label for="{{ name }}">{{ t(label) }}</label>
   <select id="{{ name }}" name="{{ name }}">
-    {% for value, title in options %}<option value="{{ value }}"{% if settings[name] == value %} selected{% endif %}{% if value in unavailable %} hidden disabled{% endif %}>{{ t(title) }}</option>{% endfor %}
+    {% for value, title in offered[name] %}<option value="{{ value }}"{% if settings[name] == value %} selected{% endif %}{% if value in unavailable %} hidden disabled{% endif %}>{{ t(title) }}</option>{% endfor %}
   </select>
   {% if note %}<span class="note" id="{{ note[0] }}"{% if not note[2] %} hidden{% endif %}>{{ note[1] }}</span>{% endif %}
-</div>
+</div>{% endif %}
 {% endmacro %}
-{% macro level_slider(item, unit) %}
-{% set key, label, default, minimum, maximum = item %}
+{% macro level_slider(key, unit) %}
+{% set default, minimum, maximum = scene_levels[key] %}
 <div class="setting level">
-  <label for="{{ key }}">{{ label }}</label>
+  <label for="{{ key }}">{{ t("pods.display." ~ key) }}</label>
   <input type="range" name="{{ key }}" id="{{ key }}" min="{{ minimum }}" max="{{ maximum }}"
          step="1" value="{{ settings[key] }}" data-default="{{ default }}" data-unit="{{ unit }}">
   <output for="{{ key }}">{{ settings[key] }}{{ unit }}</output>
@@ -67,14 +68,14 @@
 <form action="/display" method="post">
   <h2 class="bracket-header" data-toc>{{ t("pods.display.screen", default="Screen") }}</h2>
   <div class="panel">
-    {{ choice("window_mode", "Window mode", window_modes) }}
-    {{ choice("resolution", "pods.display.resolution", resolutions) }}
+    {{ choice("window_mode", "pods.display.window_mode") }}
+    {{ choice("resolution", "pods.display.resolution") }}
     <div id="hdr-settings"{% if settings.renderer != "gpu" %} hidden{% endif %}>
-      {{ choice("hdr", "HDR (experimental)", [("off", "Off"), ("on", "Scene HDR")]) }}
+      {{ choice("hdr", "HDR (experimental)") }}
       <div id="hdr-controls"{% if settings.hdr != "on" %} hidden{% endif %}>
         <p>{% if linux %}Enable HDR in your display session. The game needs an HDR surface from Vulkan through X11 or XWayland.{% else %}Turn on HDR for your game display in Windows or your Proton session.{% endif %} It turns on when you save. Unsupported displays and GPUs keep SDR.</p>
         <p>Press F9 in the game to compare with SDR. Raise paper white if the scene looks dim. Peak brightness controls small lights and UI brightness controls menus.</p>
-        {% for item in hdr_levels %}{{ level_slider(item, " nits") }}{% endfor %}
+        {% for key in ("hdr_peak", "hdr_paper", "hdr_ui") %}{{ level_slider(key, " nits") }}{% endfor %}
       </div>
     </div>
     <script>
@@ -89,21 +90,21 @@
   </div>
   <h2 class="bracket-header" data-toc>{{ t("pods.display.frame_rate") }}</h2>
   <div class="panel">
-    {{ choice("fps", "pods.display.frame_rate", fps, note=("unlimited-note", "Unlimited draws as many frames as your computer can. That uses more power and makes more heat. Your screen still shows no more than its refresh rate.", settings.fps == "1000")) }}
+    {{ choice("fps", "pods.display.frame_rate", note=("unlimited-note", "Unlimited draws as many frames as your computer can. That uses more power and makes more heat. Your screen still shows no more than its refresh rate.", settings.fps == "1000")) }}
     <script>
       document.getElementById("fps").addEventListener("change", (event) => {
         document.getElementById("unlimited-note").hidden = event.target.value !== "1000";
       });
     </script>
-    {{ choice("vsync", "V-Sync", vsyncs) }}
-    {% if not linux %}{{ choice("idle", "pods.display.idle", idle) }}{% endif %}
-    {% if corners %}{{ choice("frame_stats", "pods.display.frame_stats", corners) }}{% endif %}
+    {{ choice("vsync", "pods.display.vsync") }}
+    {{ choice("idle", "pods.display.idle") }}
+    {{ choice("frame_stats", "pods.display.frame_stats") }}
   </div>
-  {% if renderers|length > 1 or cards or shaders %}
+  {% if offered.renderer|length > 1 or cards or offered.shaders %}
   <h2 class="bracket-header" data-toc>{{ t("pods.visual.display.power", default="Rendering") }}</h2>
   <div class="panel">
-    {% if renderers|length > 1 %}
-    {{ choice("renderer", "Renderer", renderers) }}
+    {% if offered.renderer|length > 1 %}
+    {{ choice("renderer", "pods.display.renderer") }}
     <div id="software-note"{% if settings.renderer == "gpu" %} hidden{% endif %}>
       {% if settings.renderer == "for_now" %}<p id="software-reason">{% if settings.start_crashes == 2 %}The game crashed twice in a row while starting on your graphics card, so it will use Software for one start. After that, it will try your graphics card again.{% else %}The game keeps crashing when it starts on your graphics card, so it will use Software until the next update. If you have updated your graphics driver, choose GPU to try again now.{% endif %}</p>{% endif %}
       <p>Software draws the game on your processor, which is slow: about 10–25 FPS at 540p on a desktop PC, less on a laptop. FSR and DLSS are not available.</p>
@@ -122,9 +123,9 @@
       {% if settings.gpu_reason == "start-crash" %}<p id="gpu-reason">The game crashed twice in a row on the card you chose, so this was set back to Automatic.</p>{% endif %}
     </div>
     {% endif %}
-    {% if shaders %}
+    {% if offered.shaders %}
     <div id="shader-choice"{% if settings.renderer != "gpu" %} hidden{% endif %}>
-      {{ choice("shaders", "Prepare shaders", [("on", "Before the game starts"), ("off", "Off")], note=("shaders-note", "Without this, the game may stop for a moment when a battle needs a new shader.", settings.shaders == "off")) }}
+      {{ choice("shaders", "Prepare shaders", note=("shaders-note", "Without this, the game may stop for a moment when a battle needs a new shader.", settings.shaders == "off")) }}
     </div>
     <script>
       document.getElementById("shaders").addEventListener("change", (event) => {
@@ -134,24 +135,21 @@
     {% endif %}
   </div>
   {% endif %}
-  {% if upscalers|length > 1 %}
-    {% set no_dlss = "dlss" in dict(upscalers) and not runs_dlss(settings.gpu) %}
+  {% if offered.upscale|length > 1 %}
+    {% set no_dlss = "dlss" in dict(offered.upscale) and not runs_dlss(settings.gpu) %}
   <h2 class="bracket-header" data-toc id="upscaler-title"{% if settings.renderer != "gpu" %} hidden{% endif %}>{{ t("pods.display.upscaling") }}</h2>
   <div class="panel" id="upscaler"{% if settings.renderer != "gpu" %} hidden{% endif %}>
     {% set needs = "DLSS needs an NVIDIA card" ~ (" with NVIDIA's own driver." if linux else ".") ~ (" The game last ran on " ~ ran_on ~ "." if ran_on and not cards else "") %}
-    {{ choice("upscale", "pods.display.upscaling", upscalers, ("dlss",) if no_dlss else (), ("dlss-note", needs, no_dlss) if "dlss" in dict(upscalers) else ()) }}
-    {% set modes = [t("pods.display.option.fsr_quality_0", default="Native AA"), t("pods.display.option.fsr_quality_1", default="Quality"),
-                    t("pods.display.option.fsr_quality_2", default="Balanced"), t("pods.display.option.fsr_quality_3", default="Performance"),
-                    t("pods.display.option.fsr_quality_4", default="Ultra Performance")] %}
+    {{ choice("upscale", "pods.display.upscaling", ("dlss",) if no_dlss else (), ("dlss-note", needs, no_dlss) if "dlss" in dict(offered.upscale) else ()) }}
     <div id="fsr-controls"{% if settings.upscale == "off" %} hidden{% endif %}>
       {% if linux %}
-      <p id="upscale-note">FSR 3.1 uses Vulkan.{% if "dlss" in dict(upscalers) %} DLSS requires a GeForce RTX GPU and the NVIDIA driver.{% endif %}</p>
+      <p id="upscale-note">FSR 3.1 uses Vulkan.{% if "dlss" in dict(offered.upscale) %} DLSS requires a GeForce RTX GPU and the NVIDIA driver.{% endif %}</p>
       {% else %}
-      <p id="upscale-note">FSR 4 runs on Radeon RX 7000 and 9000 cards{% if "dlss" in dict(upscalers) %}, and DLSS on GeForce RTX cards{% endif %}. Other cards use FSR 3.1 instead.</p>
+      <p id="upscale-note">FSR 4 runs on Radeon RX 7000 and 9000 cards{% if "dlss" in dict(offered.upscale) %}, and DLSS on GeForce RTX cards{% endif %}. Other cards use FSR 3.1 instead.</p>
       {% endif %}
       <div class="setting"><label for="fsr-quality">Quality</label>
         <input type="range" name="fsr_quality" id="fsr-quality" min="0" max="4" step="1" value="{{ settings.fsr_quality }}">
-        <output for="fsr-quality">{{ modes[settings.fsr_quality] }}</output></div>
+        <output for="fsr-quality">{{ fsr_modes[settings.fsr_quality|int] }}</output></div>
       <div class="setting" id="fsr-sharpening"><label for="fsr-sharpness">Sharpening</label>
         <input type="range" name="fsr_sharpness" id="fsr-sharpness" min="0" max="100" value="{{ settings.fsr_sharpness }}">
         <output for="fsr-sharpness">{{ settings.fsr_sharpness }}%</output></div>
@@ -163,7 +161,7 @@
           document.getElementById("fsr-controls").hidden = mode.value === "off";
         };
         mode.addEventListener("change", show);
-        {% if cards and "dlss" in dict(upscalers) %}
+        {% if cards and "dlss" in dict(offered.upscale) %}
         const card = document.getElementById("gpu"), dlss = mode.querySelector('option[value="dlss"]');
         card.addEventListener("change", () => {
           const works = "dlss" in card.selectedOptions[0].dataset;
@@ -173,7 +171,7 @@
           show();
         });
         {% endif %}
-        const labels = {{ modes|tojson }};
+        const labels = {{ fsr_modes|tojson }};
         for (const id of ["fsr-quality", "fsr-sharpness"]) {
           const slider = document.getElementById(id);
           const sync = () => {
@@ -188,7 +186,7 @@
     </script>
   </div>
   {% endif %}
-  {% if renderers|length > 1 %}
+  {% if offered.renderer|length > 1 %}
   <script>
     (() => {
       const renderer = document.getElementById("renderer");
@@ -205,7 +203,7 @@
     })();
   </script>
   {% endif %}
-  {% if supersampling %}
+  {% if offered.supersample %}
   <div class="panel dp-sampling">
     <div class="setting">
       <label for="supersample">{{ t("pods.display.supersampling", default="Supersampling") }}
@@ -213,24 +211,24 @@
         <small class="dp-caution">{{ t("pods.display.supersampling_warning", default="Not recommended") }}</small>
       </label>
       <select id="supersample" name="supersample">
-        {% for value, title in supersampling %}<option value="{{ value }}"{% if settings.supersample == value %} selected{% endif %}>{{ t("pods.display.option.supersample_" ~ value, default=title) }}</option>{% endfor %}
+        {% for value, title in offered.supersample %}<option value="{{ value }}"{% if settings.supersample == value %} selected{% endif %}>{{ t(title) }}</option>{% endfor %}
       </select>
     </div>
   </div>
   {% endif %}
   <h2 class="bracket-header" data-toc>{{ t("pods.display.effects") }}</h2>
   <div class="panel">
-    {{ choice("textures", "pods.display.textures", textures) }}
-    {{ choice("texture_compression", "Texture compression", texture_compressions) }}
+    {{ choice("textures", "pods.display.textures") }}
+    {{ choice("texture_compression", "pods.display.texture_compression") }}
     <p>Texture compression roughly halves the graphics memory of 3D scenes. A change applies the next time the game starts, and scenes load more slowly the first time while their textures are converted again.</p>
-    {% if linux %}<p>Idle frame rate, reflections and bloom switches are unavailable on Linux.</p>
-    {% else %}{% for name in ("reflections", "bloom") %}{{ choice(name, "pods.display." + name, effects) }}{% endfor %}{% endif %}
+    {% if linux %}<p>Idle frame rate, reflections and bloom switches are unavailable on Linux.</p>{% endif %}
+    {% for name in ("reflections", "bloom") %}{{ choice(name, "pods.display." + name) }}{% endfor %}
   </div>
   <h2 class="bracket-header" data-toc id="hdr-color-title">Scene color</h2>
   <div class="panel" id="hdr-colors" role="group" aria-labelledby="hdr-color-title">
     <p>Adjust 3D scenes in SDR or HDR. At 100% saturation, colors follow the game. Hue shifts colors around the color wheel. Move warmth left for cooler tones or right for warmer tones.</p>
-    {% for item in hdr_colors %}
-    {{ level_slider(item, "°" if item[0] == "hdr_hue" else "" if item[0] == "hdr_warmth" else "%") }}
+    {% for key in ("hdr_color", "hdr_hue", "hdr_warmth", "hdr_contrast", "hdr_midtones") %}
+    {{ level_slider(key, "°" if key == "hdr_hue" else "" if key == "hdr_warmth" else "%") }}
     {% endfor %}
     <p>Raise contrast to deepen shadows and brighten light areas. Adjust midtones to change how bright the scene looks. Reset colors leaves brightness and shadow settings alone.</p>
     <div class="actions">
@@ -257,13 +255,13 @@
   </div>
   <h2 class="bracket-header" data-toc>3D shadows</h2>
   <div class="panel" id="shadow-controls">
-    {{ choice("shadows", "pods.display.shadows", [("on", "On"), ("off", "Off")] if linux else effects) }}
+    {{ choice("shadows", "pods.display.shadows") }}
     <div id="shadow-cast"{% if settings.shadows == "off" %} hidden{% endif %}>
-      {{ choice("shadow_map", "Shadow resolution", shadow_maps) }}
-      {{ level_slider(shadow_levels[0], "%") }}
+      {{ choice("shadow_map", "pods.display.shadow_map") }}
+      {{ level_slider("shadow_strength", "%") }}
       <p>Higher resolution sharpens cast shadows and uses more GPU memory. At 100%, cast strength follows each scene’s lighting.</p>
     </div>
-    {{ level_slider(shadow_levels[1], "%") }}
+    {{ level_slider("shadow_detail", "%") }}
     <p>Raise dark detail to reveal textures in dim areas. Save to apply these settings to 3D exploration and battles.</p>
     <div class="actions">
       <button type="button" class="secondary" id="shadow-enhance">Enhance shadows</button>

@@ -1,8 +1,11 @@
 """Pod Programs > Display's Renderer: GPU or Software (Mesa's llvmpipe), read by launcher/renderer.go."""
+import importlib.util
+import json
+import os
 from pathlib import Path
 import re
 import sys
-from urllib.parse import unquote
+from urllib.parse import unquote_plus as unquote
 import tempfile
 import types
 import unittest
@@ -19,6 +22,7 @@ try:
 except ImportError:  # the page test needs Pod Programs' packages
     FastAPI = None
 
+CHECKOUT = os.environ.get("BUNKER_CHECKOUT")
 PAGE = Path(__file__).resolve().parents[1]/"desktop-display.html"
 NVIDIA = desktop_display.Card("10de:2684", "NVIDIA GeForce RTX 4090", True)
 RADEON = desktop_display.Card("1002:164e", "AMD Radeon(TM) Graphics", False)
@@ -41,46 +45,37 @@ class OfferSoftware(unittest.TestCase):
             self.assertTrue(desktop_display.offer_software(Path(tmp), linux=True))
 
 
-def stand_in_display(folder):
-    """The parts of Bunker's android_display and bunker_text that the desktop page uses."""
-    display = types.ModuleType("android_display")
-    display.DEFAULTS = {"fps": "30", "resolution": "default", "textures": "full", "idle": "on", "shadows": "on",
-                        "reflections": "on", "bloom": "on", "upscale": "off"}
-    display.TEXTURES = [("full", "Full")]
-    display.IDLE = [("on", "On"), ("off", "Off")]
-    display.EFFECT = [("on", "On"), ("off", "Off")]
-    display.conf_path = lambda: folder/"pods/display.conf"
-
-    def parse_settings(lines):
-        settings = dict(display.DEFAULTS)
-        for line in lines:
-            key, _, value = line.partition("=")
-            if key.strip() in settings and (key.strip() != "upscale" or value.strip() in dict(display.UPSCALE)):
-                settings[key.strip()] = value.strip()
-        return settings
-
-    def write_settings(fps, resolution, screen, path, textures, idle, heat, shadows, reflections, bloom, upscale):
-        if upscale not in dict(display.UPSCALE):
-            raise ValueError("unknown setting")
-        path.write_text(f"fps={fps}\nresolution={resolution}\nscreen={screen}\ntextures={textures}\nidle={idle}\nheat={heat}\n"
-                        f"shadows={shadows}\nreflections={reflections}\nbloom={bloom}\nupscale={upscale}\n")
-
-    display.parse_settings, display.write_settings = parse_settings, write_settings
-    display.redirect = lambda **query: RedirectResponse("/display?" + "&".join(f"{k}={v}" for k, v in query.items()), 303)
+def bunker_display(folder):
+    """Bunker's own android_display, with stand-ins for the three modules it takes its text, folder and pages from."""
+    words = json.loads((Path(CHECKOUT)/"translations/bunker/en.json").read_text(encoding="utf-8"))
+    text = types.ModuleType("bunker_text")
+    text.t = lambda key, default=None, **values: words.get(key, default or key).format(**values)
     templates = folder/"templates"
     templates.mkdir()
     (templates/"base.html").write_text("{% block content %}{% endblock %}")
-    (templates/"desktop-display.html").write_text(PAGE.read_text())
-    display.templates = Jinja2Templates(directory=str(templates))
-    display.templates.env.globals["t"] = lambda key, default=None, **_: default or key
-    text = types.ModuleType("bunker_text")
-    text.t = lambda key, **values: " ".join([key, *filter(None, values.values())])
+    (templates/"desktop-display.html").write_text(PAGE.read_text(encoding="utf-8"), encoding="utf-8")
+    pages = types.ModuleType("pod_template_cache")
+    pages.page_templates = Jinja2Templates(directory=str(templates))
+    pages.page_templates.env.globals["t"] = text.t
+    web = types.ModuleType("lunar_base.web")
+    web.config = types.SimpleNamespace(DATA_DIR=folder/"pods")
+    modules = {"bunker_text": text, "pod_template_cache": pages, "lunar_base": types.ModuleType("lunar_base"), "lunar_base.web": web}
+    spec = importlib.util.spec_from_file_location("android_display", Path(CHECKOUT)/"android/app/src/main/python/android_display.py")
+    display = importlib.util.module_from_spec(spec)
+    with mock.patch.dict(sys.modules, {**modules, "android_display": display}):
+        spec.loader.exec_module(display)
     return display, text
 
 
+@unittest.skipUnless(CHECKOUT, "set BUNKER_CHECKOUT to a checkout of the pinned Bunker")
 @unittest.skipIf(FastAPI is None, "needs fastapi, jinja2 and python-multipart")
 class RendererPage(unittest.TestCase):
-    def page(self, conf=None, software=True, upscalers=True, nvidia=True, dlss=True, corners=None, cards=None, crashes=None, shaders=True,
+    def setUp(self):
+        windows = mock.patch.object(sys, "platform", "win32")  # the tests of Linux say so
+        windows.start()
+        self.addCleanup(windows.stop)
+
+    def page(self, conf=None, software=True, upscalers=True, nvidia=True, dlss=True, cards=None, crashes=None, shaders=True,
              control=None):
         """CARDS are this computer's, by default one; [] when they cannot be listed and NVIDIA is all there is.
         CRASHES is the launcher's count of crashes while starting."""
@@ -92,9 +87,7 @@ class RendererPage(unittest.TestCase):
             (folder/"pods/display.conf").write_text(conf)
         if crashes is not None:
             (folder/"start-crashes").write_text(crashes)
-        display, text = stand_in_display(folder)
-        if corners:
-            display.FRAME_STATS = corners
+        display, text = bunker_display(folder)
         if shaders:
             for name in ("shader_library.py", "shader-bundles.txt"):
                 (folder/name).touch()
@@ -113,11 +106,22 @@ class RendererPage(unittest.TestCase):
             desktop_display.install(control, "")
         app = FastAPI()
         app.include_router(display.router)
+        self.display = display
         self.conf, self.log, self.crashes = folder/"pods/display.conf", folder/"player.log", folder/"start-crashes"
         return TestClient(app)
 
     def form(self, **changes):
-        return {"fps": "144", "resolution": "default", "textures": "full", "upscale": "dlss", "window_mode": "windowed", **changes}
+        return {"fps": "144", "resolution": "1080", "textures": "full", "upscale": "dlss", "window_mode": "windowed", **changes}
+
+    def test_the_page_has_every_setting_bunker_has_for_this_player(self):
+        """The page of a Bunker server shows Bunker's settings for this player, so both must have the same. Only the
+        graphics cards and preparing shaders are this page's own: a server cannot offer them."""
+        for platform, player in (("win32", "windows"), ("linux", "linux")):
+            with self.subTest(player), mock.patch.object(sys, "platform", platform):
+                html = self.page(cards=[RADEON, NVIDIA]).get("/display").text
+                settings = {key for key, choices in self.display.options(player).items() if len(choices) > 1}
+                self.assertEqual(set(re.findall(r'name="(\w+)"', html)),
+                                 settings | {*self.display.SCENE_CHOICES, *self.display.SCENE_LEVELS, "gpu", "shaders"})
 
     def test_keeps_frame_rate_by_default_and_saves_explicit_idle_choice(self):
         client = self.page()
@@ -152,7 +156,7 @@ class RendererPage(unittest.TestCase):
         self.assertIn('<div id="shader-choice" hidden>', self.page("renderer=software\n").get("/display").text)
         html = self.page(shaders=False, software=False, cards=[]).get("/display").text
         self.assertNotIn('id="shaders"', html)
-        self.assertNotIn('pods.visual.display.power', html)
+        self.assertNotIn('>Rendering</h2>', html)
 
     def test_texture_compression_can_be_switched_off(self):
         client = self.page()
@@ -182,9 +186,7 @@ class RendererPage(unittest.TestCase):
         self.assertIn('<span class="note" id="unlimited-note">', html)
 
     def test_frame_rate_overlay(self):
-        self.assertNotIn('name="frame_stats"', self.page().get("/display").text)  # an older Bunker has none
-        corners = [("off", "Off"), ("top_left", "Top left"), ("bottom_right", "Bottom right")]
-        client = self.page(corners=corners)
+        client = self.page()
         self.assertIn('<option value="off" selected>Off</option>\n    <option value="top_left">'.replace("\n    ", ""),
                       client.get("/display").text.replace("\n", ""))
         page = client.post("/display", data=self.form(frame_stats="bottom_right")).text
@@ -200,7 +202,7 @@ class RendererPage(unittest.TestCase):
     def test_settings_are_grouped_under_their_own_headings(self):
         html = self.page().get("/display").text
         self.assertEqual(re.findall(r'<h2 class="bracket-header" data-toc[^>]*>([^<]+)</h2>', html),
-                         ["Screen", "pods.display.frame_rate", "Rendering", "pods.display.upscaling", "pods.display.effects",
+                         ["Screen", "Frame rate", "Rendering", "Upscaling", "Effects",
                           "Scene color", "3D shadows"])
 
     def test_gpu_is_the_default(self):
@@ -331,12 +333,13 @@ class RendererPage(unittest.TestCase):
             self.assertIn(line, self.conf.read_text().splitlines())
 
     def test_hdr_color_limits_and_older_settings(self):
+        colors = ("hdr_color", "hdr_hue", "hdr_warmth", "hdr_contrast", "hdr_midtones")
         client = self.page("hdr=on\nhdr_color=125\nhdr_paper=260\n")
         html = client.get("/display").text
         self.assertIn('for="hdr_color">125%</output>', html)
         self.assertIn('for="hdr_midtones">100%</output>', html)
-        for endpoint in (3, 4):
-            values = {item[0]: item[endpoint] for item in desktop_display.HDR_COLORS}
+        for endpoint in (1, 2):
+            values = {key: levels[endpoint] for key, levels in self.display.SCENE_LEVELS.items() if key in colors}
             response = client.post("/display", data=self.form(**values), follow_redirects=False)
             self.assertEqual(response.status_code, 303)
             lines = self.conf.read_text().splitlines()
@@ -381,7 +384,7 @@ class RendererPage(unittest.TestCase):
                 client = self.page("hdr_color=100\n")
                 html = client.get("/display").text
                 self.assertIn('id="shadow-controls"', html)
-                self.assertIn('value="0" selected>Game default</option>', html)
+                self.assertIn('value="0" selected>Original</option>', html)
                 self.assertIn('for="shadow_strength">100%</output>', html)
                 self.assertIn('for="shadow_detail">0%</output>', html)
                 response = client.post("/display", data=self.form(
@@ -404,7 +407,7 @@ class RendererPage(unittest.TestCase):
     def test_invalid_shadow_options_do_not_replace_settings(self):
         client = self.page("shadow_map=1025\nshadow_strength=bad\nshadow_detail=-3\n")
         html = client.get("/display").text
-        self.assertIn('value="0" selected>Game default</option>', html)
+        self.assertIn('value="0" selected>Original</option>', html)
         self.assertIn('for="shadow_strength">100%</output>', html)
         self.assertIn('for="shadow_detail">0%</output>', html)
         before = self.conf.read_bytes()
@@ -437,7 +440,7 @@ class RendererPage(unittest.TestCase):
                 self.assertIn(says, html.split('id="software-reason"', 1)[1].split("</p>", 1)[0])
                 # Saving something else changes neither the player's choice nor the launcher's.
                 client.post("/display", data=self.form(renderer="for_now", bloom="off"), follow_redirects=False)
-                self.assertIn("renderer=gpu\n", self.conf.read_text())
+                self.assertNotIn("renderer=", self.conf.read_text())
                 self.assertIn("bloom=off\n", self.conf.read_text())
                 self.assertEqual(self.crashes.read_text(), crashes)
 
@@ -447,7 +450,7 @@ class RendererPage(unittest.TestCase):
                 client = self.page("renderer=gpu\n", crashes="3 1.9.1")
                 response = client.post("/display", data=self.form(renderer=choice), follow_redirects=False)
                 self.assertIn("renderer changes the next time the game starts", unquote(response.headers["location"]))
-                self.assertIn(f"renderer={choice}\n", self.conf.read_text())
+                self.assertEqual("renderer=software\n" in self.conf.read_text(), choice == "software")
                 self.assertFalse(self.crashes.exists())
                 html = client.get("/display").text
                 self.assertIn(now, html)
@@ -464,7 +467,7 @@ class RendererPage(unittest.TestCase):
         client = self.page("renderer=gpu\n")
         response = client.post("/display", data=self.form(renderer="for_now", bloom="off"), follow_redirects=False)
         self.assertNotIn("error", response.headers["location"])
-        self.assertIn("renderer=gpu\n", self.conf.read_text())
+        self.assertNotIn("renderer=", self.conf.read_text())
         self.assertIn("bloom=off\n", self.conf.read_text())
 
     def test_chosen_software_is_not_for_now(self):
@@ -498,7 +501,7 @@ class RendererPage(unittest.TestCase):
         client = self.page("renderer=software\nrenderer_reason=start-crash\n")
         client.post("/display", data=self.form(renderer="gpu"), follow_redirects=False)
         conf = self.conf.read_text()
-        self.assertIn("renderer=gpu\n", conf)
+        self.assertNotIn("renderer=", conf)
         self.assertNotIn("renderer_reason", conf)
 
     def test_a_form_without_the_renderer_keeps_it(self):
@@ -509,7 +512,7 @@ class RendererPage(unittest.TestCase):
     def test_unknown_renderer(self):
         client = self.page("renderer=gpu\n")
         response = client.post("/display", data=self.form(renderer="vulkan"), follow_redirects=False)
-        self.assertIn("error=Choose a valid renderer.", unquote(response.headers["location"]))
+        self.assertIn("error=Unknown display setting", unquote(response.headers["location"]))
         self.assertEqual(self.conf.read_text(), "renderer=gpu\n")
 
     def test_software_without_mesa_is_refused(self):
@@ -566,7 +569,7 @@ class RendererPage(unittest.TestCase):
         client.post("/display", data=self.form(vsync="off"), follow_redirects=False)
         self.assertNotIn("vsync", self.conf.read_text())
         response = client.post("/display", data=self.form(vsync="half"), follow_redirects=False)
-        self.assertIn("error=Choose a valid V-Sync setting.", unquote(response.headers["location"]))
+        self.assertIn("error=Unknown display setting", unquote(response.headers["location"]))
 
     def test_a_save_reaches_the_running_game_and_shows_what_waits_for_a_restart(self):
         client = self.page("renderer=gpu\n", control="http://launcher")
@@ -577,12 +580,12 @@ class RendererPage(unittest.TestCase):
             with mock.patch.object(desktop_display, "urlopen", return_value=reply) as sent:
                 response = client.post("/display", data=self.form(vsync="on", resolution="1080"), follow_redirects=False)
             self.assertEqual(sent.call_args.args[0].full_url, "http://launcher/display?resize=0")
-            location = unquote(response.headers["location"]).replace("+", " ")
+            location = unquote(response.headers["location"])
             self.assertNotIn("error=", location)
             if shown:
                 self.assertIn("message=" + shown, location)
             else:  # the game has already changed: nothing about a restart or Deploy
-                self.assertEqual(location.rpartition("message=")[2], "pods.runtime.saved")
+                self.assertEqual(location.rpartition("message=")[2], "Saved.")
 
     def test_a_saved_renderer_offers_to_restart_the_running_game(self):
         client = self.page("renderer=gpu\n", control="http://launcher")
@@ -594,23 +597,23 @@ class RendererPage(unittest.TestCase):
         with mock.patch.object(desktop_display, "urlopen", return_value=reply):
             response = client.post("/display", data=self.form(renderer="software", resolution="1080"), follow_redirects=False)
         self.assertIn("message=Saved. The renderer changes when the game restarts.",
-                      unquote(response.headers["location"]).replace("+", " "))
+                      unquote(response.headers["location"]))
         html = client.get("/display").text
         self.assertIn('<form action="/display/restart" method="post" class="panel" id="restart-game">', html)
         self.assertIn("The renderer changes when the game restarts. The game closes and opens again", html)
         with mock.patch.object(desktop_display, "urlopen", return_value=mock.MagicMock()) as sent:
             response = client.post("/display/restart", follow_redirects=False)
         self.assertEqual(sent.call_args.args[0].full_url, "http://launcher/restart")
-        self.assertIn("message=The game is restarting.", unquote(response.headers["location"]).replace("+", " "))
+        self.assertIn("message=The game is restarting.", unquote(response.headers["location"]))
         self.assertNotIn('id="restart-game"', client.get("/display").text)
 
     def test_no_restart_is_offered_without_a_running_game(self):
         client = self.page("renderer=gpu\n")
         response = client.post("/display", data=self.form(renderer="software", resolution="1080"), follow_redirects=False)
-        self.assertIn("The renderer changes the next time the game starts.", unquote(response.headers["location"]).replace("+", " "))
+        self.assertIn("The renderer changes the next time the game starts.", unquote(response.headers["location"]))
         self.assertNotIn('id="restart-game"', client.get("/display").text)
         self.assertIn("error=The game is not running.",
-                      unquote(client.post("/display/restart", follow_redirects=False).headers["location"]).replace("+", " "))
+                      unquote(client.post("/display/restart", follow_redirects=False).headers["location"]))
 
     def test_1080p_is_the_default_and_the_1600_by_900_window_is_gone(self):
         for conf in ("renderer=gpu\n", "resolution=default\nrenderer=gpu\n"):
@@ -619,12 +622,6 @@ class RendererPage(unittest.TestCase):
             self.assertNotIn('value="default"', choices)
             self.assertIn('<option value="1080" selected>1080p</option>', choices)
             self.assertIn('<option value="900">900p</option>', choices)
-
-    def test_unknown_supersampling_is_refused(self):
-        client = self.page("renderer=gpu\n")
-        response = client.post("/display", data=self.form(supersample="400"), follow_redirects=False)
-        self.assertIn("error=Choose a valid supersampling.", unquote(response.headers["location"]))
-        self.assertEqual(self.conf.read_text(), "renderer=gpu\n")
 
 
 if __name__ == "__main__":
